@@ -2,12 +2,13 @@
    Part of the Booth. The parts are joined in order into js/booth.js by dev/tools/build_booth.py:
    they share one scope, so a function here can call any function in another part. */
   // ---------------- side panels: Chapters & Tools ----------------
-  const TOOL_TABS = [["shared", "📦 Shared"], ["orig", "📼 Finished audio"], ["duet", "🤝 Collaborate"], ["pickups", "🚩 Pickups"], ["fx", "🎛 Effects"], ["chain", "🎚 Track sound"], ["takes", "🎞 Takes"], ["levels", "📏 Levels, fades & spacing"], ["mic", "🎙 Mic & reading"]];
+  const TOOL_TABS = [["shared", "📦 Shared"], ["orig", "📼 Finished audio"], ["duet", "🤝 Collaborate"], ["pickups", "🚩 Pickups"], ["fx", "🎛 Effects"], ["chain", "🎚 Track sound"], ["takes", "🎞 Takes"], ["voice", "🗣 Voice"], ["levels", "📏 Levels, fades & spacing"], ["mic", "🎙 Mic & reading"]];
   // The drawer lists the tabs this book uses; the rest wait under ＋ More. Pickups, effects, track sound, takes,
   // levels and mic are always there. The last tab used is remembered per book, for each person on this computer.
   function tabsThatApply() {
     const me = Store.me() || B.readingAs, out = new Set(["pickups", "fx", "chain", "takes", "levels", "mic"]);
     if (B.book.shared) out.add("shared").add("duet");
+    if (window.LREleven && LREleven.key()) out.add("voice");
     if (B.assembling || B.book.chapters.some(c => c.orig) || ((r => r && !Store.samePerson(r, me))(Prep.readerOf("n", B.chap, B.book)))) out.add("orig");
     if (!out.has("duet") && B.book.chapters.some(c => c.included && Object.keys(Prep.wordsByReader(c, B.book)).some(r => r !== "?" && !Store.samePerson(r, me)))) out.add("duet");
     return out;
@@ -37,7 +38,7 @@
         const tab = B.tab = B.tab || lastTab() || "fx"; rememberTab(tab);
         const fits = tabsThatApply(), shown = TOOL_TABS.filter(([k]) => B.allTabs || fits.has(k) || k === tab), hidden = TOOL_TABS.length - shown.length;
         body = `<select class="stu-sel bd-tabsel" data-tab>${shown.map(([k, l]) => `<option value="${k}" ${tab === k ? "selected" : ""}>${l}${k === "takes" && (B.audio.alts || []).length ? " (" + B.audio.alts.length + " kept)" : ""}${k === "pickups" ? (n => n ? " (" + n + ")" : "")(B.audio.markers.filter(m => !m.done && !m.slot).length + pkForMe().filter(q => !Store.pickupReply(B.book, q)).length) : ""}</option>`).join("")}${hidden ? `<option value="__more">＋ More… (${hidden})</option>` : B.allTabs ? `<option value="__fewer">− Show only what this book uses</option>` : ""}</select>
-          <div class="bd-toolbody">${({ shared: sharedTabHtml, orig: origTabHtml, duet: duetTabHtml, pickups: pickupsTabHtml, fx: fxTabHtml, chain: chainTabHtml, takes: takesTabHtml, levels: levelsTabHtml, mic: micTabHtml }[tab] || fxTabHtml)()}</div>`;
+          <div class="bd-toolbody">${({ shared: sharedTabHtml, orig: origTabHtml, duet: duetTabHtml, pickups: pickupsTabHtml, fx: fxTabHtml, chain: chainTabHtml, takes: takesTabHtml, voice: voiceTabHtml, levels: levelsTabHtml, mic: micTabHtml }[tab] || fxTabHtml)()}</div>`;
       }
       el.innerHTML = `<div class="bd-tools">${head}${body}</div>`;
       const nt = $(".bd-tools", el); if (nt && keep && which === "tools") nt.scrollTop = top;
@@ -53,6 +54,7 @@
     const [cmd, x, y] = b.dataset.p.split(":");
     const P = B.fxp, kind = x;
     switch (cmd) {
+      case "v": return voiceAct(x, y);
       case "open": B.fxOpen[x] = !B.fxOpen[x]; return renderSide();
       case "preset": Object.assign(P[kind], LRFx.KINDS[kind].presets[y]); saveFxp(); return renderSide();
       case "preview": return previewFx(kind);
@@ -130,6 +132,7 @@
   }
   function sideChange(e) {
     const t = e.target;
+    if (voiceChange(t)) return;
     if (t.dataset.tab != null) { if (t.value === "__more") B.allTabs = true; else if (t.value === "__fewer") B.allTabs = false; else B.tab = t.value; renderSide(); t.blur(); return; }
     if (t.dataset.duet) { setDuetOpt(t.dataset.duet, t.checked); renderSide(); return; }
     if (t.dataset.p2 === "ocorr") { B.book.corrections = t.checked; Store.saveBook(B.book, true); renderSide(); return; }

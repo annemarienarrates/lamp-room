@@ -368,12 +368,13 @@
   }
 
   // ---------------- side panels: Chapters & Tools ----------------
-  const TOOL_TABS = [["shared", "📦 Shared"], ["orig", "📼 Finished audio"], ["duet", "🤝 Collaborate"], ["pickups", "🚩 Pickups"], ["fx", "🎛 Effects"], ["chain", "🎚 Track sound"], ["takes", "🎞 Takes"], ["levels", "📏 Levels, fades & spacing"], ["mic", "🎙 Mic & reading"]];
+  const TOOL_TABS = [["shared", "📦 Shared"], ["orig", "📼 Finished audio"], ["duet", "🤝 Collaborate"], ["pickups", "🚩 Pickups"], ["fx", "🎛 Effects"], ["chain", "🎚 Track sound"], ["takes", "🎞 Takes"], ["voice", "🗣 Voice"], ["levels", "📏 Levels, fades & spacing"], ["mic", "🎙 Mic & reading"]];
   // The drawer lists the tabs this book uses; the rest wait under ＋ More. Pickups, effects, track sound, takes,
   // levels and mic are always there. The last tab used is remembered per book, for each person on this computer.
   function tabsThatApply() {
     const me = Store.me() || B.readingAs, out = new Set(["pickups", "fx", "chain", "takes", "levels", "mic"]);
     if (B.book.shared) out.add("shared").add("duet");
+    if (window.LREleven && LREleven.key()) out.add("voice");
     if (B.assembling || B.book.chapters.some(c => c.orig) || ((r => r && !Store.samePerson(r, me))(Prep.readerOf("n", B.chap, B.book)))) out.add("orig");
     if (!out.has("duet") && B.book.chapters.some(c => c.included && Object.keys(Prep.wordsByReader(c, B.book)).some(r => r !== "?" && !Store.samePerson(r, me)))) out.add("duet");
     return out;
@@ -403,7 +404,7 @@
         const tab = B.tab = B.tab || lastTab() || "fx"; rememberTab(tab);
         const fits = tabsThatApply(), shown = TOOL_TABS.filter(([k]) => B.allTabs || fits.has(k) || k === tab), hidden = TOOL_TABS.length - shown.length;
         body = `<select class="stu-sel bd-tabsel" data-tab>${shown.map(([k, l]) => `<option value="${k}" ${tab === k ? "selected" : ""}>${l}${k === "takes" && (B.audio.alts || []).length ? " (" + B.audio.alts.length + " kept)" : ""}${k === "pickups" ? (n => n ? " (" + n + ")" : "")(B.audio.markers.filter(m => !m.done && !m.slot).length + pkForMe().filter(q => !Store.pickupReply(B.book, q)).length) : ""}</option>`).join("")}${hidden ? `<option value="__more">＋ More… (${hidden})</option>` : B.allTabs ? `<option value="__fewer">− Show only what this book uses</option>` : ""}</select>
-          <div class="bd-toolbody">${({ shared: sharedTabHtml, orig: origTabHtml, duet: duetTabHtml, pickups: pickupsTabHtml, fx: fxTabHtml, chain: chainTabHtml, takes: takesTabHtml, levels: levelsTabHtml, mic: micTabHtml }[tab] || fxTabHtml)()}</div>`;
+          <div class="bd-toolbody">${({ shared: sharedTabHtml, orig: origTabHtml, duet: duetTabHtml, pickups: pickupsTabHtml, fx: fxTabHtml, chain: chainTabHtml, takes: takesTabHtml, voice: voiceTabHtml, levels: levelsTabHtml, mic: micTabHtml }[tab] || fxTabHtml)()}</div>`;
       }
       el.innerHTML = `<div class="bd-tools">${head}${body}</div>`;
       const nt = $(".bd-tools", el); if (nt && keep && which === "tools") nt.scrollTop = top;
@@ -419,6 +420,7 @@
     const [cmd, x, y] = b.dataset.p.split(":");
     const P = B.fxp, kind = x;
     switch (cmd) {
+      case "v": return voiceAct(x, y);
       case "open": B.fxOpen[x] = !B.fxOpen[x]; return renderSide();
       case "preset": Object.assign(P[kind], LRFx.KINDS[kind].presets[y]); saveFxp(); return renderSide();
       case "preview": return previewFx(kind);
@@ -496,6 +498,7 @@
   }
   function sideChange(e) {
     const t = e.target;
+    if (voiceChange(t)) return;
     if (t.dataset.tab != null) { if (t.value === "__more") B.allTabs = true; else if (t.value === "__fewer") B.allTabs = false; else B.tab = t.value; renderSide(); t.blur(); return; }
     if (t.dataset.duet) { setDuetOpt(t.dataset.duet, t.checked); renderSide(); return; }
     if (t.dataset.p2 === "ocorr") { B.book.corrections = t.checked; Store.saveBook(B.book, true); renderSide(); return; }
@@ -2351,11 +2354,12 @@
     if (run && amLead()) pop.insertAdjacentHTML("beforeend", `<div class="fx-chips" style="margin-top:6px"><button class="stu-btn" data-ask="1">🔁 Ask ${esc(nm(run.r))} for a pickup of this line</button></div>`);
     const nm = words.map(w => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}'’-]+$/gu, "").replace(/['’]s$/, "")).join(" ").trim();
     if (words.length <= 4 && nm) { const known = charFind(nm); pop.insertAdjacentHTML("beforeend", `<div class="fx-chips" style="margin-top:6px"><button class="stu-btn" data-char="${esc(nm)}">🎭 ${known ? "Open " + esc(known.name) + "'s card" : "Add “" + esc(nm) + "” to my characters"}</button></div>`); }
+    if (window.LREleven && LREleven.key() && LREleven.cards().length) pop.insertAdjacentHTML("beforeend", `<div class="fx-chips" style="margin-top:6px"><button class="stu-btn" data-voice="1" title="Have your clone say these words (🗣 Voice)">🗣 Say it with my clone</button></div>`);
     document.body.appendChild(pop);
     pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, rect.left + rect.width / 2 - pop.offsetWidth / 2)) + "px";
     pop.style.top = Math.max(8, rect.top - pop.offsetHeight - 8) + "px";
     pop.onmousedown = e => e.preventDefault();
-    pop.onclick = e => { if (e.target.closest("[data-asklead]")) { hidePartPop(); window.getSelection().removeAllRanges(); window.LRAskLead && LRAskLead(B.book, leadName, B.ci, "“" + txt + "” should be read by "); return; } const cb = e.target.closest("[data-char]"); if (cb) { hidePartPop(); window.getSelection().removeAllRanges(); charAddOrOpen(cb.dataset.char); return; } if (e.target.closest("[data-ask]")) { hidePartPop(); window.getSelection().removeAllRanges(); askPickupPrompt(run); return; } if (e.target.closest("[data-unown]")) { hidePartPop(); window.getSelection().removeAllRanges(); setOwnReader(from, to, "__undo"); return; } const b = e.target.closest("[data-who]"); if (!b) return; const w = b.dataset.who; hidePartPop(); window.getSelection().removeAllRanges(); if (w !== "__x") setReader(from, to, w); };
+    pop.onclick = e => { if (e.target.closest("[data-voice]")) { hidePartPop(); window.getSelection().removeAllRanges(); voiceFromText(from, to); return; } if (e.target.closest("[data-asklead]")) { hidePartPop(); window.getSelection().removeAllRanges(); window.LRAskLead && LRAskLead(B.book, leadName, B.ci, "“" + txt + "” should be read by "); return; } const cb = e.target.closest("[data-char]"); if (cb) { hidePartPop(); window.getSelection().removeAllRanges(); charAddOrOpen(cb.dataset.char); return; } if (e.target.closest("[data-ask]")) { hidePartPop(); window.getSelection().removeAllRanges(); askPickupPrompt(run); return; } if (e.target.closest("[data-unown]")) { hidePartPop(); window.getSelection().removeAllRanges(); setOwnReader(from, to, "__undo"); return; } const b = e.target.closest("[data-who]"); if (!b) return; const w = b.dataset.who; hidePartPop(); window.getSelection().removeAllRanges(); if (w !== "__x") setReader(from, to, w); };
   }
   // not the Lead: the change goes in my copy only (my people file), over the Lead's highlighting
   function setOwnReader(from, to, who) {
@@ -2519,7 +2523,7 @@
         if (picked) { g.fillStyle = "rgba(255,244,214,.10)"; g.fillRect(xa, top + 1, xb - xa, LH - 2); }
         g.strokeStyle = `rgba(${frame},.7)`; g.lineWidth = 1; g.strokeRect(Math.round(xa) + .5, top + 1.5, Math.max(2, Math.round(xb - xa)), LH - 3);
         g.fillStyle = `rgba(${frame},.55)`; g.fillRect(Math.round(xa), top + 2, 3, LH - 4); g.fillRect(Math.round(xb) - 2, top + 2, 3, LH - 4);
-        if (LH >= 30 && xb - xa > 46) { g.fillStyle = "rgba(255,255,255,.55)"; g.font = "10px system-ui"; g.fillText(live ? "● Recording" : (B.fxBusy === ti && ci === B.audio.tracks[ti].clips.length - 1 ? "🎛 … " : c.fx ? "🎛 " : "") + (c.line ? "👥 " + c.line.r : "Take " + (ci + 1)) + (c.g ? "  " + (c.g > 0 ? "+" : "") + c.g + " dB" : ""), Math.max(xa, 0) + 6, top + 10); }
+        if (LH >= 30 && xb - xa > 46) { g.fillStyle = "rgba(255,255,255,.55)"; g.font = "10px system-ui"; g.fillText(live ? "● Recording" : (B.fxBusy === ti && ci === B.audio.tracks[ti].clips.length - 1 ? "🎛 … " : c.fx ? "🎛 " : "") + (c.line ? "👥 " + c.line.r : c.ai ? "🗣 " + c.ai.voice : "Take " + (ci + 1)) + (c.g ? "  " + (c.g > 0 ? "+" : "") + c.g + " dB" : ""), Math.max(xa, 0) + 6, top + 10); }
         if (!live) drawFades(g, c, xa, xb, top, LH, pps);
       });
       g.restore();
@@ -3097,6 +3101,160 @@
         <label class="check"><input type="checkbox" data-pzc="onComplete" ${S.onComplete ? "checked" : ""}> Do it when I mark a chapter complete</label></div>`;
   }
 
+  // ======================= 🗣 Voice: your clones =======================
+  // Two ways in. Corrections: select a few words in the text (a French name, a term), 🗣 in the pop, and the clone says
+  // them; Replace the selection on the waveform (it closes up to fit) or drop them in at the playhead. Or the whole
+  // chapter or essay: each reader's lines in that reader's voice, paragraph by paragraph, onto the timeline.
+  // What the clone says never counts as your words; it's marked on the clip (c.ai).
+  const V = () => (B.voice = B.voice || { text: "", from: null, to: null, card: null, lang: "", takes: [], pick: 0, busy: false, map: {}, stop: false });
+  const vCards = () => (window.LREleven ? LREleven.cards() : []);
+  const sayList = () => (B.book.sayAs = B.book.sayAs || []);
+  function voiceForReader(r) { const v = V(); if (v.map[r] && vCards().some(c => c.id === v.map[r])) return v.map[r];
+    const cs = vCards(), byOwner = cs.find(c => Store.samePerson(c.owner, r) && !c.character), any = cs.find(c => Store.samePerson(c.owner, Store.me() || B.readingAs)) || cs[0];
+    return (byOwner || any || {}).id || null; }
+  // select words in the text → 🗣 → here, with them filled in
+  function voiceFromText(from, to) {
+    const v = V(); v.from = from; v.to = to; v.text = B.toks.slice(from, to + 1).map(t => t.w).join(" ");
+    const r = Prep.readerOf(B.toks[from].part, B.chap, B.book); v.card = v.card || voiceForReader(r); v.takes = []; v.pick = 0;
+    B.side = "tools"; B.tab = "voice"; renderSide(); layout();
+  }
+  // the waveform selection over where those words are read now (from the timing the follower kept)
+  function selectWhereRead() {
+    const v = V(); if (v.from == null) return toast("Select the words in the text first.");
+    const a = T().timeOfWord(B.audio, v.from), b = T().timeOfWord(B.audio, v.to + 1);
+    if (a == null) return toast("The Lamp Room doesn't know where those words are read yet: drag across them on the waveform.");
+    B.sel = { a: Math.max(0, a - 0.15), b: b != null && b > a ? b : a + 0.4 * (v.to - v.from + 1) }; B.playhead = B.sel.a; renderTransport(); drawWave(); renderSide();
+  }
+  async function withFx(x, card) {
+    const pr = card && card.fx && (Store.settings.fxPresets || {})[card.fx]; if (!pr) return x;
+    const R = LRAudio.RATE, armed = pr.armed || [], tail = LRFx.tailOf(armed), y0 = new Float32Array(x.length + Math.round(tail * R)); y0.set(x);
+    let y = armed.length ? await LRFx.runList(armed, y0, R) : y0; const ch = LRFx.chainOf(pr);
+    if (LRFx.chainActive(ch)) { y = Float32Array.from(y); new LRFx.Chain(ch, R).process(y); }
+    return y;
+  }
+  async function voiceSpeak(text, card, opts) {
+    const said = LREleven.sayAs(text, sayList());
+    const { x } = await LREleven.speak(said, Object.assign({ card, language: V().lang }, opts || {}));
+    return withFx(LREleven.trim(x), card);
+  }
+  async function voiceGenerate() {
+    const v = V(), card = LREleven.card(v.card); if (!card) return toast("Choose a voice.");
+    const text = (v.text || "").trim(); if (!text) return toast("Type the words, or select them in the text.");
+    v.busy = true; renderSide();
+    try {
+      const prev = v.from != null ? B.toks.slice(Math.max(0, v.from - 40), v.from).map(t => t.w).join(" ") : "", next = v.to != null ? B.toks.slice(v.to + 1, v.to + 41).map(t => t.w).join(" ") : "";
+      const x = await voiceSpeak(text, card, { previous: prev, next });
+      v.takes.unshift({ x, text, card: card.id, name: card.name, dur: x.length / LRAudio.RATE }); v.takes = v.takes.slice(0, 4); v.pick = 0;
+      LREleven.subscription().catch(() => {});
+    } catch (e) { toast(e.message); } finally { v.busy = false; renderSide(); }
+  }
+  let vPlayer = null;
+  function voicePlay(k) {
+    const t = V().takes[k]; if (!t) return; try { vPlayer && vPlayer.stop(); } catch (e) {}
+    const ac = vPlayer && vPlayer.context && vPlayer.context.state !== "closed" ? vPlayer.context : new AudioContext(), ab = ac.createBuffer(1, t.x.length, LRAudio.RATE); ab.copyToChannel(t.x, 0);
+    vPlayer = ac.createBufferSource(); vPlayer.buffer = ab; vPlayer.connect(ac.destination); vPlayer.start();
+  }
+  async function writeTts(x) {
+    const d = await dir(), name = "tts-" + Prep.uid() + ".wav", w = await LRAudio.WavWriter.create(d, name, LRAudio.RATE); w.push(x); await w.close();
+    return { file: name, dur: x.length / LRAudio.RATE };
+  }
+  // put the picked take in: over the selection (closes up to fit), or in at the playhead (opens room for it)
+  async function voicePlace(how) {
+    const v = V(), t = v.takes[v.pick]; if (!t || B.rec || B.busy) return;
+    if (how === "replace" && !B.sel) return toast("Drag across the part to replace on the waveform first (or press Select where it's read now).");
+    if (!(await ensureStudio())) return;
+    const ti = Math.min(B.track || 0, B.audio.tracks.length - 1), f = await writeTts(t.x), ai = { voice: t.name, text: t.text.slice(0, 200) };
+    pushUndo();
+    let at;
+    if (how === "replace") { at = B.sel.a; T().deleteRange(B.audio, B.sel.a, B.sel.b); }
+    else at = Math.min(B.playhead || 0, len());
+    T().insertGap(B.audio, at, f.dur);
+    T().overwrite(B.audio, ti, [{ file: f.file, off: 0, dur: f.dur, at: 0, ai }], at);
+    if (how === "replace" && Store.lsGet("lr-matchlvl") !== "0") { try { await matchLevel({ file: f.file, start: at }, at + f.dur); } catch (e) {} }
+    B.sel = null; B.playhead = at; edited(); drawWave(); renderSide();
+    toast("🗣 In, in " + t.name + "'s voice. Undo takes it out.");
+  }
+  // the whole chapter: each reader's lines, paragraph by paragraph, in that reader's voice
+  function voiceRuns() {
+    const runs = []; let cur = null;
+    B.toks.forEach((t, i) => { const r = Prep.readerOf(t.part, B.chap, B.book);
+      if (!cur || cur.r !== r || cur.p !== t.p) { cur = { r, p: t.p, from: i, to: i, w: [] }; runs.push(cur); }
+      cur.to = i; cur.w.push(t.w); });
+    return runs.map(x => Object.assign(x, { text: x.w.join(" ") }));
+  }
+  function voiceChapterCost() { const v = V(); return voiceRuns().reduce((n, x) => { const c = LREleven.card(voiceForReader(x.r)); return n + LREleven.cost(LREleven.sayAs(x.text, sayList()), c && c.model); }, 0); }
+  async function voiceChapter() {
+    const v = V(), runs = voiceRuns(); if (!runs.length || B.rec || B.busy || !(await ensureStudio())) return;
+    const miss = [...new Set(runs.map(x => x.r))].filter(r => !LREleven.card(voiceForReader(r))); if (miss.length) return toast("Choose a voice for " + miss.map(nm).join(", ") + ".");
+    const cost = voiceChapterCost(), sub = LREleven.cachedSub(), left = sub && sub.limit ? sub.limit - sub.used : null;
+    if (!confirm("Voice “" + B.chap.title + "” with your clone" + (new Set(runs.map(x => x.r)).size > 1 ? "s" : "") + "?\n\n" + runs.length + " passage" + (runs.length === 1 ? "" : "s") + ", about " + cost.toLocaleString() + " credits" + (left != null ? " (you have " + left.toLocaleString() + " left this month)" : "") + ".\n\nIt goes in after anything already on the timeline. Undo takes it all out.")) return;
+    pushUndo(); v.busy = true; v.stop = false; B.busy = "voice"; renderSide();
+    let at = len() ? len() + 0.8 : 0.5, n = 0;
+    try {
+      for (let k = 0; k < runs.length; k++) {
+        if (v.stop) break;
+        const x = runs[k], card = LREleven.card(voiceForReader(x.r)), gap = k && runs[k - 1].p !== x.p ? 0.9 : k ? 0.35 : 0;
+        busyNote("🗣 Voicing " + (k + 1) + " of " + runs.length + "…");
+        const y = await voiceSpeak(x.text, card, { previous: k ? runs[k - 1].text : "", next: runs[k + 1] ? runs[k + 1].text : "" });
+        const f = await writeTts(y), ti = voiceTrack(x.r); at += gap;
+        T().overwrite(B.audio, ti, [{ file: f.file, off: 0, dur: f.dur, at: 0, ai: { voice: card.name, text: x.text.slice(0, 200) } }], at);
+        at += f.dur; n++;
+        if (n % 5 === 0) { Store.saveBook(B.book); drawWave(); }
+      }
+    } catch (e) { toast(e.message + (n ? " (" + n + " passage" + (n === 1 ? "" : "s") + " are in; Undo takes them out)" : "")); }
+    finally { v.busy = false; B.busy = null; busyNote(""); edited(); drawWave(); renderSide(); LREleven.subscription().catch(() => {}); }
+    if (n) toast("🗣 " + n + " passage" + (n === 1 ? "" : "s") + " voiced" + (v.stop ? " (stopped)" : "") + ". Undo takes them out.");
+  }
+  // a reader's track: one named after them, or the track you're on
+  function voiceTrack(r) { const ts = trackSet(); const k = ts.findIndex(t => t && t.name && Store.samePerson(t.name, nm(r))); return k >= 0 && k < B.audio.tracks.length ? k : Math.min(B.track || 0, B.audio.tracks.length - 1); }
+
+  function voiceTabHtml() {
+    if (!window.LREleven || !LREleven.key()) return `<div class="bd-sec"><b>🗣 Voice</b><div class="stu-note">Add your ElevenLabs key in Settings ▸ This computer ▸ ElevenLabs, then your clone to the Voice Library.</div></div>`;
+    const cs = vCards(), v = V(); if (!cs.length) return `<div class="bd-sec"><b>🗣 Voice</b><div class="stu-note">No voices in your Voice Library yet: Settings ▸ This computer ▸ ElevenLabs ▸ Load my voices.</div></div>`;
+    if (!v.card || !LREleven.card(v.card)) v.card = voiceForReader(Prep.readerOf("n", B.chap, B.book));
+    const card = LREleven.card(v.card), sub = LREleven.cachedSub(), dis = v.busy || B.rec ? "disabled" : "";
+    const opt = (id, sel) => cs.map(c => `<option value="${esc(c.id)}" ${c.id === sel ? "selected" : ""}>${esc(c.name)}${c.character ? " · " + esc(c.character) : ""}</option>`).join("");
+    const t = v.takes[v.pick], readers = [...new Set(voiceRuns().map(x => x.r))];
+    let h = `<div class="bd-sec"><b>Just these words</b><div class="stu-note">Select words in the text and press 🗣 in the pop, or type them here. Then hear it, and put it in.</div>
+      <div class="row" style="gap:6px;margin-top:6px"><label class="small" style="flex:1">Voice<select class="stu-sel" data-vset="card" ${dis}>${opt(null, v.card)}</select></label>
+        <label class="small">Language<select class="stu-sel" data-vset="lang" ${dis} title="${card && !LREleven.takesLanguage(card.model) ? "Multilingual v2 works the language out by itself" : "Name the language if it guesses wrong"}">${LREleven.LANGS.map(([k, l]) => `<option value="${k}" ${k === v.lang ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>
+      <textarea class="stu-in" data-vset="text" rows="3" style="width:100%;margin-top:6px" placeholder="The words to say, e.g. “la belle époque”" ${dis}>${esc(v.text)}</textarea>
+      <div class="fx-chips" style="margin-top:6px"><button class="stu-btn stu-rec" data-p="v:gen" ${dis}>${v.busy ? "Asking ElevenLabs…" : v.takes.length ? "↻ Another take" : "🗣 Say it"}</button><span class="small muted">≈ ${LREleven.cost(LREleven.sayAs(v.text || "", sayList()), card && card.model).toLocaleString()} credits</span></div>
+      ${v.takes.length ? `<div class="vo-takes">${v.takes.map((z, k) => `<label class="vo-take ${k === v.pick ? "on" : ""}"><input type="radio" name="vo-pick" data-vpick="${k}" ${k === v.pick ? "checked" : ""}> <button class="stu-btn" data-p="v:play:${k}">▶</button> <span class="small">${esc(z.name)} · ${z.dur.toFixed(1)} s</span></label>`).join("")}</div>
+        <div class="fx-chips" style="margin-top:6px">${v.from != null ? `<button class="stu-btn" data-p="v:where" ${dis}>Select where it's read now</button>` : ""}
+          <button class="stu-btn ${B.sel ? "stu-rec" : ""}" data-p="v:replace" ${dis} title="${B.sel ? "Replaces " + (B.sel.b - B.sel.a).toFixed(1) + " s and closes up to fit" : "Drag across the part to replace on the waveform first"}">Replace the selection</button>
+          <button class="stu-btn" data-p="v:insert" ${dis}>Put it in at the playhead</button></div>
+        <div class="stu-note">On the track you're on (${esc((trackSet()[B.track || 0] || {}).name || "Track " + ((B.track || 0) + 1))}). Replacing matches the loudness around it. ${t ? "" : ""}</div>` : ""}</div>`;
+    h += `<div class="bd-sec"><b>Say-as list</b> <span class="small muted">(this book)</span><div class="stu-note">Names and terms respelled the way the voice should say them, applied every time.</div>
+      ${sayList().map((r, k) => `<div class="vo-say"><input class="stu-in" data-vsay="word:${k}" value="${esc(r.word)}" placeholder="Written"><span>→</span><input class="stu-in" data-vsay="say:${k}" value="${esc(r.say)}" placeholder="Say it as"><button class="stu-btn quiet" data-p="v:saydel:${k}" title="Remove">✕</button></div>`).join("")}
+      <div class="fx-chips" style="margin-top:4px"><button class="stu-btn" data-p="v:sayadd">＋ Add a word</button></div></div>`;
+    h += `<div class="bd-sec"><b>The whole chapter</b><div class="stu-note">Every line in its reader's voice, paragraph by paragraph, after anything already on the timeline. Splice, even out pauses and proof it like any other take.</div>
+      ${readers.map(r => `<label class="small" style="display:flex;gap:6px;align-items:center;margin-top:4px"><span style="min-width:90px">${esc(nm(r))}</span><select class="stu-sel" data-vmap="${esc(r)}" ${dis} style="flex:1">${opt(null, voiceForReader(r))}</select></label>`).join("")}
+      <div class="fx-chips" style="margin-top:6px">${B.busy === "voice" ? `<button class="stu-btn" data-p="v:stop">Stop after this passage</button>` : `<button class="stu-btn stu-rec" data-p="v:chapter" ${dis}>🗣 Voice this chapter</button>`}<span class="small muted">≈ ${voiceChapterCost().toLocaleString()} credits${sub && sub.limit ? " · " + (sub.limit - sub.used).toLocaleString() + " left this month" : ""}</span></div></div>`;
+    return h;
+  }
+  function voiceAct(x, y) {
+    const v = V();
+    switch (x) {
+      case "gen": return voiceGenerate();
+      case "play": return voicePlay(+y);
+      case "where": return selectWhereRead();
+      case "replace": return voicePlace("replace");
+      case "insert": return voicePlace("insert");
+      case "chapter": return voiceChapter();
+      case "stop": v.stop = true; return;
+      case "sayadd": sayList().push({ word: v.text && v.text.split(/\s+/).length <= 3 ? v.text.trim() : "", say: "" }); Store.saveBook(B.book); return renderSide();
+      case "saydel": sayList().splice(+y, 1); Store.saveBook(B.book); return renderSide();
+    }
+  }
+  function voiceChange(t) {
+    const v = V();
+    if (t.dataset.vset) { v[t.dataset.vset] = t.value; if (t.dataset.vset === "text") { v.from = v.to = null; } if (t.dataset.vset !== "text") renderSide(); return true; }
+    if (t.dataset.vpick != null) { v.pick = +t.dataset.vpick; renderSide(); return true; }
+    if (t.dataset.vmap) { v.map[t.dataset.vmap] = t.value; renderSide(); return true; }
+    if (t.dataset.vsay) { const [f, k] = t.dataset.vsay.split(":"); const r = sayList()[+k]; if (r) { r[f] = t.value.trim(); Store.saveBook(B.book); } return true; }
+    return false;
+  }
   // ======================= outside cast & pickups =======================
   // other readers' runs in any chapter (the same rule theirRuns uses for the open one)
   function runsIn(chap) {
@@ -3513,5 +3671,5 @@
 
   window.Booth = { open, close, get state() { return B; }, ACTIONS, keyLabel: a => kl(a) };
   // Test hooks exist only in ?test mode, so the everyday app carries no back door.
-  if (/[?&]test\b/.test(location.search)) window.Booth._test = { markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, proofChapter, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, learnTone, addSpace, drawWave,  castDrop, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, gainSel, acxCheck, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, flub, punchAt, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
+  if (/[?&]test\b/.test(location.search)) window.Booth._test = { undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, proofChapter, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, learnTone, addSpace, drawWave,  castDrop, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, gainSel, acxCheck, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, flub, punchAt, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
 })();

@@ -1120,7 +1120,7 @@
   // need a line here; an unknown card lands in "Me". The open tab is remembered on this computer.
   const SET_TABS = [["me", "Me"], ["computer", "This computer"], ["money", "Books & money"], ["look", "Look"]];
   const SET_CARD_TAB = { "Who's working here": "me", "Estimates": "money", "Who works in this Library": "money", "Reading & proofing": "me",
-    "This computer": "computer", "Auphonic": "computer", "Library folder": "computer", "Recordings on this computer": "computer", "Backups": "computer", "Problem log": "computer",
+    "This computer": "computer", "Auphonic": "computer", "ElevenLabs": "computer", "Library folder": "computer", "Recordings on this computer": "computer", "Backups": "computer", "Problem log": "computer",
     "Clients & credits": "money", "Planning & money": "money", "Export file names": "money", "Look & feel": "look" };
   function settingsTabs() {
     const root = main(), cards = $$(":scope > .card", root);
@@ -1149,6 +1149,45 @@
     $$("[role=tab]", bar).forEach(b => b.onclick = () => { cur = b.dataset.stab; try { localStorage.setItem("lr-settab", cur); } catch (e) {} $("#setq").value = ""; show(); });
     $("#setq").oninput = show;
     show();
+  }
+  // ---------- ElevenLabs: the key (this computer only) and the Voice Library (your cloned voices) ----------
+  function elevenCardHtml() {
+    const has = !!LREleven.key(), sub = LREleven.cachedSub(), list = LREleven.cards(), presets = Object.keys(Store.settings.fxPresets || {});
+    const sl = (c, k, lab, min, max, step) => `<label class="small">${lab}<input type="number" data-elv="${k}:${esc(c.id)}" value="${c[k]}" min="${min}" max="${max}" step="${step}" style="width:70px"></label>`;
+    return `<div class="card" id="elvcard"><h3>ElevenLabs</h3><p class="small muted">Your own cloned voices, for text to speech in the Booth: a whole chapter or essay, or just the few words you'd rather not read (a French name, a term in another language). Your API key is in your ElevenLabs profile (API Keys); paste it here. It stays in this browser on this computer: never in the Library, the shared folder, or anyone else's Lamp Room.</p>
+      <div class="row" style="align-items:center"><label style="flex:1">API key<input type="password" id="elvkey" autocomplete="off" value="${has ? "••••••••••••" : ""}" placeholder="Paste your ElevenLabs API key"></label><button class="btn small" id="elvsave">Save and check</button>${has ? `<button class="btn small quiet" id="elvclear">Forget the key</button>` : ""}</div>
+      <div class="small" id="elvstat">${has ? (sub ? "✓ " + esc(sub.tier || "Connected") + " · " + (sub.used || 0).toLocaleString() + " of " + (sub.limit || 0).toLocaleString() + " credits used this month" : "Key saved on this computer.") : ""}</div>
+      ${has ? `<div class="section-label" style="margin-top:12px">Voice Library: your voices</div>
+        ${list.length ? list.map(c => `<details class="elv-card"><summary><b>${esc(c.name)}</b><span class="small muted"> · ${esc(c.owner || "")}${c.character ? " · " + esc(c.character) : ""}${c.series ? " · " + esc(c.series) : ""}</span></summary>
+          <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:6px">
+            <label class="small">Name<input data-elv="name:${esc(c.id)}" value="${esc(c.name)}" style="width:150px"></label>
+            <label class="small">Character<input data-elv="character:${esc(c.id)}" value="${esc(c.character)}" placeholder="optional" style="width:130px"></label>
+            <label class="small">Series<input data-elv="series:${esc(c.id)}" value="${esc(c.series)}" placeholder="optional" style="width:130px"></label>
+            <label class="small">Model<select data-elv="model:${esc(c.id)}">${LREleven.MODELS.map(([v, l]) => `<option value="${v}" ${v === c.model ? "selected" : ""} title="${esc(l)}">${esc(l.split(":")[0])}</option>`).join("")}</select></label></div>
+          <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:6px">${sl(c, "stability", "Stability", 0, 1, 0.05)}${sl(c, "similarity", "Similarity", 0, 1, 0.05)}${sl(c, "style", "Style", 0, 1, 0.05)}${sl(c, "speed", "Speed", 0.7, 1.2, 0.01)}
+            <label class="small">Lamp Room effects<select data-elv="fx:${esc(c.id)}"><option value="">None</option>${presets.map(n => `<option ${n === c.fx ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label></div>
+          <div class="row" style="margin-top:6px"><button class="btn small" data-elvplay="${esc(c.id)}">▶ Hear a sample</button><div class="spacer"></div><button class="btn small quiet danger" data-elvdel="${esc(c.id)}">Remove from the library</button></div>
+          <p class="small muted" style="margin:4px 0 0">Stability: higher is steadier, lower is livelier. Similarity: how closely it holds to the clone. Style: adds drama (and time). The voice itself stays in your ElevenLabs account; removing it here doesn't delete it there.</p></details>`).join("") : `<p class="small muted" style="margin:2px 0">No voices yet. Add your clone from your ElevenLabs account.</p>`}
+        <div class="row" style="align-items:center;gap:8px;margin-top:8px"><select id="elvpick" style="flex:1"><option value="">Load my voices from ElevenLabs…</option></select><button class="btn small" id="elvadd" disabled>Add to the library</button></div>` : ""}</div>`;
+  }
+  function wireElevenCard() {
+    const k = $("#elvkey"), sv = $("#elvsave"), cl = $("#elvclear"), st = $("#elvstat"); if (!sv) return;
+    sv.onclick = async () => { const v = k.value.trim(); if (v && !/^•+$/.test(v)) LREleven.setKey(v); if (!LREleven.key()) { st.textContent = "Paste your key first."; return; }
+      st.textContent = "Checking with ElevenLabs…"; try { await LREleven.subscription(); viewSettings(); } catch (e) { st.textContent = e.message; } };
+    if (cl) cl.onclick = () => { LREleven.setKey(""); viewSettings(); };
+    const pick = $("#elvpick"), add = $("#elvadd"); let loaded = null;
+    if (pick) { pick.onfocus = pick.onmousedown = async () => { if (loaded) return; loaded = [];
+        try { loaded = await LREleven.voices(); const mine = loaded.filter(v => /cloned|professional|generated/i.test(v.category)), rest = loaded.filter(v => !mine.includes(v));
+          pick.innerHTML = `<option value="">Choose a voice…</option>` + (mine.length ? `<optgroup label="Your clones">${mine.map(v => `<option value="${esc(v.voiceId)}">${esc(v.name)}</option>`).join("")}</optgroup>` : "") + (rest.length ? `<optgroup label="Other voices in your account">${rest.map(v => `<option value="${esc(v.voiceId)}">${esc(v.name)}</option>`).join("")}</optgroup>` : "");
+        } catch (e) { loaded = null; toast(e.message); } };
+      pick.onchange = () => { add.disabled = !pick.value; };
+      add.onclick = () => { const v = (loaded || []).find(z => z.voiceId === pick.value); if (!v) return; LREleven.saveCards(LREleven.cards().concat([LREleven.newCard(v)])); viewSettings(); }; }
+    $$("[data-elv]").forEach(inp => inp.onchange = () => { const [f, id] = inp.dataset.elv.split(":"), list = LREleven.cards(), c = list.find(z => z.id === id); if (!c) return;
+      c[f] = inp.type === "number" ? Math.max(+inp.min, Math.min(+inp.max, +inp.value || 0)) : inp.value; LREleven.saveCards(list); });
+    $$("[data-elvdel]").forEach(b => b.onclick = () => { const c = LREleven.card(b.dataset.elvdel); if (!c || !confirm("Remove “" + c.name + "” from your Voice Library? It stays in your ElevenLabs account.")) return; LREleven.saveCards(LREleven.cards().filter(z => z.id !== c.id)); viewSettings(); });
+    $$("[data-elvplay]").forEach(b => b.onclick = async () => { const c = LREleven.card(b.dataset.elvplay); if (!c) return; b.disabled = true; b.textContent = "…";
+      try { const { x } = await LREleven.speak("This is how I sound in the Lamp Room.", { card: c }); const ac = new AudioContext(), ab = ac.createBuffer(1, x.length, LRAudio.RATE); ab.copyToChannel(x, 0); const src = ac.createBufferSource(); src.buffer = ab; src.connect(ac.destination); src.start(); LREleven.subscription().catch(() => {}); }
+      catch (e) { toast(e.message); } finally { b.disabled = false; b.textContent = "▶ Hear a sample"; } });
   }
   async function viewSettings() {
     const aupDriveSet = await Store.hasKeptFolder("auphonic-drive").catch(() => false);
@@ -1220,6 +1259,7 @@
           <div class="row" style="align-items:center;gap:8px"><select id="aupsvc" style="flex:1"><option value="">Download straight from Auphonic</option>${(l => (LRAuphonic.service() && !l.some(x => x.uuid === LRAuphonic.service()) ? l.concat([{ uuid: LRAuphonic.service(), name: Store.lsGet("lr-auphonic-svcname") || "Google Drive", type: "" }]) : l).map(x => `<option value="${esc(x.uuid)}" ${x.uuid === LRAuphonic.service() ? "selected" : ""}>${esc(x.name)}${x.type ? " (" + esc(x.type) + ")" : ""}</option>`).join(""))(LRAuphonic.cachedServices())}</select><button class="btn small quiet" id="aupsvcload">↻ Get my services</button></div>
           <div class="row" style="align-items:center;gap:8px;margin-top:6px"><button class="btn small" id="aupdrive">📁 ${aupDriveSet ? "Change the Auphonic folder…" : "Show me the Auphonic folder…"}</button><span class="small muted">${aupDriveSet ? "Set on this computer." : "Not set yet."}</span></div>` : ""}
         ${(j => j.length ? `<div class="section-label" style="margin-top:10px">At Auphonic now</div>${j.map(x => `<div class="small">${esc(x.title || x.name)} · <b>${esc(x.state || "")}</b> ${x.need === "click" ? `<button class="lnk" data-aupretry>allow</button> · ` : ""}<button class="lnk" data-aupx="${esc(x.uuid)}">remove from list</button></div>`).join("")}` : "")(LRAuphonic.jobs())}</div>
+      ${elevenCardHtml()}
       <div class="card"><h3>Recordings on this computer</h3><p class="small muted">Recordings live in this computer's Studio folder${Store.studio ? " (📁 " + esc(Store.studio.name) + ")" : ""}, not in the shared folder. After sharing one booth, move a person's takes to their own computer: copy them out here to a USB drive or a Drive folder, then bring them in on the other Mac. Nothing is deleted or overwritten.</p>
         <div class="row"><label>Whose takes<select id="tkWho">${S.narrators.map(n => `<option ${n.name === Store.me() ? "selected" : ""}>${esc(n.name)}</option>`).join("")}</select></label><button class="btn small" id="tkOut">Copy their takes to a folder…</button><button class="btn small" id="tkIn">Bring takes in from a folder…</button><span class="small muted" id="tkRes"></span></div></div>
       <div class="card"><h3>Backups</h3><p class="small muted">Once a day this computer saves a copy of your books, everyone's progress, the planner and booth sessions into the Library's <b>Backups</b> folder (recordings stay in the Studio folder). Each of you keeps your last ${LRBackup.KEEP} days. Restoring a book is for its Lead; a fresh backup is made first, so a restore can be undone.</p>
@@ -1278,6 +1318,7 @@
     });
     $$("[data-delp]").forEach(b => b.onclick = () => { const p = S.people[+b.dataset.delp]; if (!confirm("Remove " + p.name + " from People? Books that name them keep the name.")) return; S.people.splice(+b.dataset.delp, 1); LRPeople.mirror(); save(); viewSettings(); });
     $("#addp").onclick = () => { LRPeople.add({ name: "New person", team: true }); LRPeople.mirror(); save(); viewSettings(); };
+    wireElevenCard();
     { const k = $("#aupkey"), sv = $("#aupsave"), cl = $("#aupclear"), stt = $("#aupstat");
       if (sv) sv.onclick = async () => { const v = k.value.trim(); if (v && !/^•+$/.test(v)) LRAuphonic.setKey(v); if (!LRAuphonic.key()) { stt.textContent = "Paste your key first."; return; }
         stt.textContent = "Checking with Auphonic…"; try { const u = await LRAuphonic.user(); const ps = await LRAuphonic.presets(); stt.innerHTML = "✓ Connected as <b>" + esc(u.username || u.email || "you") + "</b>" + (u.credits != null ? " · " + esc(String(u.credits)) + " h of credits" : "") + " · " + ps.length + " presets: " + esc(ps.map(p => p.name).join(", ")); k.value = "••••••••••••"; } catch (e) { stt.textContent = e.message; } };

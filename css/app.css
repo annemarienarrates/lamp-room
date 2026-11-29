@@ -936,3 +936,9 @@ html[data-theme="thornwood"] { background: radial-gradient(1100px 600px at 30% -
 .pdesk .pd-chs tr.skip td { opacity: .55; }
 .pdesk .pd-pick { display: flex; flex-wrap: wrap; gap: 4px 14px; max-height: 200px; overflow: auto; padding: 6px 0; }
 .pd-flags, .pd-text { position: relative; }
+.vo-takes { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.vo-take { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; }
+.vo-take.on { border-color: var(--accent); }
+.elv-card { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin-top: 6px; background: var(--panel2); }
+.vo-say { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; gap: 4px; align-items: center; margin-top: 4px; }
+.vo-say input { width: 100%; min-width: 0; }
