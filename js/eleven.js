@@ -33,6 +33,7 @@
   async function subscription() {
     const j = await (await call("/v1/user/subscription")).json();
     const s = { tier: j.tier || "", used: j.character_count || 0, limit: j.character_limit || 0, resets: j.next_character_count_reset_unix || null };
+    const was = cachedSub(); if (!was || was.tier !== s.tier) ls.set(FMT, "");        // a new plan: try uncompressed again
     ls.set(SUB, JSON.stringify(s)); return s;
   }
   const cachedSub = () => { try { return JSON.parse(ls.get(SUB) || "null"); } catch (e) { return null; } };
@@ -98,5 +99,21 @@
     return y;
   }
 
-  window.LREleven = { key, setKey, subscription, cachedSub, voices, cards, saveCards, card, newCard, speak, sayAs, cost, trim, MODELS, LANGS, takesLanguage, format: () => ls.get(FMT) || "pcm_44100" };
+  // ---------- History: what's been generated on the account (kept by ElevenLabs until deleted) ----------
+  async function historyOlderThan(days, onP) {
+    const cut = days > 0 ? Date.now() / 1000 - days * 86400 : Infinity, out = []; let after = null, pages = 0;
+    do {
+      const j = await (await call("/v1/history?page_size=1000" + (after ? "&start_after_history_item_id=" + encodeURIComponent(after) : ""))).json();
+      for (const h of j.history || []) if ((h.date_unix || 0) < cut) out.push({ id: h.history_item_id, date: h.date_unix, chars: (h.text || "").length, voice: h.voice_name || "" });
+      after = j.has_more ? j.last_history_item_id : null; onP && onP(out.length); pages++;
+    } while (after && pages < 50);
+    return out;
+  }
+  async function deleteHistory(ids, onP) {
+    let n = 0;
+    for (const id of ids) { try { await call("/v1/history/" + encodeURIComponent(id), { method: "DELETE" }); n++; } catch (e) { if (e.status === 401) throw e; } onP && onP(n, ids.length); }
+    return n;
+  }
+
+  window.LREleven = { historyOlderThan, deleteHistory, key, setKey, subscription, cachedSub, voices, cards, saveCards, card, newCard, speak, sayAs, cost, trim, MODELS, LANGS, takesLanguage, format: () => ls.get(FMT) || "pcm_44100" };
 })();

@@ -16,11 +16,13 @@ async def main():
   async with async_playwright() as p:
     br = await p.chromium.launch(executable_path=CHROME, args=["--no-sandbox"])
     ctx = await br.new_context(viewport={"width":1440,"height":900}); await ctx.add_init_script("try{localStorage.getItem('lr-me')||localStorage.setItem('lr-me','Anne')}catch(e){}")
-    calls = []
+    calls = []; tiers = ["creator"]
     async def api(route):
       r = route.request; u = r.url; calls.append((r.method, u, r.post_data))
       if r.headers.get("xi-api-key") != "sk-test": return await route.fulfill(status=401, json={"detail": {"status": "invalid_api_key"}})
-      if "/v1/user/subscription" in u: return await route.fulfill(json={"tier": "creator", "character_count": 1000, "character_limit": 121000})
+      if "/v1/user/subscription" in u: return await route.fulfill(json={"tier": tiers[-1], "character_count": 1000, "character_limit": 121000})
+      if "/v1/history" in u and r.method == "GET": return await route.fulfill(json={"history": [{"history_item_id": "h1", "date_unix": 1000, "text": "old"}, {"history_item_id": "h2", "date_unix": 2000, "text": "old too"}, {"history_item_id": "h3", "date_unix": 4102444800, "text": "new"}], "has_more": False, "last_history_item_id": "h3"})
+      if "/v1/history/" in u and r.method == "DELETE": return await route.fulfill(json={"status": "ok"})
       if "/v1/voices" in u: return await route.fulfill(json={"voices": [{"voice_id": "vAnne", "name": "Anne clone", "category": "cloned"}, {"voice_id": "vStock", "name": "Rachel", "category": "premade"}]})
       if "/v1/text-to-speech/" in u:
         if "pcm_44100" in u: return await route.fulfill(status=403, json={"detail": {"status": "output_format_not_allowed", "message": "pcm_44100 needs the Pro tier"}})
@@ -92,5 +94,15 @@ async def main():
     if n1 - n0 != runs or ai != runs + 1: ERR.append("every passage should be voiced and placed")
     if await pg.evaluate("JSON.stringify(Booth.state.counts[Booth.state.ci])") != words0: ERR.append("what the clone says must not count as words")
     await pg.screenshot(path="/tmp/voice.png")
+    # history clean-up at ElevenLabs: only the old ones
+    await pg.goto(U+"#/settings?tab=computer"); await pg.wait_for_selector("#elvhscan"); await pg.click("#elvhscan"); await pg.wait_for_selector("#elvhdel")
+    print("history:", await pg.inner_text("#elvhout")); await pg.click("#elvhdel"); await pg.wait_for_function("document.querySelector('#elvhout').innerText.includes('Deleted')")
+    dels = [c[1].split("/v1/history/")[1] for c in calls if c[0] == "DELETE"]; print("deleted:", dels)
+    if dels != ["h1","h2"]: ERR.append("only history older than the cut-off should be deleted")
+    # a new plan: try uncompressed audio again
+    fmt0 = await pg.evaluate("LREleven.format()")
+    await pg.evaluate("(async()=>{const r=await fetch('https://api.elevenlabs.io/v1/user/subscription',{headers:{'xi-api-key':'sk-test'}});})()")
+    tiers.append("pro"); await pg.evaluate("LREleven.subscription()"); fmt1 = await pg.evaluate("LREleven.format()"); print("format:", fmt0, "->", fmt1)
+    if fmt0 != "mp3_44100_192" or fmt1 != "pcm_44100": ERR.append("moving to a new plan should try uncompressed audio again")
     print("ERR:", ERR); print("ERRORS:", errs); await br.close()
 asyncio.run(main()); srv.terminate()

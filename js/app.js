@@ -1168,7 +1168,10 @@
             <label class="small">Lamp Room effects<select data-elv="fx:${esc(c.id)}"><option value="">None</option>${presets.map(n => `<option ${n === c.fx ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label></div>
           <div class="row" style="margin-top:6px"><button class="btn small" data-elvplay="${esc(c.id)}">▶ Hear a sample</button><div class="spacer"></div><button class="btn small quiet danger" data-elvdel="${esc(c.id)}">Remove from the library</button></div>
           <p class="small muted" style="margin:4px 0 0">Stability: higher is steadier, lower is livelier. Similarity: how closely it holds to the clone. Style: adds drama (and time). The voice itself stays in your ElevenLabs account; removing it here doesn't delete it there.</p></details>`).join("") : `<p class="small muted" style="margin:2px 0">No voices yet. Add your clone from your ElevenLabs account.</p>`}
-        <div class="row" style="align-items:center;gap:8px;margin-top:8px"><select id="elvpick" style="flex:1"><option value="">Load my voices from ElevenLabs…</option></select><button class="btn small" id="elvadd" disabled>Add to the library</button></div>` : ""}</div>`;
+        <div class="row" style="align-items:center;gap:8px;margin-top:8px"><select id="elvpick" style="flex:1"><option value="">Load my voices from ElevenLabs…</option></select><button class="btn small" id="elvadd" disabled>Add to the library</button></div>
+        <div class="section-label" style="margin-top:14px">🧹 ElevenLabs history</div>
+        <p class="small muted" style="margin:2px 0 6px">ElevenLabs keeps a copy of everything generated on your account (from the Lamp Room and from their website) until it's deleted. Your voices aren't touched, and nothing in the Lamp Room changes.</p>
+        <div class="row" style="align-items:center;gap:8px"><label class="small">Older than<select id="elvhage"><option value="7">a week</option><option value="30" selected>a month</option><option value="90">three months</option><option value="0">everything</option></select></label><button class="btn small" id="elvhscan">Find them</button><span class="small" id="elvhout"></span></div>` : ""}</div>`;
   }
   function wireElevenCard() {
     const k = $("#elvkey"), sv = $("#elvsave"), cl = $("#elvclear"), st = $("#elvstat"); if (!sv) return;
@@ -1182,6 +1185,14 @@
         } catch (e) { loaded = null; toast(e.message); } };
       pick.onchange = () => { add.disabled = !pick.value; };
       add.onclick = () => { const v = (loaded || []).find(z => z.voiceId === pick.value); if (!v) return; LREleven.saveCards(LREleven.cards().concat([LREleven.newCard(v)])); viewSettings(); }; }
+    const hs = $("#elvhscan"), ho = $("#elvhout");
+    if (hs) hs.onclick = async () => { const days = +$("#elvhage").value; hs.disabled = true; ho.textContent = "Looking…";
+      try { const list = await LREleven.historyOlderThan(days, n => { ho.textContent = "Looking… " + n; });
+        if (!list.length) { ho.textContent = "✓ Nothing that old."; return; }
+        ho.innerHTML = `<b>${list.length.toLocaleString()}</b> generation${list.length === 1 ? "" : "s"} ${days ? "older than that" : "in all"}. <button class="btn small" id="elvhdel">Delete them at ElevenLabs</button>`;
+        $("#elvhdel").onclick = async () => { if (!confirm("Delete " + list.length.toLocaleString() + " generation" + (list.length === 1 ? "" : "s") + " from your ElevenLabs history for good? Your voices stay. Anything you've already put in the Lamp Room stays.")) return;
+          const b = $("#elvhdel"); b.disabled = true; try { const n = await LREleven.deleteHistory(list.map(x => x.id), (k, all) => { b.textContent = "Deleting… " + k + " of " + all; }); ho.textContent = "🧹 Deleted " + n.toLocaleString() + " from your ElevenLabs history."; } catch (e) { ho.textContent = e.message; } };
+      } catch (e) { ho.textContent = e.message; } finally { hs.disabled = false; } };
     $$("[data-elv]").forEach(inp => inp.onchange = () => { const [f, id] = inp.dataset.elv.split(":"), list = LREleven.cards(), c = list.find(z => z.id === id); if (!c) return;
       c[f] = inp.type === "number" ? Math.max(+inp.min, Math.min(+inp.max, +inp.value || 0)) : inp.value; LREleven.saveCards(list); });
     $$("[data-elvdel]").forEach(b => b.onclick = () => { const c = LREleven.card(b.dataset.elvdel); if (!c || !confirm("Remove “" + c.name + "” from your Voice Library? It stays in your ElevenLabs account.")) return; LREleven.saveCards(LREleven.cards().filter(z => z.id !== c.id)); viewSettings(); });
@@ -1262,7 +1273,11 @@
         ${(j => j.length ? `<div class="section-label" style="margin-top:10px">At Auphonic now</div>${j.map(x => `<div class="small">${esc(x.title || x.name)} · <b>${esc(x.state || "")}</b> ${x.need === "click" ? `<button class="lnk" data-aupretry>allow</button> · ` : ""}<button class="lnk" data-aupx="${esc(x.uuid)}">remove from list</button></div>`).join("")}` : "")(LRAuphonic.jobs())}</div>
       ${elevenCardHtml()}
       <div class="card"><h3>Recordings on this computer</h3><p class="small muted">Recordings live in this computer's Studio folder${Store.studio ? " (📁 " + esc(Store.studio.name) + ")" : ""}, not in the shared folder. After sharing one booth, move a person's takes to their own computer: copy them out here to a USB drive or a Drive folder, then bring them in on the other Mac. Nothing is deleted or overwritten.</p>
-        <div class="row"><label>Whose takes<select id="tkWho">${S.narrators.map(n => `<option ${n.name === Store.me() ? "selected" : ""}>${esc(n.name)}</option>`).join("")}</select></label><button class="btn small" id="tkOut">Copy their takes to a folder…</button><button class="btn small" id="tkIn">Bring takes in from a folder…</button><span class="small muted" id="tkRes"></span></div></div>
+        <div class="row"><label>Whose takes<select id="tkWho">${S.narrators.map(n => `<option ${n.name === Store.me() ? "selected" : ""}>${esc(n.name)}</option>`).join("")}</select></label><button class="btn small" id="tkOut">Copy their takes to a folder…</button><button class="btn small" id="tkIn">Bring takes in from a folder…</button><span class="small muted" id="tkRes"></span></div>
+        <div class="section-label" style="margin-top:14px">🧹 Tidy unused audio</div>
+        <p class="small muted" style="margin:2px 0 6px">Takes you undid or deleted, clone lines you took out, old cuts: anything in a book's audio that no timeline, kept take or pickup uses any more. They're moved to a <b>Tidied</b> folder in your Studio folder first; emptying that is what deletes them for good.</p>
+        <div class="row" style="align-items:center;gap:8px"><select id="tdBook"><option value="">All books</option>${Store.books.map(b => `<option value="${esc(b.id)}">${esc(b.title)}</option>`).join("")}</select><button class="btn small" id="tdScan">Look for unused audio</button><span class="small muted" id="tdTidied"></span></div>
+        <div id="tdOut"></div></div>
       <div class="card"><h3>Backups</h3><p class="small muted">Once a day this computer saves a copy of your books, everyone's progress, the planner and booth sessions into the Library's <b>Backups</b> folder (recordings stay in the Studio folder). Each of you keeps your last ${LRBackup.KEEP} days. Restoring a book is for its Lead; a fresh backup is made first, so a restore can be undone.</p>
         <div class="row"><span class="small" id="bkLast"></span><div class="spacer"></div><button class="btn small" id="bkNow">Back up now</button><button class="btn small" id="bkRestore">Restore…</button></div></div>
       <div class="card"><h3>Library folder</h3><p>📁 ${esc(Store.testMode ? "test library (browser storage)" : Store.folderName())}</p><button class="btn small" id="sw">Switch to a different folder</button>
@@ -1341,6 +1356,20 @@
     $("#addcl").onclick = () => { const c = { id: Prep.uid(), name: "", publisher: "", legal: "", website: "", opening: "{Publisher} Presents “{Title}” written by {Author}, performed by {PerformedBy}.", closing: "You have been listening to “{Title}” written by {Author}, performed by {PerformedBy}.\n\nText copyright {AuthorYear} {Author}, Production copyright {Year} {PublisherLegal} All rights reserved.", naming: "{seq}_{name}" }; LRCredits.clients().push(c); B_openClient = c.id; save(); viewSettings(); };
     $("#meSel").onchange = e => Store.setMe(e.target.value);
     const needStudio = async () => { const st = await Store.studioStatus(); if (st === "ready") return true; try { if (st === "needs-permission") await Store.reopenStudio(); else await Store.pickStudio(); return true; } catch (e) { if (e.name !== "AbortError") toast(e.message); return false; } };
+    { const out = $("#tdOut"), tt = $("#tdTidied"); let found = null;
+      const showTidied = async () => { if ((await Store.studioStatus()) !== "ready") return; const t = await LRTidy.tidiedSize(); tt.innerHTML = t.files ? "Tidied folder: " + LRTidy.mb(t.bytes) + ` · <button class="lnk" id="tdEmpty">Empty it…</button>` : "";
+        const e = $("#tdEmpty"); if (e) e.onclick = async () => { if (!confirm("Delete everything in the Tidied folder for good? " + t.files + " file" + (t.files === 1 ? "" : "s") + ", " + LRTidy.mb(t.bytes) + ". This can't be undone.")) return; await LRTidy.emptyTidied(); toast("🧹 Tidied folder emptied."); showTidied(); }; };
+      showTidied();
+      $("#tdScan").onclick = async () => { if (!(await needStudio())) return; const id = $("#tdBook").value, books = id ? Store.books.filter(b => b.id === id) : Store.books.slice();
+        out.innerHTML = `<p class="small muted">Looking…</p>`; found = await LRTidy.scan(books, (k, n, t) => { out.innerHTML = `<p class="small muted">Looking through ${esc(t)} (${k} of ${n})…</p>`; });
+        if (!found.items.length) { out.innerHTML = `<p class="small">✓ Nothing unused. Every file in ${id ? "this book's" : "your books'"} audio is in use.</p>`; return; }
+        const byBook = {}; found.items.forEach(x => (byBook[x.book.title] = byBook[x.book.title] || []).push(x));
+        out.innerHTML = `<p class="small"><b>${found.items.length} unused file${found.items.length === 1 ? "" : "s"}, ${LRTidy.mb(found.bytes)}.</b></p>
+          <details class="small"><summary>Show them</summary><div style="max-height:240px;overflow:auto;margin-top:6px">${Object.entries(byBook).map(([t, xs]) => `<div style="margin:6px 0 2px"><b>${esc(t)}</b> · ${LRTidy.mb(xs.reduce((a, x) => a + x.size, 0))}</div>${xs.map(x => `<div class="muted">${esc(x.title)} · ${esc(x.file)} · ${LRTidy.mb(x.size)} · ${new Date(x.mtime).toLocaleDateString()}</div>`).join("")}`).join("")}</div></details>
+          <div class="row" style="margin-top:6px"><div class="spacer"></div><button class="btn small primary" id="tdMove">Move them to Tidied</button></div>`;
+        $("#tdMove").onclick = async () => { const b = $("#tdMove"); b.disabled = true; const n = await LRTidy.moveOut(found.items, (k, all) => { b.textContent = "Moving… " + k + " of " + all; });
+          out.innerHTML = `<p class="small">🧹 Moved ${n} file${n === 1 ? "" : "s"} (${LRTidy.mb(found.bytes)}) to the Tidied folder. Nothing in your books changed. Empty the Tidied folder when you're sure.</p>`; found = null; showTidied(); }; };
+    }
     $("#tkOut").onclick = async () => { if (!(await needStudio())) return; const who = $("#tkWho").value, n = Store.takesOf(who).length; if (!n) { toast("No recordings for " + who + " in this library yet."); return; }
       let d; try { d = await window.showDirectoryPicker({ id: "lamp-room-takes", mode: "readwrite" }); } catch (e) { return; }
       const res = $("#tkRes"); try { const dest = await d.getDirectoryHandle("Lamp Room takes - " + who, { create: true }); const r = await Store.exportTakes(who, dest, (i, t) => res.textContent = i + " / " + t);
