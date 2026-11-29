@@ -48,6 +48,8 @@ async def main():
     # the Booth
     await pg.goto(U+f"#/booth/{bid}/0"); await pg.wait_for_selector("#booth-dock"); await pg.wait_for_timeout(1200)
     words0 = await pg.evaluate("JSON.stringify(Booth.state.counts[Booth.state.ci])")
+    bar = await pg.inner_text("#stats-bar"); print("bar has Pages Today:", "Pages Today" in bar)
+    if "Pages Today" not in bar: ERR.append("the Booth bar should show Pages Today")
     # select words in the text: the pop offers 🗣
     await pg.evaluate("""(()=>{const ws=[...document.querySelectorAll('#ms .w')].slice(4,7),r=document.createRange();r.setStartBefore(ws[0]);r.setEndAfter(ws[2]);const s=getSelection();s.removeAllRanges();s.addRange(r);document.getElementById('ms').dispatchEvent(new MouseEvent('mouseup',{bubbles:true}))})()""")
     await pg.wait_for_timeout(300)

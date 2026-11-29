@@ -1232,6 +1232,7 @@
       <div class="card"><h3>Estimates</h3><div class="row">
         <label title="Shared with the planner: one setting. Once books are finished in the Lamp Room, it's measured from them.">Words per finished hour<input type="number" id="wp" value="${(window.LL && LL.S && LL.S.cfg && LL.S.cfg.wordsPerFH) || S.wpfh}" style="width:120px"><span class="small muted">now using ${num(LRPace.wpfh())}: ${esc(LRPace.wpfhFrom())}</span></label>
         <div class="small muted" style="align-self:center">Hours a day: ${(S.narrators || []).map(n => esc(n.name) + " " + LRPace.hoursPerDay(n.name)).join(" · ")}, from <a href="#/settings?tab=money">Planning &amp; money</a>.</div>
+        <label title="Turns the words you've read into pages, for Pages Today in the Booth. About 250 for a double-spaced manuscript page, 300 for a printed paperback page.">Words per page<input type="number" id="wpp" min="100" max="600" value="${S.wordsPerPage || 300}" style="width:90px"><span class="small muted">for Pages Today in the Booth</span></label>
         <label title="Shared: new full-cast books go on the schedule paying outside cast this much per word they voice. Change it per title in the planner.">Cast pay, $ per word<input type="number" step="0.001" id="cpw" value="${S.castPerWord != null && S.castPerWord !== "" ? S.castPerWord : 0.05}" style="width:110px"><span class="small muted">$100 / booth hr at 2,000 words / hr = 0.05</span></label>
       </div><p class="small muted">Workdays are Monday–Friday, skipping US federal holidays. In a full-cast book, the book page and dashboard count only the lines read by the narrators on this computer (the whole book is shown beside them).</p></div>
       <div class="card"><h3>Export file names</h3><div class="row">
@@ -1330,6 +1331,7 @@
         svc.innerHTML = `<option value="">Download straight from Auphonic</option>` + list.map(x => `<option value="${esc(x.uuid)}" ${x.uuid === cur ? "selected" : ""}>${esc(x.name)} (${esc(x.type)})</option>`).join("");
         if (!list.some(x => /drive/i.test(x.type))) toast("No Google Drive connected in Auphonic yet: Auphonic ▸ Account ▸ External Services."); } catch (e) { toast(e.message); } };
       const dv = $("#aupdrive"); if (dv) dv.onclick = async () => { try { const h = await window.showDirectoryPicker({ id: "lamp-room-auphonic", mode: "readwrite" }); await Store.keepFolder("auphonic-drive", h); toast("✓ The Lamp Room will look for mastered files in “" + h.name + "”."); viewSettings(); } catch (e) { if (e.name !== "AbortError") toast(e.message); } }; }
+    $("#wpp").onchange = e => { const v = Math.round(Number(e.target.value)); S.wordsPerPage = v >= 100 && v <= 600 ? v : 300; e.target.value = S.wordsPerPage; save(); };
     $("#cpw").onchange = e => { const v = Number(e.target.value); S.castPerWord = v >= 0 ? v : 0.05; save(); };
     $("#wp").onchange = async e => { const v = Number(e.target.value) || 9300; S.wpfh = v; save(); if (window.LL && LL.saveCfg) await LL.saveCfg({ wordsPerFH: v }); viewSettings(); };
     $("#platSel").onchange = e => LRPlat.set(e.target.value);
