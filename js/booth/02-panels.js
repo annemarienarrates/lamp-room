@@ -55,6 +55,7 @@
     const P = B.fxp, kind = x;
     switch (cmd) {
       case "v": return voiceAct(x, y);
+      case "mypk": return myPkAct(x, y);
       case "open": B.fxOpen[x] = !B.fxOpen[x]; return renderSide();
       case "preset": Object.assign(P[kind], LRFx.KINDS[kind].presets[y]); saveFxp(); return renderSide();
       case "preview": return previewFx(kind);

@@ -24,7 +24,10 @@ async def main():
     # an editor on a shared book, not on the Library's team
     await pg.evaluate("Store.books.push({id:'x1',title:'Shared One',chapters:[],shared:true,sharedOwner:'Anne',sharedPeople:[{name:'Edie',role:'editor'}]}); localStorage.setItem('lr-me','Edie')")
     await pg.goto(U+"#/settings"); await pg.evaluate("Store.books.push({id:'x1',title:'Shared One',chapters:[],shared:true,sharedOwner:'Anne',sharedPeople:[{name:'Edie',role:'editor'}]})")
-    await pg.goto(U+"#/"); await pg.wait_for_timeout(800)
+    await pg.goto(U+"#/"); await pg.wait_for_timeout(300)
+    # news ages out after a week: make sure there's something for everyone, whatever today's date
+    await pg.evaluate("LRNews.NEWS.unshift({id: new Date().toISOString().slice(0,10)+'z', roles:['all'], title:'For everyone', body:'x'}); location.hash='#/x'; location.hash='#/'"); await pg.wait_for_timeout(800)
+    roles = await pg.evaluate(ROLE)
     print("Edie roles:", await pg.evaluate("[...LRNews.roles()]"))
     edie = await pg.evaluate(TITLES); print("Edie (editor):", edie)
     if any(not (set(roles.get(t, [])) & {"all","editor"}) for t in edie): ERR.append("editor saw items not meant for her")

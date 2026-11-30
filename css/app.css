@@ -942,3 +942,6 @@ html[data-theme="thornwood"] { background: radial-gradient(1100px 600px at 30% -
 .elv-card { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin-top: 6px; background: var(--panel2); }
 .vo-say { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; gap: 4px; align-items: center; margin-top: 4px; }
 .vo-say input { width: 100%; min-width: 0; }
+.mypk-list { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.mypk-out { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+.mypk-out input { width: 100%; }
