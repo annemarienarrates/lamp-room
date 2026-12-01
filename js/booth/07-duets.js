@@ -253,7 +253,7 @@
       B.sent = { ci: B.ci, n: lines.length, guessed: lines.filter(l => l.guess).length, missing: runs.length - lines.length, when: Date.now() };
       celebrateOrToast(lines.length + " LINES SENT", "to " + (Prep.readerOf("n", B.chap, B.book) || "the lead") + " · " + B.chap.title);
     } catch (e) { console.error(e); toast("Sending failed: " + e.message); }
-    B.busy = null; busyNote(""); renderSide();
+    if (B) { B.busy = null; busyNote(""); renderSide(); }
   }
   const celebrateOrToast = (title, sub) => window.LRCele ? LRCele.celebrate({ title, sub, level: 1, noConfetti: true }) : toast(title + " — " + sub);
 

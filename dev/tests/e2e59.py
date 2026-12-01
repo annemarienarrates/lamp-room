@@ -9,7 +9,7 @@ async def main():
   async with async_playwright() as p:
     br = await p.chromium.launch(executable_path=CHROME, args=["--no-sandbox","--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"])
     ctx = await br.new_context(permissions=["microphone"], viewport={"width":1440,"height":900}); await ctx.add_init_script("try{localStorage.getItem('lr-me')||localStorage.setItem('lr-me','Anne')}catch(e){}")
-    pg = await ctx.new_page(); errs=[]; pg.on("pageerror", lambda e: errs.append(str(e))); ERR=[]
+    pg = await ctx.new_page(); errs=[]; pg.on("pageerror", lambda e: errs.append(str(e)+" @ "+(e.stack or "")[:400])); ERR=[]
     await pg.goto(U+"#/import"); await pg.wait_for_timeout(500)
     await pg.set_input_files("#file",FIX+"/duet.docx"); await pg.wait_for_selector("#create"); await pg.fill("#it","Saltmarsh"); await pg.click("#create"); await pg.wait_for_function("Store.books.length===1"); await pg.wait_for_timeout(400)
     bid = await pg.evaluate("Store.books[0].id")
@@ -32,7 +32,14 @@ async def main():
     # done card for a co-narrator: Send my lines first, Export as a small link
     await pg.evaluate("Booth._test.chapterComplete(true)"); await pg.wait_for_selector(".overlay [data-send]", timeout=8000)
     card = await pg.evaluate("(()=>{const o=document.querySelector('.overlay'); return {primary:[...o.querySelectorAll('.btn.primary')].map(b=>b.innerText), exp:(o.querySelector('[data-exp]')||{}).className}})()"); print("done card:", card)
-    if card["primary"] != ["📤 Send my lines"] or card["exp"] != "lnk": ERR.append("done card should lead with Send my lines and keep Export as a link")
+    btns = await pg.evaluate("[...document.querySelectorAll('.overlay .btn')].map(b=>b.innerText)"); print("buttons:", btns)
+    if card["primary"] != ["📤 Send and save"] or not {"📤 Send my lines","⤓ Export"} <= set(btns): ERR.append("done card: Send and save first, then Send my lines and Export")
+    # Send and save: the lines go to the lead, and the chapter exports at once with last time's settings
+    await pg.evaluate("localStorage.setItem('lr-xfmt','wav')")
+    await pg.click(".overlay [data-sendsave]")
+    await pg.wait_for_selector("#xgo", timeout=30000)
+    await pg.wait_for_function("(async()=>{try{const b=Store.books[0],e=await (await Store.studio.getDirectoryHandle(b.folder)).getDirectoryHandle('exports');for await (const [n] of e.entries()) if(/\\.wav$/.test(n)) return true;}catch(e){}return false})()", timeout=30000, polling=500)
+    await pg.wait_for_function("!document.querySelector('#xgo')", timeout=30000); print("exported after send ✓")
     await pg.evaluate("document.querySelectorAll('.overlay').forEach(o=>o.remove())")
     # Heads up: booth time yesterday means no 'No log' item; and items dismiss
     await pg.evaluate("localStorage.setItem('lr-me','Anne')"); await pg.goto(U+"#/library"); await pg.wait_for_timeout(500)

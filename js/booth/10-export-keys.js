@@ -27,7 +27,8 @@
     if (rf) rf.onclick = refresh;
     if (LRAuphonic.key() && !st.aupFetched) { st.aupFetched = true; refresh(); }
   }
-  function exportDialog(afterComplete) {
+  // auto: export at once with the settings you used last (Send and save), unless it's an Auphonic send
+  function exportDialog(afterComplete, auto) {
     if (B.rec) return;
     const S = Store.settings, pat = (window.LRCredits && LRCredits.pattern(B.book)) || (S.namePattern && S.namePattern !== "{book} - {nn} - {chapter}" ? S.namePattern : "{seq}_{name}");
     const toShared = !!B.expShared; B.expShared = false;
@@ -133,6 +134,7 @@
       } catch (e) { toast("Export failed: " + e.message); $("#xgo", ov).disabled = false; $("#xgo", ov).textContent = "Try again"; }
     };
     draw(); document.body.appendChild(ov);
+    if (auto && st.fmt !== "auphonic") { const b = $("#xgo", ov); if (b) setTimeout(() => b.click(), 50); }
   }
 
   // ======================= chapter complete =======================
@@ -189,12 +191,13 @@
         ${!allDone ? `<p class="muted">Your part is done. It's marked Recorded once every reader has finished theirs.</p>` : ""}
         ${sendable ? `<p class="small" style="margin:4px 0 10px">You're co-narrating: send your lines to ${esc(Prep.readerOf("n", B.chap, B.book) || "the lead")} so they drop into the chapter.</p>` : ""}
         ${shSend ? `<p class="small" style="margin:4px 0 10px"><b>Share my takes</b> puts them in the book's shared folder${amLead() ? "" : " and sends your lines to " + esc(Prep.readerOf("n", B.chap, B.book) || "the lead") + " to drop in as they read"}. Anyone on the book can bring them in to listen or splice. Share again any time; nothing locks.</p>` : ""}
-        <div class="row" style="justify-content:center">${shSend ? `<button class="btn primary" data-shs>📤 Share my takes</button>` : ""}${sendable ? `<button class="btn primary" data-send>📤 Send my lines</button>` : ""}${next >= 0 ? `<button class="btn ${sendable || shSend ? "" : "primary"}" data-next>Next chapter →</button>` : ""}<button class="btn quiet" data-stay>Stay here</button></div>${has ? `<p class="small" style="margin:12px 0 0"><button class="lnk" data-exp>${B.chap.exportedAt ? "Export again" : "Export this chapter"}</button> <span class="muted">(a WAV to your Studio folder, if you want one)</span></p>` : ""}</div>`;
+        <div class="row" style="justify-content:center">${shSend ? `<button class="btn primary" data-shs>📤 Share my takes</button>` : ""}${sendable ? `<button class="btn primary" data-sendsave title="Send your lines to ${esc(Prep.readerOf("n", B.chap, B.book) || "the lead")}, and export the chapter (${esc((localStorage.getItem("lr-xfmt") || "wav").toUpperCase())}, as last time) to your Studio folder">📤 Send and save</button><button class="btn" data-send>📤 Send my lines</button><button class="btn" data-exp>⤓ Export</button>` : ""}</div><div class="row" style="justify-content:center;margin-top:8px">${next >= 0 ? `<button class="btn ${sendable || shSend ? "" : "primary"}" data-next>Next chapter →</button>` : ""}<button class="btn quiet" data-stay>Stay here</button></div>${has && !sendable ? `<p class="small" style="margin:12px 0 0"><button class="lnk" data-exp>${B.chap.exportedAt ? "Export again" : "Export this chapter"}</button> <span class="muted">(a WAV to your Studio folder, if you want one)</span></p>` : ""}</div>`;
       document.body.appendChild(ov);
       $("[data-stay]", ov).onclick = () => { ov.remove(); render(); };
       const nb = $("[data-next]", ov); if (nb) nb.onclick = () => { ov.remove(); openChapter(next); };
       const xb = $("[data-exp]", ov); if (xb) xb.onclick = () => { ov.remove(); render(); exportDialog(true); };
       const ss = $("[data-shs]", ov); if (ss) ss.onclick = async () => { ss.disabled = true; ss.textContent = "Sharing…"; if (!amLead() && myRuns().length) await sendLines(); ss.textContent = (await sendToShared(true)) ? "Shared ✓" : "Not shared"; };
+      const sv = $("[data-sendsave]", ov); if (sv) sv.onclick = async () => { sv.disabled = true; sv.textContent = "Sending…"; await sendLines(); ov.remove(); if (!B) return; render(); exportDialog(true, true); };
       const sb = $("[data-send]", ov); if (sb) sb.onclick = async () => { sb.disabled = true; sb.textContent = "Sending…"; await sendLines(); sb.textContent = "Sent ✓"; };
     };
     finish();

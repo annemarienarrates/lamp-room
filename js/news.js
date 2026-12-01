@@ -6,6 +6,7 @@
 (function () {
   "use strict";
   const NEWS = [
+    { id: "2026-11-30b", roles: ["team"], title: "Send and save", body: "When you finish a chapter as co-narrator, the done card now offers 📤 Send and save (your lines go to the lead, and the chapter exports to your Studio folder with last time's settings), 📤 Send my lines, and ⤓ Export." },
     { id: "2026-11-30a", roles: ["team"], title: "📝 My pickup list", body: "Booth ▸ 🚩 Pickups ▸ My pickup list: paste the pickups your editor sent, record them one after another (each with its character's effect), and save them as one file in order, with a list for the sheet that says where each starts. Your chapters aren't touched." },
     { id: "2026-11-29b", roles: ["team"], title: "🧹 Tidy up", body: "Settings ▸ This computer ▸ Recordings ▸ Tidy unused audio finds old takes and clone lines nothing uses any more and moves them to a Tidied folder (empty it when you're sure). And ElevenLabs ▸ ElevenLabs history clears old generations from your account." },
     { id: "2026-11-29a", roles: ["team"], title: "🗣 Your cloned voice", body: "Connect ElevenLabs in Settings ▸ This computer and add your clone to the Voice Library. Then, in the Booth, select a French name or a term in the text and press 🗣 Say it with my clone: hear it, then replace the bad read or drop it in. Or Tools ▸ 🗣 Voice ▸ Voice this chapter for a whole essay. Clone clips never count as your words." },
