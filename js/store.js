@@ -149,8 +149,17 @@
             if (x.mine && x.mine.length) { c.mine = c.mine || {}; c.mine[who] = x.mine; } }
         }
       } catch (e) { if (e.name !== "NotFoundError") console.warn(e); }
-      if (b._repair) { delete b._repair; setTimeout(() => this.saveBook(b), 1500); }
+      if (b._repair) { delete b._repair; setTimeout(() => { if (this.books.includes(b)) this.saveBook(b); }, 1500); }   // only a copy that's in use is written
       return b;
+    },
+    // one person's part of a book (their timelines, progress, own highlighting, tracks, asks), from one copy into another
+    adoptPerson(into, from, who) {
+      const set = (o, k, v) => { if (v === undefined) { if (o[k]) delete o[k][who]; } else { o[k] = o[k] || {}; o[k][who] = v; } };
+      set(into, "trackSet", from.trackSet ? from.trackSet[who] : undefined);
+      set(into, "asks", from.asks ? from.asks[who] : undefined);
+      const byId = new Map((from.chapters || []).map(c => [c.id, c]));
+      for (const c of into.chapters || []) { const x = byId.get(c.id) || {};
+        set(c, "prog", x.prog ? x.prog[who] : undefined); set(c, "audio", x.audio ? x.audio[who] : undefined); set(c, "mine", x.mine ? x.mine[who] : undefined); }
     },
     splitBook(book) {
       const people = {}, P = n => people[n] = people[n] || { person: n, chapters: {}, trackSet: null };
@@ -179,7 +188,8 @@
       const sharedText = JSON.stringify(shared, null, 1);
       // "updated" changes on every save; only count it as a change when something else did
       const prev = this._written[book.folder + "/book.json"];
-      if (prev) { try { const o = JSON.parse(prev); o.updated = shared.updated; if (JSON.stringify(o, null, 1) === sharedText) { /* nothing shared changed */ } else await this.writeIfChanged(d, "book.json", book.folder + "/book.json", sharedText); } catch (e) { await this.writeIfChanged(d, "book.json", book.folder + "/book.json", sharedText); } }
+      if (book._sharedStale) { /* the other computer changed the book's text, parts or credits: theirs stands until this copy is read again */ }
+      else if (prev) { try { const o = JSON.parse(prev); o.updated = shared.updated; if (JSON.stringify(o, null, 1) === sharedText) { /* nothing shared changed */ } else await this.writeIfChanged(d, "book.json", book.folder + "/book.json", sharedText); } catch (e) { await this.writeIfChanged(d, "book.json", book.folder + "/book.json", sharedText); } }
       else await this.writeIfChanged(d, "book.json", book.folder + "/book.json", sharedText);
       const names = Object.keys(people);
       if (names.length) {
@@ -489,14 +499,23 @@
           if (h.kind !== "directory") continue;
           const known = this.books.find(b => b.folder === name);
           if (!known) { const b = await this.readBook(h, name).catch(() => null); if (b) { this.books.push(b); changed.push("book:" + b.id); } continue; }
-          let dirty = !!(await look(h, "book.json", name + "/book.json"));
-          try { const pd = await h.getDirectoryHandle("people"); for await (const [n, f] of pd.entries()) if (f.kind === "file" && await look(pd, n, name + "/people/" + n)) dirty = true; } catch (e) {}
-          if (dirty && !(window.Booth && Booth.state && Booth.state.book && Booth.state.book.id === known.id) && !this._timers[known.id]) {
-            const b = await this.readBook(h, name);
-            // never replace newer work held here with an older copy from Drive: keep ours and write it back
-            if (b && known.updated && b.updated && b.updated < known.updated) { this.saveBook(known); }
-            else if (b) { const i = this.books.indexOf(known); this.books[i] = b; changed.push("book:" + b.id); }
+          const sharedNew = !!(await look(h, "book.json", name + "/book.json")), whoNew = [];
+          try { const pd = await h.getDirectoryHandle("people"); for await (const [n, f] of pd.entries()) if (f.kind === "file" && /\.json$/.test(n) && !/\(\d+\)\.json$/.test(n) && await look(pd, n, name + "/people/" + n)) whoNew.push(n.replace(/\.json$/, "")); } catch (e) {}
+          if (!sharedNew && !whoNew.length && !known._reloadPending) continue;
+          const busy = (window.Booth && Booth.state && Booth.state.book && Booth.state.book.id === known.id) || !!this._timers[known.id];
+          const me = this.me(), mine = n => this.samePerson(n, me);
+          const b = await this.readBook(h, name).catch(() => null); if (!b) continue;
+          if (busy) {
+            // open in the Booth here (or a save on its way): take in what the others changed, in place, and never write
+            // an old copy back over them; the text, parts and credits catch up when the Booth closes
+            for (const n of whoNew) if (!mine(n)) { const who = Object.keys(b.trackSet || {}).concat(...(b.chapters || []).map(c => Object.keys(Object.assign({}, c.audio, c.prog, c.mine)))).find(x => safeFolder(x) === n) || n; this.adoptPerson(known, b, who); }
+            if (sharedNew) { known._sharedStale = true; known._reloadPending = true; }
+            continue;
           }
+          // free to read it again: the file as it is now, with this computer's own work (always the newest of mine) kept
+          const me2 = Object.keys(known.trackSet || {}).concat(...(known.chapters || []).map(c => Object.keys(Object.assign({}, c.audio, c.prog, c.mine)))).find(mine);
+          if (me2) this.adoptPerson(b, known, me2);
+          const i = this.books.indexOf(known); this.books[i] = b; changed.push("book:" + b.id);
         }
         // ledger
         for (const c of this.LL_COLLS) {

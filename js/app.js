@@ -53,16 +53,27 @@
     });
     // measured pace arrives a moment after start-up (and after each save): redraw what shows it
     // Auphonic progress: the Dashboard's Heads up and the Auphonic card follow along (at most once a second)
-    { let t = 0; document.addEventListener("lr-auphonic", () => { if (t) return; t = setTimeout(() => { t = 0; if (["library", "settings"].includes(route.name) && !document.querySelector(".overlay, #layer .scrim, input:focus, select:focus")) render(); }, 1000); }); }
-    document.addEventListener("lr-pace", () => { if (["library", "book", "settings"].includes(route.name) && !document.querySelector(".overlay, #layer .scrim, input:focus")) render(); });
+    { let t = 0; document.addEventListener("lr-auphonic", () => { if (t) return; t = setTimeout(() => { t = 0; if (["library", "settings"].includes(route.name) && !document.querySelector(".overlay, #layer .scrim")) quietRender(); }, 1000); }); }
+    document.addEventListener("lr-pace", () => { if (["library", "book", "settings"].includes(route.name) && !document.querySelector(".overlay, #layer .scrim")) quietRender(); });
     document.addEventListener("lr-external", e => {
       const d = e.detail || []; if (d.includes("settings")) applyTheme();
       if (d.includes("pickups") && route.name !== "booth") { const n = Store.books.reduce((a, b) => a + Store.pickupReqs(b).filter(q => q.to === Store.me() && q.status === "open" && !Store.pickupReply(b, q)).length, 0); if (n && n !== start.pk) toast("🔁 " + n + " pickup" + (n === 1 ? "" : "s") + " waiting for you. See Heads up."); start.pk = n; }
-      if (["library", "book", "settings"].includes(route.name) && !document.querySelector(".overlay, #layer .scrim")) render();
+      if (["library", "book", "settings"].includes(route.name) && !document.querySelector(".overlay, #layer .scrim")) quietRender();
       chip("Updated from " + ((Store.settings.narrators || []).map(n => n.name).find(n => n !== Store.me()) || "the shared folder"), false);
     });
     render();
   }
+  // a redraw that came from elsewhere (the other computer, a pace update): never while you're typing (it waits until you
+  // click out of the box, so nothing half-typed is lost), and it keeps your place on the page
+  let quietPending = false;
+  const typing = () => { const a = document.activeElement; return !!(a && a !== document.body && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable) && $("#main").contains(a)); };
+  function quietRender() {
+    if (typing()) { quietPending = true; return; }
+    quietPending = false; const y = window.scrollY, r = route.name;
+    render();
+    if (route.name === r) requestAnimationFrame(() => window.scrollTo(0, y));
+  }
+  document.addEventListener("focusout", () => { if (quietPending) setTimeout(() => { if (quietPending && !typing()) quietRender(); }, 250); });
   function chip(text, err) {
     const c = $("#savechip"); c.textContent = text; c.classList.remove("hidden"); c.classList.toggle("err", !!err);
     clearTimeout(chip.t); if (!err) chip.t = setTimeout(() => c.classList.add("hidden"), 1500);
@@ -1351,6 +1362,7 @@
     $("#wp").onchange = async e => { const v = Number(e.target.value) || 9300; S.wpfh = v; save(); if (window.LL && LL.saveCfg) await LL.saveCfg({ wordsPerFH: v }); viewSettings(); };
     $("#platSel").onchange = e => LRPlat.set(e.target.value);
     $("#np").onchange = e => { S.namePattern = e.target.value; save(); viewSettings(); };
+    $$(".cl-card").forEach(d => d.addEventListener("toggle", () => { if (d.open) B_openClient = d.dataset.cid; else if (B_openClient === d.dataset.cid) B_openClient = null; }));
     $$("[data-cl]").forEach(el => el.onchange = () => { const c = S.clients[+el.dataset.cl]; c[el.dataset.k] = el.value; B_openClient = c.id; save(); if (el.dataset.k === "name") viewSettings(); });
     $$("[data-cldel]").forEach(b => b.onclick = () => { const c = S.clients[+b.dataset.cldel]; if (!confirm("Remove " + (c.name || "this client") + "?")) return; S.clients.splice(+b.dataset.cldel, 1); save(); viewSettings(); });
     $("#addcl").onclick = () => { const c = { id: Prep.uid(), name: "", publisher: "", legal: "", website: "", opening: "{Publisher} Presents “{Title}” written by {Author}, performed by {PerformedBy}.", closing: "You have been listening to “{Title}” written by {Author}, performed by {PerformedBy}.\n\nText copyright {AuthorYear} {Author}, Production copyright {Year} {PublisherLegal} All rights reserved.", naming: "{seq}_{name}" }; LRCredits.clients().push(c); B_openClient = c.id; save(); viewSettings(); };
