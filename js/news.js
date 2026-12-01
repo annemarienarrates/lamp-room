@@ -6,6 +6,7 @@
 (function () {
   "use strict";
   const NEWS = [
+    { id: "2026-11-30d", roles: ["team"], title: "Your own hourly", body: "Titles ▸ What an hour really pays now gives Anne's and Jack's own rates under the combined one: each title's net split by the words each of you recorded, over all the hours each of you put in." },
     { id: "2026-11-30c", roles: ["team"], title: "🔔 Missed a message?", body: "Anything that flashes by is kept for a day behind a small grey bell in the header (it only appears when there's something). Open it to read them; closing it clears them. And the Booth's Mic & reading theme list now has every theme." },
     { id: "2026-11-30b", roles: ["team"], title: "Send and save", body: "When you finish a chapter as co-narrator, the done card offers 📤 Send and save → (your lines go to the lead, the chapter exports to your Studio folder with last time's settings, then you're on to your next chapter), 📤 Send my lines, and ⤓ Export. Stayed on the chapter? The same Send and save → is in the bar above the waveform once it's complete." },
     { id: "2026-11-30a", roles: ["team"], title: "📝 My pickup list", body: "Booth ▸ 🚩 Pickups ▸ My pickup list: paste the pickups your editor sent, record them one after another (each with its character's effect), and save them as one file in order, with a list for the sheet that says where each starts. Your chapters aren't touched." },

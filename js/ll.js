@@ -620,11 +620,22 @@ function rateRows(){
     const r=titleReal(t);let hours=r.hours,proj=false;if(!done){hours=r.hours+titleLeft(t);proj=true;}
     if(!(hours>0))continue;out.push({t,done,proj,net:r.net,hours,so:r.hours,kinds:r.kinds,rate:r.net/hours,fh:titleFH(t)});}
   return out.sort((a,b)=>(b.done-a.done)||(b.rate-a.rate));}
+/* Who earned a title's net: split by the words each of you recorded on it (the paid work), or, with no words set,
+   by your recording hours, or by all your hours. Each person's hours are all the hours they put in, so time spent
+   editing the other's book counts against their rate: that's what an hour of theirs really paid. */
+function netShares(t,net,T){
+  const w={anne:0,jack:0};for(const s of (t.stages||[]))if(s.type==='record'&&(s.owner==='anne'||s.owner==='jack'))w[s.owner]+=+s.words||0;
+  let a=w.anne,j=w.jack,how='words';
+  if(!(a+j)){a=T.by.anne.record||0;j=T.by.jack.record||0;how='recording hours';}
+  if(!(a+j)){a=T.anne;j=T.jack;how='hours';}
+  const tot=a+j||1;return {anne:net*a/tot,jack:net*j/tot,how};}
 function viewRates(){
   const rows=rateRows(),fin=rows.filter(r=>r.done);
   const years=[...new Set(S.titles.filter(t=>t.status==='done').map(t=>(t.invoiceDate||t.checkDate||'').slice(0,4)).filter(Boolean))].sort().reverse();
   const group=key=>{const g={};for(const r of fin){const k=key(r.t)||'—';const x=g[k]=g[k]||{net:0,hours:0,n:0};x.net+=r.net;x.hours+=r.hours;x.n++;}return Object.entries(g).map(([k,x])=>({k,...x,rate:x.hours?x.net/x.hours:0})).sort((a,b)=>b.rate-a.rate);};
   const tot=fin.reduce((a,r)=>({net:a.net+r.net,hours:a.hours+r.hours}),{net:0,hours:0});
+  const per={anne:{net:0,hours:0,n:0},jack:{net:0,hours:0,n:0}},hows=new Set();
+  for(const r of fin){const T=titleTime(r.t),sh=netShares(r.t,r.net,T);hows.add(sh.how);for(const p of ['anne','jack']){per[p].net+=sh[p];per[p].hours+=T[p];if(T[p]||sh[p])per[p].n++;}}
   const kinds={};for(const r of fin)for(const [k,v] of Object.entries(r.kinds||{}))kinds[k]=(kinds[k]||0)+v;const kTot=Object.values(kinds).reduce((a,c)=>a+c,0);
   let gen=0;for(const l of S.logs){if(rateYear!=='all'&&l.date.slice(0,4)!==rateYear)continue;for(const e of (l.entries||[]))if(!e.titleId&&e.kind==='admin')gen+=+e.hours||0;}
   const gTable=(h,list)=>list.length?`<table class="led rates"><thead><tr><th>${h}</th><th class="r">Titles</th><th class="r">Hours</th><th class="r">Net</th><th class="r">Per hour</th></tr></thead><tbody>${list.map(x=>`<tr><td>${esc(x.k)}</td><td class="r num">${x.n}</td><td class="r num">${hrs(x.hours)}</td><td class="r num">${money(x.net)}</td><td class="r num"><b>${money2(x.rate)}</b></td></tr>`).join('')}</tbody></table>`:'';
@@ -634,6 +645,8 @@ function viewRates(){
     <p class="muted" style="font-size:14px;margin:4px 0 10px">Net (after partner share, software and editor) ÷ every hour you both put in: booth time from the Lamp Room, plus editing, pickups and admin from your logs. Same day, same book: the larger of booth and log counts, never both.</p>
     ${fin.length?`<div class="row" style="gap:28px;margin-bottom:10px"><div><div class="muted" style="font-size:13px">Finished titles</div><b style="font-size:22px" class="num">${money2(tot.hours?tot.net/tot.hours:0)}</b> <span class="muted">/ hr · ${hrs(tot.hours)} for ${money(tot.net)}</span></div>
       ${gen?`<div><div class="muted" style="font-size:13px">With general admin (${hrs(gen)} not tied to a title)</div><b style="font-size:22px" class="num">${money2(tot.net/(tot.hours+gen))}</b> <span class="muted">/ hr</span></div>`:''}</div>
+      <div class="row rates-people" style="gap:28px;margin-bottom:10px">${['anne','jack'].filter(p=>per[p].hours||per[p].net).map(p=>`<div><div class="muted" style="font-size:13px">${PNAME[p]}</div><b style="font-size:20px" class="num">${per[p].hours?money2(per[p].net/per[p].hours):'—'}</b> <span class="muted">/ hr · ${hrs(per[p].hours)} for ${money(per[p].net)} · ${per[p].n} title${per[p].n===1?'':'s'}</span></div>`).join('')}</div>
+      <p class="muted" style="font-size:12px;margin:-4px 0 10px">Each title's net is split by the words each of you recorded on it${hows.size>1||!hows.has('words')?' (or, where no words are set, by recording hours)':''}; each of you is divided by all the hours you put in, editing the other's book included.</p>
       ${kTot?`<div style="margin-bottom:12px"><div class="muted" style="font-size:13px;margin-bottom:3px">Where the hours went</div><div class="kleg">${Object.entries(kinds).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<span><i class="k-${k}"></i>${KIND_LABEL[k]} ${hrs(v)} <span class="muted">(${Math.round(v/kTot*100)}%)</span></span>`).join('')}</div></div>`:''}`
       :`<p class="muted">No finished titles${rateYear==='all'?'':' delivered in '+rateYear} yet.</p>`}
     ${rows.length?`<table class="led rates"><thead><tr><th>Title</th><th>Client</th><th class="r">FH</th><th class="r">Hours</th><th>Split</th><th class="r">Net</th><th class="r">Per hour</th><th class="r">Hours per FH</th></tr></thead><tbody>

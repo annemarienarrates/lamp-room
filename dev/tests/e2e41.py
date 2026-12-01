@@ -13,7 +13,9 @@ async def main():
     await pg.goto(U+"#/log"); await pg.wait_for_selector("#qlog", timeout=15000)
     ERR=[]
     await pg.fill("#qlog","Recorded for 2 hours this afternoon and edited one hour.")
-    await pg.click("[data-act='read-log']"); await pg.wait_for_timeout(800)
+    await pg.click("[data-act='read-log']")
+    try: await pg.wait_for_function("document.body.innerText.includes('word-matcher')", timeout=6000)
+    except Exception: pass
     txt = await pg.evaluate("document.body.innerText")
     print("preview:", [l for l in txt.split("\n") if "word-matcher" in l or "hour" in l.lower()][:6])
     if "word-matcher" not in txt: ERR.append("no word-matcher note in preview")

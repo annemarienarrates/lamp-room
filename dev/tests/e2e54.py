@@ -29,6 +29,9 @@ async def main():
     if "$116.67" not in head: ERR.append("finished-titles rate should be $1,750 / 15 h")
     if "$87.50" not in head: ERR.append("with general admin should be $1,750 / 20 h")
     if not any(r.startswith("Harbor Lane Press") for r in (rows[1] if len(rows)>1 else [])): ERR.append("no by-client table")
+    ppl = await pg.evaluate("document.querySelector('#rates .rates-people')?.innerText.replace(/\\s+/g,' ')"); print("people:", ppl)
+    # Ember $1,500 split 40k:10k words → Anne $1,200, Jack $300; Glass $250 → $200 / $50. Anne 8 h + 5 h, Jack 2 h
+    if not ppl or "Anne $107.69" not in ppl or "13h for $1,400" not in ppl or "Jack $175.00" not in ppl or "2h for $350" not in ppl: ERR.append("each person's own hourly")
     kinds = await pg.evaluate("document.querySelector('#rates .kleg')?.innerText.replace(/\\s+/g,' ')"); print("kinds:", kinds)
     if not kinds or "Recording 11h" not in kinds or "Editing 3h" not in kinds: ERR.append("hours-by-kind wrong")
     await pg.select_option("[data-act=rate-year]", "2026"); await pg.wait_for_timeout(400)
