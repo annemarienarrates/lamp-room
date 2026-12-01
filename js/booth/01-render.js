@@ -51,6 +51,7 @@
       <label class="bd-fld" title="How much of the lead-in plays before a punch-in starts recording"><span>Pre-roll</span><select class="stu-sel" data-b="pre">${[0, 1, 2, 3, 4, 5, 8, 10, 15, 20, 30].map(v => `<option value="${v}" ${v === B.prerollSec ? "selected" : ""}>${v ? v + " s" : "Off"}</option>`).join("")}</select></label>
       <span style="flex:1"></span>
       ${bt("chDone", ICON.check + " " + (done ? "Completed · reopen" : "Mark " + chLabel() + " complete"), { cls: done ? "" : "bd-done", dis: rec, tip: done ? "This chapter is marked complete. Click to reopen it." : "Mark this chapter complete: stops its booth clock and offers to export it" })}
+      ${done && canSend() ? bt("sendSave", "📤 Send and save" + (nextMine() >= 0 ? " →" : ""), { cls: "stu-rec", dis: rec || !!B.busy, tip: "Send your lines to " + (Prep.readerOf("n", B.chap, B.book) || "the lead") + ", export this chapter as last time" + (nextMine() >= 0 ? ", then go on to " + B.book.chapters[nextMine()].title : "") }) : ""}
       ${bt("export", ICON.dl + " Export chapter", { cls: "stu-rec", dis: rec || !T().hasAudio(B.audio), tip: "Export as WAV, MP3, or raw for Auphonic" })}
       <span class="stu-note" id="bd-busy">${esc(B.busyTxt || "")}</span>
       ${bt("keys", ICON.kbd + " Hotkeys", { cls: "bd-quiet" })}`;
@@ -112,6 +113,7 @@
     if (a === "bigger" || a === "smaller") return laneSize(a === "bigger" ? 1.3 : 1 / 1.3);
     if (a === "readHere") { B.f.set(0); prog().pos = B.f.pos; Store.saveBook(B.book); markPos(true); return; }
     if (a === "resetCh") { if (!confirm(`Clear read marks, booth time and completion on ${chLabel()} for ${B.readingAs}? Recordings are kept.`)) return; B.chap.prog[B.readingAs] = { pos: 0, readTo: 0, done: false, boothSec: 0 }; delete B.bRun[B.ci]; Store.saveBook(B.book); openChapter(B.ci); return; }
+    if (a === "sendSave") { sendAndSave(b); return; }
     if (a === "chDone") { if (prog().done) { prog().done = false; Store.saveBook(B.book); bookCounts(); renderEditBar(); renderSide(); } else chapterComplete(true); return; }
     if (a === "keys") return hotkeys();
     if (a === "export") return exportDialog();

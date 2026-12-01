@@ -33,13 +33,20 @@ async def main():
     await pg.evaluate("Booth._test.chapterComplete(true)"); await pg.wait_for_selector(".overlay [data-send]", timeout=8000)
     card = await pg.evaluate("(()=>{const o=document.querySelector('.overlay'); return {primary:[...o.querySelectorAll('.btn.primary')].map(b=>b.innerText), exp:(o.querySelector('[data-exp]')||{}).className}})()"); print("done card:", card)
     btns = await pg.evaluate("[...document.querySelectorAll('.overlay .btn')].map(b=>b.innerText)"); print("buttons:", btns)
-    if card["primary"] != ["📤 Send and save"] or not {"📤 Send my lines","⤓ Export"} <= set(btns): ERR.append("done card: Send and save first, then Send my lines and Export")
+    if len(card["primary"]) != 1 or not card["primary"][0].startswith("📤 Send and save") or not {"📤 Send my lines","⤓ Export"} <= set(btns): ERR.append("done card: Send and save first, then Send my lines and Export")
     # Send and save: the lines go to the lead, and the chapter exports at once with last time's settings
     await pg.evaluate("localStorage.setItem('lr-xfmt','wav')")
-    await pg.click(".overlay [data-sendsave]")
+    # Stay here: the bar now offers Send and save (→ next chapter)
+    await pg.click(".overlay [data-stay]"); await pg.wait_for_timeout(300)
+    if not await pg.query_selector("[data-b='sendSave']"): ERR.append("a done chapter's bar should offer Send and save")
+    await pg.click("[data-b='sendSave']")
     await pg.wait_for_selector("#xgo", timeout=30000)
     await pg.wait_for_function("(async()=>{try{const b=Store.books[0],e=await (await Store.studio.getDirectoryHandle(b.folder)).getDirectoryHandle('exports');for await (const [n] of e.entries()) if(/\\.wav$/.test(n)) return true;}catch(e){}return false})()", timeout=30000, polling=500)
     await pg.wait_for_function("!document.querySelector('#xgo')", timeout=30000); print("exported after send ✓")
+    ci0 = 0
+    await pg.wait_for_timeout(1500); ci1 = await pg.evaluate("Booth.state && Booth.state.ci"); print("chapter after Send and save:", ci1)
+    nxt = await pg.evaluate("Booth.state.book.chapters.findIndex((c,i)=>i>0&&c.included)")
+    if ci1 == 0 and nxt > 0: ERR.append("Send and save should go on to the next chapter")
     await pg.evaluate("document.querySelectorAll('.overlay').forEach(o=>o.remove())")
     # Heads up: booth time yesterday means no 'No log' item; and items dismiss
     await pg.evaluate("localStorage.setItem('lr-me','Anne')"); await pg.goto(U+"#/library"); await pg.wait_for_timeout(500)
