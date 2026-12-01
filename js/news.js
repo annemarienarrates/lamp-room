@@ -6,6 +6,7 @@
 (function () {
   "use strict";
   const NEWS = [
+    { id: "2026-11-30c", roles: ["team"], title: "🔔 Missed a message?", body: "Anything that flashes by is kept for a day behind a small grey bell in the header (it only appears when there's something). Open it to read them; closing it clears them. And the Booth's Mic & reading theme list now has every theme." },
     { id: "2026-11-30b", roles: ["team"], title: "Send and save", body: "When you finish a chapter as co-narrator, the done card now offers 📤 Send and save (your lines go to the lead, and the chapter exports to your Studio folder with last time's settings), 📤 Send my lines, and ⤓ Export." },
     { id: "2026-11-30a", roles: ["team"], title: "📝 My pickup list", body: "Booth ▸ 🚩 Pickups ▸ My pickup list: paste the pickups your editor sent, record them one after another (each with its character's effect), and save them as one file in order, with a list for the sheet that says where each starts. Your chapters aren't touched." },
     { id: "2026-11-29b", roles: ["team"], title: "🧹 Tidy up", body: "Settings ▸ This computer ▸ Recordings ▸ Tidy unused audio finds old takes and clone lines nothing uses any more and moves them to a Tidied folder (empty it when you're sure). And ElevenLabs ▸ ElevenLabs history clears old generations from your account." },

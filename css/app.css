@@ -945,3 +945,12 @@ html[data-theme="thornwood"] { background: radial-gradient(1100px 600px at 30% -
 .mypk-list { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
 .mypk-out { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
 .mypk-out input { width: 100%; }
+
+/* 🔔 recent messages: a quiet bell, only when there's something to read */
+nav .msgbell { background: none; border: 0; padding: 4px 6px; margin-left: 4px; font-size: 13px; cursor: pointer; opacity: .45; filter: grayscale(1); }
+nav .msgbell:hover { opacity: .9; filter: none; }
+.msgpop { position: fixed; z-index: 9000; width: 340px; max-height: 60vh; overflow: auto; background: var(--panel); color: var(--ink); border: 1px solid var(--line2); border-radius: 10px; box-shadow: var(--shadow2); padding: 8px 10px; }
+.msgpop-h { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.msgpop-m { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 1.45; }
+.msgpop-m:last-child { border-bottom: 0; }
+.msgpop-m .small { display: block; margin-bottom: 1px; }
