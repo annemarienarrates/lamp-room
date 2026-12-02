@@ -54,12 +54,80 @@
   async function pkDir(create) { const b = await Store.studio.getDirectoryHandle(B.book.folder, { create: true }); return b.getDirectoryHandle("my-pickups", { create }); }
   const pkFxKey = it => "lr-mypk-fx-" + B.book.id + "-" + (it.character || "").toLowerCase();
 
-  function recordMyPk(k) {
+  // ---- the scene and the character, so a pickup isn't a line out of nowhere ----
+  // which card a pickup is: the one you picked for it, the one you picked for that label before, else by name or other names
+  // (each part of a label like "Misc Female/Sasha"). Nothing found: you pick, and it's remembered for that label.
+  const pkCharKey = label => "lr-mypk-char-" + slug(seriesOf(B.book)) + "-" + slug(label);
+  function pkCharFor(it) {
+    const list = (B.chars && B.chars.list) || []; if (!list.length) return null;
+    if (it.charId) { const c = list.find(z => z.id === it.charId); if (c) return c; }
+    const lab = (it.character || "").trim(); if (!lab) return null;
+    const rem = Store.lsGet(pkCharKey(lab)); if (rem) { const c = list.find(z => z.id === rem); if (c) return c; }
+    for (const part of [lab, ...lab.split(/\s*[\/,&|;]\s*|\s+-\s+|\s*\(\s*|\s*\)\s*/)]) { const c = part && charFind(part.trim()); if (c) return c; }
+    return null;
+  }
+  // a couple of paragraphs before the line, its own paragraph with the line marked, and the paragraph after
+  function pkScene(it) {
+    const sp = pkSpan(it); if (!sp) return null;
+    const { toks, from, to } = sp, p0 = toks[from].p, p1 = toks[to].p;
+    let a = from; while (a > 0 && toks[a - 1].p >= p0 - 2 && from - a < 220) a--;
+    let b = to; while (b < toks.length - 1 && toks[b + 1].p <= p1 + 1 && b - to < 140) b++;
+    let h = "<p>", lastP = toks[a].p;
+    for (let i = a; i <= b; i++) { const t = toks[i]; if (t.p !== lastP) { h += "</p><p>"; lastP = t.p; } h += (i >= from && i <= to ? `<b class="pk-here">${esc(t.w)}</b>` : esc(t.w)) + " "; }
+    return h + "</p>";
+  }
+  let pkAud = null, pkCtxPlay = null;
+  function pkQuiet() { if (pkAud) { try { pkAud.pause(); URL.revokeObjectURL(pkAud.src); } catch (e) {} pkAud = null; } if (pkCtxPlay) { pkCtxPlay.close().catch(() => {}); pkCtxPlay = null; } }
+  async function pkPlaySample(c, smId) {
+    pkQuiet(); const sm = (c.samples || []).find(z => z.id === smId); if (!sm) return;
+    try { const d = await charDir(), f = await (await d.getFileHandle(sm.file)).getFile(), au = new Audio(URL.createObjectURL(f)); pkAud = au; au.onended = () => { if (pkAud === au) pkQuiet(); }; await au.play(); }
+    catch (e) { pkQuiet(); toast("That sample's file is missing."); }
+  }
+  // the chapter as you read it, the few seconds before the line (only where that chapter has your audio with word timing)
+  function pkBeforeAt(it) {
+    const sp = pkSpan(it); if (!sp) return null; const me = Store.me() || B.readingAs;
+    const au = sp.chap.id === B.chap.id ? B.audio : sp.chap.audio && sp.chap.audio[me]; if (!au || !(au.anchors || []).length || !T().hasAudio(au)) return null;
+    const t = T().timeOfWord(au, sp.from); return t == null ? null : { au, t, chap: sp.chap };
+  }
+  async function pkHearBefore(it) {
+    pkQuiet(); const at = pkBeforeAt(it); if (!at) return;
+    try {
+      const from = Math.max(0, at.t - 6), dur = at.t + 0.6 - from;
+      const x = at.chap.id === B.chap.id ? await (await mix())(from, dur) : await LRAudio.renderRange(await Store.chapterAudioDir(B.book, at.chap), at.au.tracks.flatMap(tr => tr.clips.filter(c => !c.line)), from, dur);
+      const ctx = new AudioContext({ sampleRate: LRAudio.RATE }), buf = ctx.createBuffer(1, x.length, LRAudio.RATE); buf.copyToChannel(x, 0); const s = ctx.createBufferSource(); s.buffer = buf; s.connect(ctx.destination); s.start(); pkCtxPlay = ctx;
+      s.onended = () => { if (pkCtxPlay === ctx) pkQuiet(); };
+    } catch (e) { pkQuiet(); toast("Couldn't play the chapter around it: " + e.message); }
+  }
+  function pkCharHtml(it) {
+    const list = (B.chars && B.chars.list) || [], c = pkCharFor(it), lab = it.character || "", before = pkBeforeAt(it);
+    const pick = list.length ? `<select data-pkx="char" title="Which character card this pickup is (remembered for “${esc(lab || "this line")}”)"><option value="">${c ? "Not " + esc(c.name) + "? Pick…" : "Pick the character…"}</option>${list.map(z => `<option value="${esc(z.id)}" ${c && z.id === c.id ? "selected" : ""}>${esc(z.name)}</option>`).join("")}</select>` : "";
+    const hear = before ? `<button class="btn small" data-pkx="before" title="The few seconds of the chapter before this line, as you read it">▶ The scene before it</button>` : "";
+    if (!c) return `<div class="pk-char none"><div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><span class="muted small">${list.length ? (lab ? "No card matches “" + esc(lab) + "”." : "Which character is this?") : "No character cards for " + esc(seriesOf(B.book)) + " yet (🎭 Characters, beside the text). Add samples there and they'll play here."}</span>${pick}${hear}</div></div>`;
+    return `<div class="pk-char"><div class="row" style="gap:8px;align-items:baseline;flex-wrap:wrap"><b>🎭 ${esc(c.name)}</b>${(c.aka || []).length ? `<span class="small muted">${esc(c.aka.join(", "))}</span>` : ""}<div class="spacer"></div>${pick}</div>
+      ${c.desc ? `<div class="small">${esc(c.desc)}</div>` : ""}${c.notes ? `<div class="small muted">${esc(c.notes)}</div>` : ""}
+      <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">${(c.samples || []).map(sm => `<button class="btn small" data-pkx="sample" data-v="${esc(sm.id)}">▶ ${esc(sm.label || "Sample")}${sm.dur ? " · " + sm.dur.toFixed(1) + " s" : ""}</button>`).join("") || `<span class="small muted">No samples on this card yet.</span>`}${hear}</div></div>`;
+  }
+  async function myPkGoTo(k) {
+    const it = ((myPk() || {}).items || [])[k]; const sp = it && pkSpan(it); if (!sp) { toast("That line wasn't found in the text."); return; }
+    await goHit(chIndex(sp.chap.id), sp.from);
+    const ms = $("#ms"); if (ms) for (let i = sp.from; i <= sp.to; i++) { const e = ms.querySelector('.w[data-i="' + i + '"]'); if (e) { e.classList.add("pk-flash"); setTimeout(() => e.classList.remove("pk-flash"), 4000); if (i === sp.from) e.scrollIntoView({ block: "center", behavior: "smooth" }); } }
+  }
+
+  async function recordMyPk(k) {
     const L = myPk(); if (!L || !L.items[k] || B.rec) return;
     const it = L.items[k], n = L.items.length;
+    await charLoad(); if (!B || B.rec) return;
+    const cards = (B.chars.list || []).filter(c => c.fx).map(c => ({ id: "c:" + c.id, label: "🎭 " + c.name, fx: c.fx }));
+    const card = pkCharFor(it), cardVoice = card && card.fx ? "c:" + card.id : null;
     pickupRecorder({ id: it.id, text: pkText(it), ctx: pkCtx(it), chapter: (it.chapterTitle || it.chapter) + (it.time ? " · " + it.time : ""), note: it.note, asker: "your editor" },
       { title: "📝 Pickup " + (k + 1) + " of " + n + (it.character ? " · " + it.character : ""), sendLabel: L.items.some((z, j) => j > k && !z.take) ? "✓ Keep it, next" : "✓ Keep it",
-        voice: it.fx != null ? it.fx : Store.lsGet(pkFxKey(it)),
+        scene: pkScene(it), extra: () => pkCharHtml(it), voices: cards, onQuiet: pkQuiet,
+        onAction: (name, v, api) => {
+          if (name === "sample") { const c = pkCharFor(it); if (c) pkPlaySample(c, v); return; }
+          if (name === "before") return pkHearBefore(it);
+          if (name === "char") { if (!v) return; it.charId = v; if (it.character) Store.lsSet(pkCharKey(it.character), v); setMyPk(L); const c = pkCharFor(it); if (c && c.fx) api.setVoice("c:" + c.id); api.redraw(); renderSide(); }
+        },
+        voice: it.fx != null && it.fx !== "" ? it.fx : cardVoice || Store.lsGet(pkFxKey(it)),
         onSave: async (y, voice) => { if (!(await ensureStudio())) throw new Error("No Studio folder."); const d = await pkDir(true), name = it.id + ".wav", w = await LRAudio.WavWriter.create(d, name, LRAudio.RATE); w.push(y); await w.close();
           it.take = { file: name, dur: +(y.length / LRAudio.RATE).toFixed(2), made: new Date().toISOString() }; it.fx = voice; Store.lsSet(pkFxKey(it), voice || ""); setMyPk(L); },
         after: () => { renderSide(); const nx = L.items.findIndex((z, j) => j > k && !z.take); if (nx >= 0) setTimeout(() => recordMyPk(nx), 250); else notice("📝 All " + n + " pickups recorded. Save the pickups file when you're ready."); } });
@@ -111,6 +179,7 @@
 
   function myPkHtml() {
     const L = myPk();
+    if (L && !(B.chars && B.chars.loaded) && !B.pkCharsAsked) { B.pkCharsAsked = 1; Store.studioStatus().then(st => st === "ready" && charLoad()).then(() => B && B.side === "tools" && renderSide()).catch(() => {}); }
     if (!L) return `<div class="bd-sec"><b>📝 My pickup list</b><div class="stu-note">Paste the list your editor sent (straight from the sheet is fine: chapter, time, character, "the line"). Each line is found in the manuscript, you record them one after another, and they go back as one file, in order. Your chapters aren't touched.</div>
       <textarea class="stu-in" id="mypk-paste" rows="5" style="width:100%;margin-top:6px" placeholder="Ch. 08 → 0:16:22 → Misc. Female → &quot;That isn't fair&quot;"></textarea>
       <div class="fx-chips" style="margin-top:6px"><button class="stu-btn stu-rec" data-p="mypk:read">Read the list</button></div></div>`;
@@ -118,9 +187,9 @@
     return `<div class="bd-sec"><b>📝 My pickup list</b> <span class="small muted">${rec} of ${n} recorded</span>
       <div class="fx-chips" style="margin-top:6px">${rec < n ? `<button class="stu-btn stu-rec" data-p="mypk:go" ${dis}>● Record ${rec ? "the rest" : "them"} in order</button>` : ""}</div>
       <div class="mypk-list">${L.items.map((it, k) => { const found = it.cands.length, txt = pkText(it);
-        return `<div class="co-line ${it.take ? "placed" : found ? "" : "slot"}"><span class="n">${it.take ? "✓" : found ? k + 1 : "?"}</span><span><b>${esc(it.chapterTitle || it.chapter || "No chapter")}</b>${it.time ? " · " + esc(it.time) : ""}${it.character ? " · " + esc(it.character) : ""}<br>${esc(qt(short(txt, 16)))}
+        return `<div class="co-line ${it.take ? "placed" : found ? "" : "slot"}"><span class="n">${it.take ? "✓" : found ? k + 1 : "?"}</span><span><b>${esc(it.chapterTitle || it.chapter || "No chapter")}</b>${it.time ? " · " + esc(it.time) : ""}${it.character ? " · " + esc(it.character) : ""}${(() => { const c = pkCharFor(it); return c && slug(c.name) !== slug(it.character || "") ? ` <span class="small muted">(🎭 ${esc(c.name)})</span>` : ""; })()}<br>${esc(qt(short(txt, 16)))}
           ${!found ? `<br><i class="warn-t">Not found in ${it.chapterTitle ? "that chapter" : "the book"}: you'll read it from the list.</i>` : found > 1 ? `<br><i class="small muted">${found} places say this: using ${it.k + 1} of ${found}${it.k === 0 ? " (nearest the time)" : ""}</i>` : ""}${it.note ? `<br><i class="small muted">${esc(it.note)}</i>` : ""}</span>
-          <span class="fx-chips">${found > 1 ? `<button class="stu-btn" data-p="mypk:alt:${k}" title="Another place in the chapter that says this">↻</button>` : ""}<button class="stu-btn ${it.take ? "" : "stu-rec"}" data-p="mypk:rec:${k}" ${dis}>${it.take ? "Redo" : "●"}</button>${it.take ? `<button class="stu-btn" data-p="mypk:play:${k}">▶ ${it.take.dur.toFixed(1)} s</button>` : ""}<button class="stu-btn quiet" data-p="mypk:del:${k}" title="Take it off the list">✕</button></span></div>`; }).join("")}</div>
+          <span class="fx-chips">${found ? `<button class="stu-btn" data-p="mypk:goto:${k}" title="Open it in the text">📖</button>` : ""}${found > 1 ? `<button class="stu-btn" data-p="mypk:alt:${k}" title="Another place in the chapter that says this">↻</button>` : ""}<button class="stu-btn ${it.take ? "" : "stu-rec"}" data-p="mypk:rec:${k}" ${dis}>${it.take ? "Redo" : "●"}</button>${it.take ? `<button class="stu-btn" data-p="mypk:play:${k}">▶ ${it.take.dur.toFixed(1)} s</button>` : ""}<button class="stu-btn quiet" data-p="mypk:del:${k}" title="Take it off the list">✕</button></span></div>`; }).join("")}</div>
       ${rec ? `<div class="mypk-out"><label class="small">File name<input class="stu-in" id="mypk-name" value="${esc((L.file || "").replace(/\.wav$/, "") || pkDefaultName())}"></label>
         <div class="fx-chips" style="margin-top:6px"><button class="stu-btn stu-rec" data-p="mypk:save" ${dis}>💾 Save the pickups file${rec < n ? " (" + rec + " of " + n + ")" : ""}</button><button class="stu-btn" data-p="mypk:copy">📋 Copy the list for the sheet</button><label class="small"><input type="checkbox" id="mypk-head"> header row</label></div>
         <div class="stu-note">One WAV, the pickups in this order with ${MYPK_GAP} s of silence between. The list gives each one's chapter, time, character, line and where it starts in the file.${L.sent ? " Last saved " + new Date(L.sent).toLocaleString() + "." : ""}</div></div>` : ""}
@@ -139,6 +208,7 @@
       }
       case "go": { const k = L.items.findIndex(z => !z.take); return recordMyPk(k); }
       case "rec": return recordMyPk(+y);
+      case "goto": return myPkGoTo(+y);
       case "play": return playMyPk(+y);
       case "alt": { const it = L.items[+y]; it.k = (it.k + 1) % it.cands.length; setMyPk(L); return renderSide(); }
       case "del": { const it = L.items[+y]; if (it.take && !confirm("Take “" + short(pkText(it), 8) + "” off the list? Its recording goes too.")) return; L.items.splice(+y, 1); if (it.take) { try { await (await pkDir(false)).removeEntry(it.take.file); } catch (e) {} } setMyPk(L); return renderSide(); }

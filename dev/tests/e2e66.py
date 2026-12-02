@@ -43,12 +43,14 @@ async def main():
     if not ys[0] > ys[1]: ERR.append("the place nearest the timecode should come first")
     # record them all in order; Keep it moves to the next
     await pg.click("[data-p='mypk:go']")
+    # (waits on what actually happened, not on fixed sleeps: four Chromes at once make the fake microphone slow to start)
     for k in range(6):
-      await pg.wait_for_selector(".pk-ov", timeout=8000)
+      await pg.wait_for_function(f"(document.querySelector('.pk-ov .pk-head')||{{}}).textContent?.includes('Pickup {k+1} of 6')", timeout=15000)
       if k == 3: await pg.select_option("#pk-voice", "p:Queen")
-      await pg.keyboard.press("r"); await pg.wait_for_timeout(700); await pg.keyboard.press("s"); await pg.wait_for_timeout(200)
+      await pg.keyboard.press("r"); await pg.wait_for_function("parseFloat((document.querySelector('#pk-time')||{}).textContent)>=0.5", timeout=15000)
+      await pg.keyboard.press("s"); await pg.wait_for_selector(".pk-ov [data-k=send]:not([disabled])", timeout=10000)
       if k == 0: print("recorder:", (await pg.inner_text(".pk-card"))[:120].replace("\n"," | "))
-      await pg.click(".pk-ov [data-k=send]"); await pg.wait_for_timeout(500)
+      await pg.click(".pk-ov [data-k=send]"); await pg.wait_for_function(f"!!Booth._test.myPk().items[{k}].take", timeout=15000)
     await pg.wait_for_function("Booth._test.myPk().items.every(i=>i.take)", timeout=8000)
     done = await pg.evaluate("Booth._test.myPk().items.map(i=>!!i.take)"); print("recorded:", done)
     if not all(done): ERR.append("Keep it should go on to the next until all are recorded")

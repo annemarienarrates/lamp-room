@@ -320,19 +320,22 @@
     if (LRFx.chainActive(fx.chain)) { y = Float32Array.from(y); new LRFx.Chain(fx.chain, R).process(y); }
     return y;
   }
-  // opts (your own pickup list uses it): { title, sendLabel, voice, onSave(y, voice) → after saving, after() }
+  // opts (your own pickup list uses it): { title, sendLabel, voice, onSave(y, voice) → after saving, after(),
+  //   scene (html: the scene around the line), extra() (html: the character card), voices (more effect choices),
+  //   onAction(name, value, api) for [data-pkx] controls, onQuiet() (stop anything playing: you're about to record or close) }
   function pickupRecorder(q, opts) {
     if (B.rec) return; opts = opts || {};
-    const voices = pickupVoices(), remembered = Store.lsGet("lr-pkfx-" + B.book.id), guess = opts.onSave ? null : pickupTrackOf(q);
+    const voices = (opts.voices || []).concat(pickupVoices()).sort((a, b) => (a.id === "" ? -1 : b.id === "" ? 1 : 0)), remembered = Store.lsGet("lr-pkfx-" + B.book.id), guess = opts.onSave ? null : pickupTrackOf(q);
     let voice = [opts.voice, guess, opts.onSave ? null : remembered].find(v => v != null && v !== "" && voices.some(o => o.id === v)) || "";
     const ov = document.createElement("div"); ov.className = "overlay pk-ov";
     let chunks = [], rec = false, t0 = 0, raf = 0, playCtx = null; const prevFrames = B.mic.onFrames;
     const total = () => chunks.reduce((a, c) => a + c.length, 0), joined = () => { const x = new Float32Array(total()); let o = 0; for (const c of chunks) { x.set(c, o); o += c.length; } return x; };
-    const draw = () => {
+    let draw = () => {
       const has = total() > 0;
       ov.innerHTML = `<div class="card reader pk-card"><div class="pk-head"><b>${opts.title ? esc(opts.title) : "🔁 Pickup for " + esc(q.asker)}</b><span class="muted">${esc(q.chapter || "")}</span></div>
-        ${q.ctx ? `<div class="pk-ctx">…${esc(q.ctx)}</div>` : ""}<div class="pk-line">${esc(q.text)}</div>
+        ${opts.scene ? `<div class="pk-scene">${opts.scene}</div>` : q.ctx ? `<div class="pk-ctx">…${esc(q.ctx)}</div>` : ""}<div class="pk-line">${esc(q.text)}</div>
         ${q.note ? `<div class="pk-note">“${esc(q.note)}” — ${esc(q.asker)}</div>` : ""}
+        ${opts.extra ? opts.extra() : ""}
         ${voices.length > 1 ? `<label class="pk-fx">Effect<select id="pk-voice">${voices.map(o => `<option value="${esc(o.id)}" ${o.id === voice ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select></label>` : ""}
         <div class="pk-meter"><i id="pk-lvl"></i></div><div class="pk-time" id="pk-time">${(total() / LRAudio.RATE).toFixed(1)} s</div>
         <div class="row pk-btns"><button class="btn ${rec ? "" : "primary"}" data-k="rec">${rec ? "■ Stop (S)" : has ? "● Record again (R)" : "● Record (R)"}</button><button class="btn" data-k="play" ${has && !rec ? "" : "disabled"}>▶ Listen</button>
@@ -340,7 +343,7 @@
     };
     const book = B.book, me = B.readingAs;
     const tick = () => { if (!B) { close(); return; } const l = $("#pk-lvl", ov), t = $("#pk-time", ov); if (l) l.style.width = Math.max(0, Math.min(100, (B.mic.level + 60) / 60 * 100)) + "%"; if (t && rec) t.textContent = (total() / LRAudio.RATE).toFixed(1) + " s"; raf = requestAnimationFrame(tick); };
-    const stopPlay = () => { if (playCtx) { playCtx.close().catch(() => {}); playCtx = null; } };
+    const stopPlay = () => { if (playCtx) { playCtx.close().catch(() => {}); playCtx = null; } if (opts.onQuiet) opts.onQuiet(); };
     const start = async () => { if (!(await ensureMic())) return; stopPlay(); chunks = []; rec = true; B.mic.onFrames = f => { if (rec) chunks.push(new Float32Array(f)); }; draw(); };
     const stop = () => { rec = false; B.mic.onFrames = prevFrames; draw(); };
     const close = () => { rec = false; stopPlay(); cancelAnimationFrame(raf); document.removeEventListener("keydown", key, true); if (B) B.mic.onFrames = prevFrames; ov.remove(); };
@@ -359,13 +362,19 @@
         if (window.LRCele && !left) LRCele.celebrate({ title: "PICKUPS SENT", sub: "All of them, to " + q.asker, level: 1, noConfetti: true }); else notice("✓ Sent to " + q.asker + "." + (left ? " " + left + " to go." : ""));
       } catch (e) { sending = false; toast("Couldn't send it: " + e.message); if (B) draw(); }
     };
+    const api = { redraw: () => draw(), setVoice: v => { if (voices.some(o => o.id === v)) voice = v; }, stopPlay };
     const key = e => { if (e.target.closest && e.target.closest("input,textarea")) return; const k = e.key.toLowerCase();
       if (k === "r" && !rec) { e.preventDefault(); e.stopImmediatePropagation(); start(); } else if ((k === "s" || k === " ") && rec) { e.preventDefault(); e.stopImmediatePropagation(); stop(); }
       else if (k === "escape") { e.preventDefault(); e.stopImmediatePropagation(); close(); } else if (["r", "s", " ", "f", "m", "n", "c", "e"].includes(k)) { e.preventDefault(); e.stopImmediatePropagation(); } };
-    ov.onchange = e => { if (e.target.id === "pk-voice") { voice = e.target.value; if (!opts.onSave) Store.lsSet("lr-pkfx-" + B.book.id, voice); } };
-    ov.onclick = e => { const b = e.target.closest("[data-k]"); if (!b || b.disabled) return; ({ rec: () => rec ? stop() : start(), play, send, x: close })[b.dataset.k](); };
+    ov.onchange = e => { if (e.target.tagName === "SELECT") e.target.blur();          // R and S go back to recording once you've chosen
+      if (e.target.dataset && e.target.dataset.pkx && opts.onAction) return opts.onAction(e.target.dataset.pkx, e.target.value, api); if (e.target.id === "pk-voice") { voice = e.target.value; if (!opts.onSave) Store.lsSet("lr-pkfx-" + B.book.id, voice); } };
+    ov.onclick = e => { const xb = e.target.closest("button[data-pkx]"); if (xb && opts.onAction) return opts.onAction(xb.dataset.pkx, xb.dataset.v, api); const b = e.target.closest("[data-k]"); if (!b || b.disabled) return; ({ rec: () => rec ? stop() : start(), play, send, x: close })[b.dataset.k](); };
     document.addEventListener("keydown", key, true);
-    draw(); document.body.appendChild(ov); tick();
+    let placed = false; const draw0 = draw;
+    draw = () => { const sc = $(".pk-scene", ov), top = sc ? sc.scrollTop : 0; draw0(); const n = $(".pk-scene", ov); if (!n) return;
+      if (placed) { n.scrollTop = top; return; } if (!ov.isConnected) return; placed = true;
+      const h = $(".pk-here", n); if (h) n.scrollTop = Math.max(0, h.getBoundingClientRect().top - n.getBoundingClientRect().top - 70); };
+    draw(); document.body.appendChild(ov); draw(); tick();
     return { start, stop, send, close, get chunks() { return chunks; } };
   }
   // outside cast: a list to send them, and their pickups file back in
@@ -419,5 +428,5 @@
 
   window.Booth = { open, close, get state() { return B; }, ACTIONS, keyLabel: a => kl(a) };
   // Test hooks exist only in ?test mode, so the everyday app carries no back door.
-  if (/[?&]test\b/.test(location.search)) window.Booth._test = { pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, proofChapter, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, learnTone, addSpace, drawWave,  castDrop, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, gainSel, acxCheck, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, flub, punchAt, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
+  if (/[?&]test\b/.test(location.search)) window.Booth._test = { pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, proofChapter, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, learnTone, addSpace, drawWave,  castDrop, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, gainSel, acxCheck, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, flub, punchAt, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
 })();

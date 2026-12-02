@@ -100,8 +100,8 @@
       });
       g.restore();
     });
-    if (!B.rec) for (const m of B.audio.markers) if (!m.done && !m.slot) {       // pickup zones: exactly what Fix will replace
-      const z = pkZone(m), xa = X(z.a), xb = X(z.b); if (xb < 0 || xa > W) continue;
+    if (!B.rec) for (const m of B.audio.markers) if (!m.done && !m.slot && m.range) {       // pickup ranges you've set: exactly what Fix will replace
+      const z = pkRange(m), xa = X(z.a), xb = X(z.b); if (xb < 0 || xa > W) continue;
       g.fillStyle = "rgba(255,59,79,.16)"; g.fillRect(xa, RULER, xb - xa, H - RULER);
       g.fillStyle = "rgba(255,59,79,.9)"; g.fillRect(xa - 1, RULER, 2, H - RULER); g.fillRect(xb - 1, RULER, 2, H - RULER);
       g.fillRect(xa - 4, RULER, 8, 6); g.fillRect(xb - 4, RULER, 8, 6);
@@ -139,7 +139,7 @@
       if (y < RULER + 12) { let mk = null; for (const m of B.audio.markers) { const d = Math.abs(x - (m.t - v.t0) * v.pps); if (d <= 6 && (!mk || d < mk.d)) mk = { kind: "mk", id: m.id, d }; } if (mk) return mk; }
       if (y < RULER) return null;
       const ti = laneAt(y, hs), LH = hs[ti], top = laneTop(ti, hs), clips = B.audio.tracks[ti].clips, X = t => (t - v.t0) * v.pps;
-      for (const m of B.audio.markers) if (!m.done && !m.slot) { const z = pkZone(m); if (Math.abs(x - X(z.a)) <= 5) return { kind: "pz", side: "a", id: m.id }; if (Math.abs(x - X(z.b)) <= 5) return { kind: "pz", side: "b", id: m.id }; }
+      for (const m of B.audio.markers) if (!m.done && !m.slot && m.range) { const z = pkRange(m); if (Math.abs(x - X(z.a)) <= 5) return { kind: "pz", side: "a", id: m.id }; if (Math.abs(x - X(z.b)) <= 5) return { kind: "pz", side: "b", id: m.id }; }
       if (LH >= 30 && Math.abs(y - (top + LH - 8)) <= 8) for (let ci = 0; ci < clips.length; ci++) {
         const c = clips[ci], xa = X(c.at), xb = X(c.at + c.dur); if (xb - xa <= 44) continue;
         if (Math.abs(x - (xa + 10 + (c.fi || 0) * v.pps)) <= 7) return { kind: "fade", side: "in", ti, ci, xa, xb };
@@ -178,9 +178,10 @@
         m.t = +Math.max(0, Math.min(len(), p.t)).toFixed(3); cv.style.cursor = "ew-resize"; drawWave(); return;
       }
       if (d.kind === "pz") {
-        const m = B.audio.markers.find(x => x.id === d.id); if (!m) return; d.moved = true; pkZone(m); cv.style.cursor = "ew-resize";
+        const m = B.audio.markers.find(x => x.id === d.id); if (!m || !m.range) return; d.moved = true; cv.style.cursor = "ew-resize";
         const t = Math.max(0, Math.min(len(), p.t));
-        if (d.side === "a") m.zone.da = +Math.min(m.zone.db - 0.2, t - m.t).toFixed(3); else m.zone.db = +Math.max(m.zone.da + 0.2, t - m.t).toFixed(3);
+        if (d.side === "a") m.range.da = +Math.min(m.range.db - 0.2, t - m.t).toFixed(3); else m.range.db = +Math.max(m.range.da + 0.2, t - m.t).toFixed(3);
+        const z = pkRange(m); pkSetRange(m, z.a, z.b);
         drawWave(); return;
       }
       if (d.kind === "fade") {
@@ -216,7 +217,7 @@
       const d = B && B.dragging; if (!d) return; B.dragging = null;
       const p = pos(e);
       if (d.kind === "mk") { if (!d.moved) { B.undo.pop(); return; } B.audio.markers.sort((a, b) => a.t - b.t); Store.saveBook(B.book); renderSide(); return; }
-      if (d.kind === "pz") { if (!d.moved) { B.undo.pop(); return; } Store.saveBook(B.book); renderSide(); return; }
+      if (d.kind === "pz") { if (!d.moved) { B.undo.pop(); return; } Store.saveBook(B.book); applyProofMarks(); renderSide(); return; }
       if (d.kind === "fade" || d.kind === "edge") {
         B.trimView = null;
         if (!d.moved) { B.undo.pop(); if (d.kind === "edge") { const c = B.audio.tracks[d.ti].clips[d.ci]; if (c) selectTake(d.ti, d.ci); } return; }

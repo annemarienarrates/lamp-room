@@ -140,7 +140,8 @@
     // keep what was already decided on this chapter (a re-proof doesn't undo your review)
     const old = c.flags || [];
     for (const f2 of flags) { const o = old.find(z => z.from === f2.from && z.to === f2.to && z.state !== "open"); if (o) Object.assign(f2, { state: o.state, issue: o.issue, note: o.note }); }
-    c.flags = flags.concat(old.filter(z => z.manual)).sort((p, q) => p.t - q.t);
+    // your own flags, and anything you'd already made a pickup, stay even if a stricter proof no longer flags it
+    c.flags = flags.concat(old.filter(z => z.manual || (z.state === "pickup" && !flags.some(f2 => f2.from === z.from && f2.to === z.to)))).sort((p, q) => p.t - q.t);
     c.map = clean; c.dur = +L.toFixed(1); c.status = "proofed"; c.proofedAt = new Date().toISOString();
     return flags.length;
   }
@@ -270,6 +271,7 @@
         <button class="btn small" data-pd="bringall" ${busy ? "disabled" : ""}>📼 Bring in chapter audio…</button>
         ${j.chapters.some(c => c.audio) ? `<button class="btn small ${stray ? "primary" : ""}" data-pd="repair" ${busy ? "disabled" : ""} title="Put the audio you've brought in back onto the chapters you've kept, in file-name order">↕ Re-pair audio</button>` : ""}
         ${busy ? `<button class="btn small" data-pd="stop">Stop after this chapter</button>` : `<button class="btn small primary" data-pd="proofall" ${todo.length ? "" : "disabled"}>🔎 Proof ${todo.length ? todo.length + " chapter" + (todo.length === 1 ? "" : "s") : "all"}</button>`}</div>
+      <div class="row small" style="align-items:center;gap:6px;margin:4px 0"><span class="muted">Flag</span><select id="pd-level" ${busy ? "disabled" : ""} title="How picky the proof is. Also in Settings ▸ Reading & proofing. Changing it applies to chapters you proof (or proof again) from now; pickups you've already marked are kept.">${LRProof.LEVELS.map(([v, l]) => `<option value="${v}" ${LRProof.level() === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
       <div class="small muted" id="pd-note">${esc(noteText)}</div>
       <table class="pd-chs"><tbody>${j.chapters.map((c, i) => c.skip ? `<tr class="skip">
           <td class="muted">–</td><td><b>${esc(c.title)}</b><br><span class="small muted">${(c.words || 0).toLocaleString()} words · left out${c.audio ? " · still holds " + esc(c.audio.name) : ""}</span></td><td></td>
@@ -319,6 +321,7 @@
     el.querySelectorAll("[data-pd]").forEach(b => b.onclick = e => { e.stopPropagation(); act(b.dataset.pd); });
     el.querySelectorAll("[data-pd-one]").forEach(inp => inp.onchange = async () => { const f = inp.files[0]; if (!f) return; if (!(await studio(true))) return; setNote("Copying " + f.name + "…"); await attach(+inp.dataset.pdOne, f); setNote(""); await saveJob(j); render(); });
     el.querySelectorAll("[data-sel]").forEach(d => d.onclick = e => { if (e.target.closest("button,select,input")) return; if (S.sel !== +d.dataset.sel) { S.sel = +d.dataset.sel; S.scroll = true; render(); } });
+    { const lv = el.querySelector("#pd-level"); if (lv) lv.onchange = () => { Store.settings.proofLevel = lv.value; Store.saveSettings().catch(e => toast("Couldn't save settings: " + e.message)); }; }
     el.querySelectorAll("[data-pd-issue]").forEach(s => s.onchange = () => setFlag(s.dataset.pdIssue, { issue: s.value }, true));
     el.querySelectorAll("[data-pd-note]").forEach(n => { n.onkeydown = e => { e.stopPropagation(); if (e.key === "Enter") n.blur(); }; n.onchange = () => setFlag(n.dataset.pdNote, { note: n.value }, true); n.oninput = () => { clearTimeout(n._t); n._t = setTimeout(() => setFlag(n.dataset.pdNote, { note: n.value }, true), 600); }; });
     const tx = el.querySelector(".pd-text");

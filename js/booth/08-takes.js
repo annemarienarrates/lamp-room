@@ -1,14 +1,24 @@
 /* booth/08-takes.js — Pickup zones; takes, gain & checks; who reads what; the voice waveform over the page.
    Part of the Booth. The parts are joined in order into js/booth.js by dev/tools/build_booth.py:
    they share one scope, so a function here can call any function in another part. */
-  // ---- pickup zones: the sentence the flag is in, in red, adjustable on the waveform; stored relative to the flag so ripple edits carry it ----
+  // ---- pickups: a flag is a single marker; the range Fix replaces is one you choose (from the text or the waveform) ----
+  // the range is stored relative to the flag (m.range {da, db}), so ripple edits carry it; m.rw = the words it holds
   function pkSentence(m) {
     const w = m.w != null ? m.w : T().wordAt(B.audio, m.t); if (w == null) return null;
     const s = B.f.sentenceStart(w); let e = Math.max(s, w);
     while (e < B.toks.length - 1 && !B.toks[e].end && B.toks[e + 1].p === B.toks[e].p) e++;
     return { s, e };
   }
+  function pkRange(m) { return m.range ? { a: Math.max(0, m.t + m.range.da), b: m.t + m.range.db } : null; }
+  // the words a flag is about: your range, else the proof's words, else the word at the flag
+  function pkWords(m) {
+    if (m.range && m.rw) return m.rw;
+    if (m.proof) return { s: m.proof.from, e: m.proof.to };
+    const w = m.w != null ? m.w : T().wordAt(B.audio, m.t); return w == null ? null : { s: w, e: w };
+  }
+  // for asking a cast member (and placing what they send back): your range if you set one, else the flag's sentence
   function pkZone(m) {
+    const r = pkRange(m); if (r) return r;
     if (m.zone) return { a: Math.max(0, m.t + m.zone.da), b: m.t + m.zone.db };
     const sw = pkSentence(m), an = B.audio.anchors || [];
     let a = null, b = null;
@@ -18,26 +28,64 @@
     m.zone = { da: +(a - m.t).toFixed(3), db: +(b - m.t).toFixed(3) };
     return { a, b };
   }
-  async function pkSnap(m) {        // tidy the zone's edges into the nearest quiet
-    const z = pkZone(m); if (!z) return; const r = await mix();
+  async function pkSnap(m) {        // tidy the asked zone's edges into the nearest quiet
+    if (m.range) return; const z = pkZone(m); if (!z) return; const r = await mix();
     const a = await LRAudio.quietPoint(r, z.a, 0.3, 0.35), b = await LRAudio.quietPoint(r, z.b, 0.3, 0.35);
     if (b - a > 0.3) m.zone = { da: +(a - m.t).toFixed(3), db: +(b - m.t).toFixed(3) };
   }
+  const pkOpen = () => (B.audio.markers || []).filter(m => !m.done && !m.slot);
+  function pkSetRange(m, a, b, rw) {
+    m.range = { da: +(a - m.t).toFixed(3), db: +(b - m.t).toFixed(3) };
+    m.rw = rw || { s: T().wordAt(B.audio, a + 0.25) ?? (m.w ?? 0), e: Math.max(T().wordAt(B.audio, Math.max(a, b - 0.25)) ?? 0, T().wordAt(B.audio, a + 0.25) ?? 0) };
+    delete m.zone;
+  }
+  function pkDone(m, a, b) {
+    Store.saveBook(B.book); applyProofMarks(); renderSide(); renderTransport(); drawWave();
+    notice("⚑ Pickup range " + clock(a) + "–" + clock(b) + ": “" + B.toks.slice(m.rw.s, m.rw.e + 1).map(t => t.w).join(" ").slice(0, 90) + "”. Drag its red edges on the waveform to fine-tune. Fix re-records exactly this.");
+  }
+  // from the text: the words you selected, from where the first one starts to where the next word after the last one starts, tidied into the nearest quiet
+  async function pkRangeFromText(from, to) {
+    if (B.rec) return;
+    const an = B.audio.anchors || [], a0 = T().timeOfWord(B.audio, from), nx = an.find(p => p[1] > to);
+    if (a0 == null || !T().hasAudio(B.audio)) { toast("Those words have no timing in this chapter's audio" + (B.chap.orig && !B.chap.origMap ? " (map the finished audio first, 📼 Finished audio)" : "") + ". Drag across them on the waveform instead, then press ⇔ on the flag in 🤝 Collaborate ▸ Pickups."); return; }
+    let a = Math.max(0, a0 - 0.3), b = nx ? Math.max(a + 0.4, nx[0] - 0.15) : Math.min(len(), a + 0.6 + (to - from + 1) * 0.4);
+    const r = await mix(); a = await LRAudio.quietPoint(r, a, 0.6, 0.25); b = await LRAudio.quietPoint(r, b, 0.45, 0.35);
+    if (b - a < 0.3) b = Math.min(len(), a + 0.3);
+    pushUndo();
+    let m = pkOpen().find(z => { const w = pkWords(z); return w && w.s <= to && w.e >= from; }) || pkOpen().find(z => z.t >= a - 0.5 && z.t <= b + 0.5);
+    if (!m) { m = { id: Prep.uid(), t: +a.toFixed(3), w: from, ctx: B.toks.slice(Math.max(0, from - 5), to + 3).map(x => x.w).join(" "), note: "Pickup", done: false }; B.audio.markers.push(m); B.audio.markers.sort((p, q) => p.t - q.t); }
+    pkSetRange(m, a, b, { s: from, e: to }); pkDone(m, a, b);
+  }
+  // from the waveform: what you dragged across, exactly
+  function pkRangeFromSel(id) {
+    const m = B.audio.markers.find(x => x.id === id); if (!m || B.rec) return;
+    if (!B.sel || B.sel.b - B.sel.a < 0.2) { notice("⚑ To set this pickup's range: select the words in the text and choose ⚑ Set as pickup range, or drag across the waveform and press ⇔ here."); return; }
+    pushUndo(); const { a, b } = B.sel; pkSetRange(m, a, b); B.sel = null; pkDone(m, a, b);
+  }
+  function pkClearRange(id) { const m = B.audio.markers.find(x => x.id === id); if (!m || !m.range) return; pushUndo(); delete m.range; delete m.rw; Store.saveBook(B.book); applyProofMarks(); renderSide(); drawWave(); }
   function pkTrack(z) {             // the track the original is on: the one with the most audio (not a partner line) in the zone
     let best = B.track, most = 0;
     B.audio.tracks.forEach((tr, ti) => { let n = 0; for (const c of tr.clips) if (!c.line) n += Math.max(0, Math.min(c.at + c.dur, z.b) - Math.max(c.at, z.a)); if (n > most) { most = n; best = ti; } });
     return best;
   }
+  // anything on another track inside the range: Fix removes the range on every track, so these would go too
+  function pkOthers(z, ti) {
+    const out = [];
+    B.audio.tracks.forEach((tr, k) => { if (k === ti) return; for (const c of tr.clips) if (Math.min(c.at + c.dur, z.b) - Math.max(c.at, z.a) > 0.05) { const who = c.line ? nm(c.line.r) + "'s line" : c.ai ? "a clone line (" + c.ai.voice + ")" : (tr.name || "Track " + (k + 1)) + " audio"; if (!out.includes(who + " on track " + (k + 1))) out.push(who + " on track " + (k + 1)); } });
+    return out;
+  }
   async function pickupPlay(id) {
-    const m = B.audio.markers.find(x => x.id === id); if (!m || B.rec) return; const z = pkZone(m);
+    const m = B.audio.markers.find(x => x.id === id); if (!m || B.rec) return; const z = pkRange(m) || { a: m.t - 1, b: m.t + 1.5 };
     B.sel = { a: Math.max(0, z.a - 2), b: Math.min(len(), z.b + 0.6) }; await togglePlay(true); B.sel = null; drawWave();
   }
   async function pickupFix(id) {
     if (B.rec) return; const m = B.audio.markers.find(x => x.id === id); if (!m) return;
-    if (!m.zone) await pkSnap(m);
-    const z = pkZone(m), sw = pkSentence(m);
-    B.track = pkTrack(z);
-    if (sw) { B.f.set(sw.s); prog().pos = B.f.pos; markPos(true); }
+    const z = pkRange(m);
+    if (!z) { notice("⚑ Pick what to re-record first: select the words in the text and choose ⚑ Set as pickup range, or drag across the waveform and press ⇔ on this flag. Fix replaces exactly that range."); return; }
+    const ti = pkTrack(z), others = pkOthers(z, ti);
+    if (others.length && !confirm("Also inside this pickup range: " + others.join(", ") + ".\n\nFix replaces everything in the range on every track, so that goes too (Undo brings it back).\n\nOK: replace it too.\nCancel: stop, so you can drag the range's edges in.")) return;
+    B.track = ti;
+    const w = pkWords(m); if (w) { B.f.set(w.s); prog().pos = B.f.pos; markPos(true); }
     B.pendingPickup = m.id; B.sel = { a: z.a, b: z.b };
     await replaceSel();
   }
@@ -112,14 +160,15 @@
     if (!leadHere) pop.insertAdjacentHTML("beforeend", `<div class="fx-chips" style="margin-top:6px">${ownHere ? `<button class="stu-btn" data-unown>↩ Back to ${esc(leadName)}'s highlighting</button>` : ""}<button class="stu-btn quiet" data-asklead>Ask ${esc(leadName)} to change it for everyone</button></div>`);
     const run = theirRuns().find(x => from >= x.from && to <= x.to);
     if (run && amLead()) pop.insertAdjacentHTML("beforeend", `<div class="fx-chips" style="margin-top:6px"><button class="stu-btn" data-ask="1">🔁 Ask ${esc(nm(run.r))} for a pickup of this line</button></div>`);
-    const nm = words.map(w => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}'’-]+$/gu, "").replace(/['’]s$/, "")).join(" ").trim();
-    if (words.length <= 4 && nm) { const known = charFind(nm); pop.insertAdjacentHTML("beforeend", `<div class="fx-chips" style="margin-top:6px"><button class="stu-btn" data-char="${esc(nm)}">🎭 ${known ? "Open " + esc(known.name) + "'s card" : "Add “" + esc(nm) + "” to my characters"}</button></div>`); }
+    const cname = words.map(w => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}'’-]+$/gu, "").replace(/['’]s$/, "")).join(" ").trim();
+    if (words.length <= 4 && cname) { const known = charFind(cname); pop.insertAdjacentHTML("beforeend", `<div class="fx-chips" style="margin-top:6px"><button class="stu-btn" data-char="${esc(cname)}">🎭 ${known ? "Open " + esc(known.name) + "'s card" : "Add “" + esc(cname) + "” to my characters"}</button></div>`); }
+    if (!B.rec && T().hasAudio(B.audio) && !B.assembling) pop.insertAdjacentHTML("beforeend", `<div class="fx-chips" style="margin-top:6px"><button class="stu-btn" data-pkr="1" title="What Fix re-records: from where these words start to where they end, shown in red on the waveform">⚑ Set as pickup range</button></div>`);
     if (window.LREleven && LREleven.key() && LREleven.cards().length) pop.insertAdjacentHTML("beforeend", `<div class="fx-chips" style="margin-top:6px"><button class="stu-btn" data-voice="1" title="Have your clone say these words (🗣 Voice)">🗣 Say it with my clone</button></div>`);
     document.body.appendChild(pop);
     pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, rect.left + rect.width / 2 - pop.offsetWidth / 2)) + "px";
     pop.style.top = Math.max(8, rect.top - pop.offsetHeight - 8) + "px";
     pop.onmousedown = e => e.preventDefault();
-    pop.onclick = e => { if (e.target.closest("[data-voice]")) { hidePartPop(); window.getSelection().removeAllRanges(); voiceFromText(from, to); return; } if (e.target.closest("[data-asklead]")) { hidePartPop(); window.getSelection().removeAllRanges(); window.LRAskLead && LRAskLead(B.book, leadName, B.ci, "“" + txt + "” should be read by "); return; } const cb = e.target.closest("[data-char]"); if (cb) { hidePartPop(); window.getSelection().removeAllRanges(); charAddOrOpen(cb.dataset.char); return; } if (e.target.closest("[data-ask]")) { hidePartPop(); window.getSelection().removeAllRanges(); askPickupPrompt(run); return; } if (e.target.closest("[data-unown]")) { hidePartPop(); window.getSelection().removeAllRanges(); setOwnReader(from, to, "__undo"); return; } const b = e.target.closest("[data-who]"); if (!b) return; const w = b.dataset.who; hidePartPop(); window.getSelection().removeAllRanges(); if (w !== "__x") setReader(from, to, w); };
+    pop.onclick = e => { if (e.target.closest("[data-pkr]")) { hidePartPop(); window.getSelection().removeAllRanges(); pkRangeFromText(from, to); return; } if (e.target.closest("[data-voice]")) { hidePartPop(); window.getSelection().removeAllRanges(); voiceFromText(from, to); return; } if (e.target.closest("[data-asklead]")) { hidePartPop(); window.getSelection().removeAllRanges(); window.LRAskLead && LRAskLead(B.book, leadName, B.ci, "“" + txt + "” should be read by "); return; } const cb = e.target.closest("[data-char]"); if (cb) { hidePartPop(); window.getSelection().removeAllRanges(); charAddOrOpen(cb.dataset.char); return; } if (e.target.closest("[data-ask]")) { hidePartPop(); window.getSelection().removeAllRanges(); askPickupPrompt(run); return; } if (e.target.closest("[data-unown]")) { hidePartPop(); window.getSelection().removeAllRanges(); setOwnReader(from, to, "__undo"); return; } const b = e.target.closest("[data-who]"); if (!b) return; const w = b.dataset.who; hidePartPop(); window.getSelection().removeAllRanges(); if (w !== "__x") setReader(from, to, w); };
   }
   // not the Lead: the change goes in my copy only (my people file), over the Lead's highlighting
   function setOwnReader(from, to, who) {

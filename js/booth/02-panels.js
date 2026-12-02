@@ -126,6 +126,8 @@
       case "miss": return markMissing(x);
       case "pgo": return pickupPlay(x);
       case "pfix": return pickupFix(x);
+      case "prange": return pkRangeFromSel(x);
+      case "pnorange": return pkClearRange(x);
       case "pign": return proofIgnoreWord(x);
       case "pdone": return removeMarker(x);
       case "pask": return pickupAsk(x);

@@ -954,3 +954,12 @@ nav .msgbell:hover { opacity: .9; filter: none; }
 .msgpop-m { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 1.45; }
 .msgpop-m:last-child { border-bottom: 0; }
 .msgpop-m .small { display: block; margin-bottom: 1px; }
+/* the pickup recorder's scene and character card */
+.pk-card:has(.pk-scene) { max-width: 780px; }
+.pk-scene { max-height: 230px; overflow-y: auto; padding: 8px 12px; margin: 0 0 10px; background: var(--panel2); border-radius: 8px; color: var(--muted); font-size: 15px; line-height: 1.55; }
+.pk-scene p { margin: 0 0 8px; }
+.pk-scene .pk-here { color: var(--ink); background: color-mix(in srgb, var(--accent) 22%, transparent); border-radius: 3px; font-weight: 600; }
+.pk-char { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 0 0 12px; }
+.pk-char.none { border-style: dashed; }
+.pk-char select { max-width: 220px; }
+#ms .w.pk-flash { background: color-mix(in srgb, var(--accent) 35%, transparent); border-radius: 3px; transition: background .4s; }

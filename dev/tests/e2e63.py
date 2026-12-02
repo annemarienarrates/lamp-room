@@ -8,7 +8,7 @@ srv = subprocess.Popen([sys.executable,"-m","http.server","8663","-d",ROOT],stdo
 U="http://localhost:8663/index.html?test"
 FILL = "\\n\\n".join(["The road ran on past the old mill and the river kept its own counsel."] * 14)
 TEXT = "Chapter One\\n\\nThe moon rose over Kaelthas and the wolves began to sing. Mira pulled her cloak tight against the cold wind.\\n\\n" + FILL + "\\n\\nKaelthas was silent.\\n\\nChapter Two\\n\\nMorning came slowly to the valley. Nobody spoke of the night before, not even old Bren."
-MOCK = """(()=>{ LRProof.load = async()=>({}); LRProof._mockTimed = (x, rate) => { const s = x.length/rate;
+MOCK = """(()=>{ Store.settings.proofLevel='all'; LRProof.load = async()=>({}); LRProof._mockTimed = (x, rate) => { const s = x.length/rate;
   if (s < 15) return [{text:'The moon rose over Kale thoss and the wolves began to sing. Mira pulled her cloak against the cold wind.', t:[0,7]},{text:Array(14).fill('The road ran on past the old mill and the river kept its own counsel.').join(' '), t:[7,8]},{text:'Kale thoss was silent.', t:[8,9]}];
   return [{text:'Morning came really slowly to the valley. Nobody spoke of the night before, not even old Bren.', t:[0,12]}]; }; })()"""
 WAV = """((secs,name)=>{const r=16000,x=new Float32Array(r*secs);for(let i=0;i<x.length;i++)x[i]=0.2*Math.sin(i/9);return new File([LRBench.wav({ch:[x],rate:r,bits:16})],name,{type:'audio/wav'})})"""

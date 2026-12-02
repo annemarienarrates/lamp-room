@@ -6,7 +6,7 @@
   const waits = {};
   function w() {
     if (worker) return worker;
-    worker = new Worker("js/proof-worker.js?v=202612020057", { type: "module" });
+    worker = new Worker("js/proof-worker.js?v=202612021950", { type: "module" });
     worker.onmessage = e => {
       const m = e.data || {};
       if (m.type === "progress") { onProgress && onProgress(m); return; }
@@ -56,8 +56,51 @@
     if (a.length > 4 && b.length > 4 && (a.replace(/our/g, "or") === b.replace(/our/g, "or") || a.replace(/ise/g, "ize") === b.replace(/ise/g, "ize"))) return true;   // colour/color, realise/realize
     return false;
   }
+  // ---------------- how picky to be ----------------
+  // "clear" (default): missed words and clear misreads only. "lines": whole sentences skipped, nothing else. "all": every difference.
+  const LEVELS = [["clear", "Missed words & clear misreads"], ["lines", "Missed lines only"], ["all", "Everything (picky)"]];
+  const level = () => { const v = window.Store && Store.settings && Store.settings.proofLevel; return v === "lines" || v === "all" ? v : "clear"; };
+  // little words: never worth a flag on their own, however many, on either side
+  const LITTLE = new Set(("a an the and or but so yet for of to in on at by with from into onto upon about over under up down out off as than then that this these those there here " +
+    "it its it's is was were are be been being am do does did have has had will would shall should can could may might must " +
+    "i i'm i'll i'd i've me my mine you you're you'll you'd your yours he he's he'd he'll him his she she's she'd she'll her hers we we're we'll we'd us our ours " +
+    "they they're they'll they'd them their theirs who whom whose which what when where while if just oh ah well like very really too also even still now " +
+    "that's there's it'll what's let's 's 'll 've 'd 're 'm").split(" ").map(bare));
+  const NEG = new Set("not no never nothing nobody none nor neither nowhere cannot cant dont wont didnt isnt wasnt arent werent couldnt wouldnt shouldnt hasnt havent hadnt doesnt aint mustnt neednt".split(" "));
+  const isNeg = w => NEG.has(bare(w));
+  const isNumW = w => isNum(w) || NUMW.has(w);
+  const little = w => LITTLE.has(bare(w)) && !isNeg(w);
+  // a rough "sounds like" key: kale thoss ≈ Kaelthas, led ≈ lead
+  function soundKey(s) {
+    let k = bare(String(s)).replace(/[^a-z]/g, "");
+    if (!k) return "";
+    k = k.replace(/^kn/, "n").replace(/^wr/, "r").replace(/ph/g, "f").replace(/gh/g, "").replace(/ck/g, "k").replace(/c(?=[eiy])/g, "s").replace(/c/g, "k").replace(/q/g, "k")
+      .replace(/x/g, "ks").replace(/z/g, "s").replace(/dg/g, "j").replace(/th/g, "t").replace(/sh/g, "s").replace(/ch/g, "k").replace(/v/g, "f").replace(/y/g, "i");
+    return (k[0] + k.slice(1).replace(/[aeiouhw]/g, "")).replace(/(.)\1+/g, "$1");
+  }
+  function lev(a, b) { const d = Array.from({ length: a.length + 1 }, (_, i) => [i]); for (let j = 1; j <= b.length; j++) d[0][j] = j; for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[a.length][b.length]; }
+  function soundsAlike(a, b) { const x = soundKey(a), y = soundKey(b); if (!x || !y) return false; return 1 - lev(x, y) / Math.max(x.length, y.length) >= 0.55; }
+  const countIf = (ws, f) => ws.filter(f).length;
+  const sameNums = (tw, hw) => { const a = tw.filter(isNumW), b = hw.filter(isNumW); return a.length === b.length && a.every((x, k) => same(x, b[k])); };
+  // is this difference worth your time? tw/hw: text and heard words of one run; whole: the run is a whole sentence of the text
+  function worth(tw, hw, lvl, ig, whole) {
+    if (lvl === "all") return true;
+    const tm = tw.filter(x => !little(x) && !ig.has(x) && !ig.has(bare(x))), hm = hw.filter(x => !little(x));
+    if (lvl === "lines") return !hm.length && (whole || tw.length >= 12);
+    if (!hw.length && whole) return true;                                                 // a whole line skipped, however short
+    if (countIf(tw, isNeg) !== countIf(hw, isNeg)) return true;                          // "not", "never", "didn't": always matters
+    if (!sameNums(tw, hw)) return true;                                                   // numbers always matter
+    if (!tm.length && !hm.length) return false;                                           // only little words on both sides
+    if (!hm.length) return tm.length >= 2;                                                // missed: two or more meaning words
+    if (!tm.length) return hw.length >= 3;                                                // added: three or more words (a repeat or false start)
+    return !soundsAlike(tw.join(""), hw.join(""));                                       // misread: only when it doesn't sound alike
+  }
   // text: [{w, i}] (manuscript words with their token index). Text the take didn't reach costs nothing at either end.
-  function align(text, heardText, ignore) {
+  function align(text, heardText, ignore, lvl) {
+    lvl = lvl || level();
+    const raw = new Map(), order = []; for (const t of text) { raw.set(t.i, String(t.w)); order.push(t.i); }
+    const ends = i => /[.!?…]["'”’)\]]*$/.test(raw.get(i) || "");
+    const wholeLine = (a, b) => { const k = order.indexOf(a); return (k <= 0 || ends(order[k - 1])) && ends(b); };
     const T = []; for (const t of text) for (const p of split(t.w)) T.push({ w: p, i: t.i });
     const H = split(heardText).filter(h => !FILL.has(h));
     const n = T.length, m = H.length; if (!n || !m) return [];
@@ -82,6 +125,7 @@
       if (tw.every(x => FUNC.has(x)) && hw.every(x => FUNC.has(x)) && tw.length + hw.length <= 2) return;   // a dropped or swapped "the"
       const ig = ignore || new Set(); if (tw.length && tw.every(x => ig.has(x) || ig.has(bare(x)))) return;
       const ti = c.t.length ? c.t.map(k => T[k].i) : [T[Math.max(0, Math.min(n - 1, c.near))].i];
+      if (!worth(tw, hw, lvl, ig, c.t.length > 0 && wholeLine(Math.min(...ti), Math.max(...ti)))) return;
       out.push({ kind: !hw.length ? "missed" : !tw.length ? "extra" : "misread", from: Math.min(...ti), to: Math.max(...ti), text: c.t.map(k => T[k].w).join(" "), heard: hw.join(" ") });
     };
     for (const o of ops) {
@@ -114,7 +158,7 @@
   }
   window.LRProof = {
     hearTimed, matches, split: s => split(s).filter(h => !FILL.has(h)),
-    hear, load, align, to16k, norm,
+    hear, load, align, to16k, norm, LEVELS, level, soundsAlike,
     set onProgress(f) { onProgress = f; },
     ready: kind => !!ready[kind || "fast"],
     _mock: null
