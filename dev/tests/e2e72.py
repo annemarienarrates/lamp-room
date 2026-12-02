@@ -36,7 +36,9 @@ async def main():
       await g.write(JSON.stringify({{characters:[
         {{id:'cq',name:'Queen Ann',aka:['the queen'],desc:'Cold, clipped, never raises her voice.',notes:'Low and slow.',samples:[{{id:'s1',file:'q1.wav',label:'calm',dur:1}}],fx:{{armed:[{{k:'pitch',p:{{semis:-2}}}}],chain:{{}}}}}},
         {{id:'cg',name:'Lisbet',aka:[],desc:'Fourteen, furious.',notes:'',samples:[],fx:null}}]}})); await g.close(); Booth.state.chars=null; }})()""")
-    await pg.evaluate("Booth.state.side='tools';Booth.state.tab='pickups';Booth._test.renderSide()"); await pg.wait_for_selector("#mypk-paste")
+    await pg.evaluate("Booth.state.side='tools';Booth.state.tab='pickups';Booth._test.renderSide()"); await pg.wait_for_selector("[data-p='mypk:fold']")
+    if await pg.query_selector("#mypk-paste"): ERR.append("My pickup list should start folded away")
+    await pg.click("[data-p='mypk:fold']"); await pg.wait_for_selector("#mypk-paste")
     await pg.fill("#mypk-paste", LIST); await pg.click("[data-p='mypk:read']"); await pg.wait_for_selector(".mypk-list"); await pg.wait_for_timeout(600)
     await pg.click("[data-p='mypk:rec:0']"); await pg.wait_for_selector(".pk-ov .pk-scene", timeout=8000); await pg.wait_for_timeout(300)
     scene = await pg.inner_text(".pk-scene"); here = await pg.evaluate("[...document.querySelectorAll('.pk-here')].map(e=>e.textContent).join(' ')")

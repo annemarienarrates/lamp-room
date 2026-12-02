@@ -26,7 +26,7 @@
   // (and two people sharing one computer each keep theirs).
   const PERSONAL = ["theme", "readFont", "confetti", "encouragement", "celebrations", "combo", "comboHidden", "calm", "goalEarn", "duet", "voiceWave", "confirmations", "progressNotes", "duetCues", "proofMode", "proofModel", "pacer", "proofIgnore", "editorRate", "cueTags", "cueWin", "cueMini"];
   // browser-remembered things that are also personal (hotkeys, text size, track height, zoom, pre-roll…)
-  const PERSONAL_LS = /^lr-(keys|tzoom|laneh|preroll|follow|pps|fxp|combo-best|last-book|opened|arch-open|done-open|dash-mode|dash-sort|xproof|xspace|matchlvl|castwords|heads-x|pkfx-.*|auphonic-svcname|colist|bench-fx|bench-book)$/;
+  const PERSONAL_LS = /^lr-(keys|tzoom|laneh|preroll|follow|pps|fxp|combo-best|last-book|opened|arch-open|done-open|dash-mode|dash-sort|xproof|xspace|matchlvl|castwords|heads-x|pkfx-.*|auphonic-svcname|colist|bench-fx|bench-book|mypk-.*)$/;
   const clone = v => v == null ? v : JSON.parse(JSON.stringify(v));
 
   // ---- tiny IndexedDB key/value for the folder handle ----
@@ -221,7 +221,8 @@
     },
     // localStorage, with the personal keys kept per person (falls back to the old shared value once)
     lsKey(k) { return PERSONAL_LS.test(k) ? k + "@" + this.me() : k; },
-    lsGet(k) { try { const v = localStorage.getItem(this.lsKey(k)); return v !== null || !PERSONAL_LS.test(k) ? v : localStorage.getItem(k); } catch (e) { return null; } },
+    // personal keys fall back to the old shared value once, except My pickup list's (a file name or folder from whoever saved last is wrong for the other)
+    lsGet(k) { try { const v = localStorage.getItem(this.lsKey(k)); return v !== null || !PERSONAL_LS.test(k) || /^lr-mypk-/.test(k) ? v : localStorage.getItem(k); } catch (e) { return null; } },
     lsSet(k, v) { try { localStorage.setItem(this.lsKey(k), v); } catch (e) {} },
     lsDel(k) { try { localStorage.removeItem(this.lsKey(k)); } catch (e) {} },
 

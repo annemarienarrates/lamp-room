@@ -6,6 +6,7 @@
 (function () {
   "use strict";
   const NEWS = [
+    { id: "2026-12-02f", roles: ["team"], title: "📝 Pickup lists: yours, and folded away", body: "My pickup list now folds away in 🚩 Pickups (click its name to open it). The pickups file's name, its save folder and the effects you pick are each person's own, so Jack gets Jack's and you get yours on the same computer." },
     { id: "2026-12-02e", roles: ["team"], title: "📝 Pickups with their scene", body: "Recording from My pickup list now shows the scene around each line, with the line marked, and the character's card from 🎭 Characters: notes, ▶ samples, and their effect already chosen. No card matches the list's name? Pick one; it's remembered. 📖 opens the line in the text." },
     { id: "2026-12-02d", roles: ["team"], title: "⚑ Flags, and your own pickup range", body: "Flags are single markers again. To re-record, select the words in the text ▸ ⚑ Set as pickup range (or drag on the waveform and press ⇔ on the flag): it shows red, and Fix replaces exactly that. Fix asks first if a partner's line is inside the range." },
     { id: "2026-12-02c", roles: ["team"], title: "🔎 A calmer proofer", body: "Proofing now flags missed words and clear misreads only: no little words, no “sounds a bit like”. “Not”, “never” and numbers always count. Settings ▸ Reading & proofing ▸ Flag has Missed lines only, and Everything for the old picky proof." },

@@ -3490,8 +3490,9 @@
     Store.lsSet("lr-mypk-name-" + B.book.id, base);
     const { y, done, starts } = await buildMyPkFile(), blob = LRBench.wav({ ch: [y], rate: LRAudio.RATE, bits: 24 }), name = base + ".wav";
     let where = "downloaded";
+    // the picker opens at each person's own last folder (its id is per person)
     if (window.showDirectoryPicker && !Store.testMode) {
-      try { const dir = await window.showDirectoryPicker({ id: "lr-mypk", mode: "readwrite" }); const w = await (await dir.getFileHandle(name, { create: true })).createWritable(); await w.write(blob); await w.close(); where = "saved to " + dir.name; }
+      try { const dir = await window.showDirectoryPicker({ id: ("lr-mypk-" + slug(Store.me() || B.readingAs)).slice(0, 32), mode: "readwrite" }); const w = await (await dir.getFileHandle(name, { create: true })).createWritable(); await w.write(blob); await w.close(); where = "saved to " + dir.name; }
       catch (e) { if (e.name === "AbortError") return; where = null; }
     } else where = null;
     if (!where) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); where = "downloaded"; }
@@ -3512,11 +3513,16 @@
   function myPkHtml() {
     const L = myPk();
     if (L && !(B.chars && B.chars.loaded) && !B.pkCharsAsked) { B.pkCharsAsked = 1; Store.studioStatus().then(st => st === "ready" && charLoad()).then(() => B && B.side === "tools" && renderSide()).catch(() => {}); }
-    if (!L) return `<div class="bd-sec"><b>📝 My pickup list</b><div class="stu-note">Paste the list your editor sent (straight from the sheet is fine: chapter, time, character, "the line"). Each line is found in the manuscript, you record them one after another, and they go back as one file, in order. Your chapters aren't touched.</div>
+    // folds away: most pickups go between you two in the Lamp Room; this is for a list someone sends you
+    const fk = "lr-mypk-open-" + B.book.id, fo = Store.lsGet(fk), open = fo != null ? fo === "1" : !!(L && L.items.length);
+    const n0 = L ? L.items.length : 0, r0 = L ? L.items.filter(z => z.take).length : 0;
+    const head = `<b class="lnk" data-p="mypk:fold" title="${open ? "Fold it away" : "Paste a pickup list someone sent you"}">${open ? "▾" : "▸"} 📝 My pickup list</b>${L ? ` <span class="small muted">${r0} of ${n0} recorded</span>` : ` <span class="small muted">for a list someone sends you</span>`}`;
+    if (!open) return `<div class="bd-sec">${head}</div>`;
+    if (!L) return `<div class="bd-sec">${head}<div class="stu-note">Paste the list your editor sent (straight from the sheet is fine: chapter, time, character, "the line"). Each line is found in the manuscript, you record them one after another, and they go back as one file, in order. Your chapters aren't touched.</div>
       <textarea class="stu-in" id="mypk-paste" rows="5" style="width:100%;margin-top:6px" placeholder="Ch. 08 → 0:16:22 → Misc. Female → &quot;That isn't fair&quot;"></textarea>
       <div class="fx-chips" style="margin-top:6px"><button class="stu-btn stu-rec" data-p="mypk:read">Read the list</button></div></div>`;
     const n = L.items.length, rec = L.items.filter(z => z.take).length, dis = B.rec ? "disabled" : "";
-    return `<div class="bd-sec"><b>📝 My pickup list</b> <span class="small muted">${rec} of ${n} recorded</span>
+    return `<div class="bd-sec">${head}
       <div class="fx-chips" style="margin-top:6px">${rec < n ? `<button class="stu-btn stu-rec" data-p="mypk:go" ${dis}>● Record ${rec ? "the rest" : "them"} in order</button>` : ""}</div>
       <div class="mypk-list">${L.items.map((it, k) => { const found = it.cands.length, txt = pkText(it);
         return `<div class="co-line ${it.take ? "placed" : found ? "" : "slot"}"><span class="n">${it.take ? "✓" : found ? k + 1 : "?"}</span><span><b>${esc(it.chapterTitle || it.chapter || "No chapter")}</b>${it.time ? " · " + esc(it.time) : ""}${it.character ? " · " + esc(it.character) : ""}${(() => { const c = pkCharFor(it); return c && slug(c.name) !== slug(it.character || "") ? ` <span class="small muted">(🎭 ${esc(c.name)})</span>` : ""; })()}<br>${esc(qt(short(txt, 16)))}
@@ -3541,6 +3547,7 @@
       case "go": { const k = L.items.findIndex(z => !z.take); return recordMyPk(k); }
       case "rec": return recordMyPk(+y);
       case "goto": return myPkGoTo(+y);
+      case "fold": { const fk = "lr-mypk-open-" + B.book.id, fo = Store.lsGet(fk), open = fo != null ? fo === "1" : !!(L && L.items.length); Store.lsSet(fk, open ? "0" : "1"); return renderSide(); }
       case "play": return playMyPk(+y);
       case "alt": { const it = L.items[+y]; it.k = (it.k + 1) % it.cands.length; setMyPk(L); return renderSide(); }
       case "del": { const it = L.items[+y]; if (it.take && !confirm("Take “" + short(pkText(it), 8) + "” off the list? Its recording goes too.")) return; L.items.splice(+y, 1); if (it.take) { try { await (await pkDir(false)).removeEntry(it.take.file); } catch (e) {} } setMyPk(L); return renderSide(); }
@@ -3977,5 +3984,5 @@
 
   window.Booth = { open, close, get state() { return B; }, ACTIONS, keyLabel: a => kl(a) };
   // Test hooks exist only in ?test mode, so the everyday app carries no back door.
-  if (/[?&]test\b/.test(location.search)) window.Booth._test = { pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, proofChapter, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, learnTone, addSpace, drawWave,  castDrop, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, gainSel, acxCheck, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, flub, punchAt, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
+  if (/[?&]test\b/.test(location.search)) window.Booth._test = { pkDefaultName, pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, proofChapter, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, learnTone, addSpace, drawWave,  castDrop, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, gainSel, acxCheck, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, flub, punchAt, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
 })();

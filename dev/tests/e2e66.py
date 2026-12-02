@@ -32,7 +32,9 @@ async def main():
     bid = await pg.evaluate("Store.books[0].id"); print("chapters:", await pg.evaluate("Store.books[0].chapters.filter(c=>c.included).map(c=>c.title)"))
     await pg.evaluate("Store.settings.fxPresets={'Queen':{armed:[{k:'pitch',p:{semis:-2}}],chain:{}}}")
     await pg.goto(U+f"#/booth/{bid}/0"); await pg.wait_for_selector("#booth-dock"); await pg.wait_for_timeout(1000)
-    await pg.evaluate("Booth.state.side='tools';Booth.state.tab='pickups';Booth._test.renderSide()"); await pg.wait_for_selector("#mypk-paste")
+    await pg.evaluate("Booth.state.side='tools';Booth.state.tab='pickups';Booth._test.renderSide()"); await pg.wait_for_selector("[data-p='mypk:fold']")
+    if await pg.query_selector("#mypk-paste"): ERR.append("My pickup list should start folded away")
+    await pg.click("[data-p='mypk:fold']"); await pg.wait_for_selector("#mypk-paste")
     await pg.fill("#mypk-paste", LIST); await pg.click("[data-p='mypk:read']"); await pg.wait_for_selector(".mypk-list")
     items = await pg.evaluate("Booth._test.myPk().items.map(i=>[i.chapterTitle,i.time,i.character,i.text,i.note,i.cands.length])"); print("read:"); [print("  ", i) for i in items]
     if [i[0] for i in items] != ["Chapter 1","Chapter 2","Chapter 2","Chapter 3","Chapter 3",""]: ERR.append("chapters, in chapter and time order")
@@ -47,10 +49,13 @@ async def main():
     for k in range(6):
       await pg.wait_for_function(f"(document.querySelector('.pk-ov .pk-head')||{{}}).textContent?.includes('Pickup {k+1} of 6')", timeout=15000)
       if k == 3: await pg.select_option("#pk-voice", "p:Queen")
-      await pg.keyboard.press("r"); await pg.wait_for_function("parseFloat((document.querySelector('#pk-time')||{}).textContent)>=0.5", timeout=15000)
-      await pg.keyboard.press("s"); await pg.wait_for_selector(".pk-ov [data-k=send]:not([disabled])", timeout=10000)
-      if k == 0: print("recorder:", (await pg.inner_text(".pk-card"))[:120].replace("\n"," | "))
-      await pg.click(".pk-ov [data-k=send]"); await pg.wait_for_function(f"!!Booth._test.myPk().items[{k}].take", timeout=15000)
+      for tries in range(3):     # a busy machine can hand the fake microphone's first frames over silent: the recorder refuses those, so record again
+        await pg.keyboard.press("r"); await pg.wait_for_function("parseFloat((document.querySelector('#pk-time')||{}).textContent)>=1", timeout=15000)
+        await pg.keyboard.press("s"); await pg.wait_for_selector(".pk-ov [data-k=send]:not([disabled])", timeout=10000)
+        if k == 0 and tries == 0: print("recorder:", (await pg.inner_text(".pk-card"))[:120].replace("\n"," | "))
+        await pg.click(".pk-ov [data-k=send]")
+        try: await pg.wait_for_function(f"!!Booth._test.myPk().items[{k}].take", timeout=8000); break
+        except Exception: print("pickup", k+1, "again")
     await pg.wait_for_function("Booth._test.myPk().items.every(i=>i.take)", timeout=8000)
     done = await pg.evaluate("Booth._test.myPk().items.map(i=>!!i.take)"); print("recorded:", done)
     if not all(done): ERR.append("Keep it should go on to the next until all are recorded")
@@ -72,5 +77,9 @@ async def main():
     rows = [r.split("\t") for r in clip.split("\n")]
     if len(rows) != 7 or rows[0][5].startswith("In ") is False or rows[1][1] != "Chapter 1" or rows[1][5] != "0:00:00.0" or "Riker" not in rows[1][4]: ERR.append("sheet rows")
     if rows[6][4] != "Primus" or rows[6][1] != "Ch 09": ERR.append("the not-found line keeps the list's own words and chapter")
+    # the file name and folder are each person's own: Jack on the same computer doesn't get Anne's
+    an = await pg.evaluate("Booth._test.pkDefaultName()"); await pg.evaluate("localStorage.setItem('lr-me','Jack')"); jn = await pg.evaluate("Booth._test.pkDefaultName()"); await pg.evaluate("localStorage.setItem('lr-me','Anne')")
+    print("default names:", an, "|", jn)
+    if "Anne" not in an or "Jack" not in jn or "Anne" in jn: ERR.append("the pickups file name should follow whoever is working")
     print("ERR:", ERR); print("ERRORS:", errs); await br.close()
 asyncio.run(main()); srv.terminate()
