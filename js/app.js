@@ -942,7 +942,7 @@
       toast("Joined “" + book.title + "”" + (on ? " as " + on.role : "") + "."); location.hash = "#/book/" + book.id;
     } catch (e) { toast(e.message); }
   }
-  const ROLES = [["lead", "Lead narrator"], ["narrator", "Co-narrator"], ["cast", "Cast"], ["outside", "Outside (sends a file)"]];
+  const ROLES = [["lead", "Lead narrator"], ["narrator", "Co-narrator"], ["cast", "Cast"], ["outside", "Outside (sends a file)"], ["crew", "Crew (no lines: editing)"]];
   function sharedCard(book) {
     const me = Store.me(), owner = !book.shared || book.sharedOwner === me, people = book.sharedPeople || [];
     if (!book.shared) return `<details class="card" id="sharedc"><summary>Shared project <span class="small muted">· for co-narrators and cast</span></summary>
@@ -954,7 +954,7 @@
       <div class="section-label">Who's on it</div>
       <datalist id="allpeople">${(Store.settings.people || []).map(p => `<option value="${esc(p.full || p.name)}">`).join("")}</datalist>
       ${people.map((x, i) => `<div class="cast-row"><label style="flex:1">Name<input ${owner ? "" : "disabled"} data-shp="${i}" data-k="name" value="${esc(x.name)}" list="allpeople"></label><label>Role<select ${owner ? "" : "disabled"} data-shp="${i}" data-k="role">${ROLES.map(([v, l]) => `<option value="${v}" ${x.role === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>${owner ? `<button class="btn small quiet" data-shpdel="${i}">✕</button>` : ""}</div>`).join("") || `<p class="small muted">No one yet.</p>`}
-      <p class="small muted">Someone reading without the Lamp Room? Set them to <b>Outside (sends a file)</b>: the lead (or whoever's splicing) drops their recording into the Booth's 🤝 Collaborate tab. Anyone else can still get the takes from the shared Drive folder the old way.</p>
+      <p class="small muted">An editor who doesn't read? <b>Crew (no lines: editing)</b>: on this book only, never in credits, cast pay or People. Someone reading without the Lamp Room? Set them to <b>Outside (sends a file)</b>: the lead (or whoever's splicing) drops their recording into the Booth's 🤝 Collaborate tab. Anyone else can still get the takes from the shared Drive folder the old way.</p>
       ${owner ? `<button class="btn small" id="shadd">+ Person</button>${narr.filter(n => !people.some(x => x.name === n)).length ? ` <button class="btn small quiet" id="shfill">Add everyone reading parts</button>` : ""}` : ""}
       <div class="row" style="margin-top:10px"><button class="btn small" id="shconn">Connect this computer to the folder…</button><div class="spacer"></div>${owner ? `<button class="btn small" id="shpush">Update the shared copy now</button>` : ""}</div></details>`;
   }

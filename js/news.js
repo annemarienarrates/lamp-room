@@ -6,6 +6,7 @@
 (function () {
   "use strict";
   const NEWS = [
+    { id: "2026-12-02b", roles: ["team"], title: "Editors and outside narrators", body: "Shared project ▸ Who's on it has a Crew (no lines: editing) role for an editor. When a book's narrator records outside the Lamp Room, 📦 Shared now says so and offers 🧩 Assemble this chapter: bring in their chapter, map it, Splice all. Mapping now always gives the timeline its word timing, so lines land where they're said. The editor's quick start has a page on it." },
     { id: "2026-12-02a", roles: ["team"], title: "✂ Editor's quick start", body: "A new three-page guide for an editor working in the Lamp Room without recording: joining the book, bringing everyone's takes together, outside cast files, clean-up, the Proofing desk, Auphonic and delivery. Help (?) ▸ ✂ Editor's quick start, Mac and PC. The co-narrator sheet is updated too." },
     { id: "2026-12-01a", roles: ["team"], title: "Working at the same time, safely", body: "When two of you have the same book open at once, the Lamp Room now takes in the other's new takes instead of saving an older copy over them (that's what made recordings vanish from a timeline). And pages no longer redraw while you're typing in a box: your place and your words stay put." },
     { id: "2026-11-30d", roles: ["team"], title: "Your own hourly", body: "Titles ▸ What an hour really pays now gives Anne's and Jack's own rates under the combined one: each title's net split by the words each of you recorded, over all the hours each of you put in." },

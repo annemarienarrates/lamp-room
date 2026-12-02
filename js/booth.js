@@ -1180,9 +1180,18 @@
       const dur = x.length / LRAudio.RATE;
       pushUndo();
       T().overwrite(B.audio, 0, [{ file: name, off: 0, dur, at: 0, base: true }], 0);
-      if (B.chap.origMap && !(B.audio.anchors || []).length) B.audio.anchors = B.chap.origMap.map(p => p.slice());
+      origAnchors();
       Store.saveBook(B.book, true); loadPeaks();
     } finally { B.busy = null; busyNote(""); renderEditBar(); renderTransport(); renderSide(); }
+  }
+  // the map's word timings (in the finished file) → the timeline's, through wherever its pieces sit now; this is what
+  // Splice all and the follower go by, so a chapter brought in and then mapped gets them too
+  function origAnchors() {
+    if (!B.chap.origMap || (B.audio.anchors || []).length) return;
+    const base = B.audio.tracks.flatMap(t => t.clips).filter(c => c.base).sort((a, b) => a.off - b.off); if (!base.length) return;
+    const out = [];
+    for (const [t, i] of B.chap.origMap) { const c = base.find(z => t >= z.off && t < z.off + z.dur); if (c) out.push([+(c.at + t - c.off).toFixed(3), i]); }
+    if (out.length) B.audio.anchors = out;
   }
   // map: listen through the finished audio and pin the text to it, so a word can be found in the audio
   async function mapChapter(ci, onP) {
@@ -1219,7 +1228,7 @@
         await mapChapter(ci, p => busyNote("Mapping " + B.book.chapters[ci].title + " (" + (++k > 0 ? todo.indexOf(ci) + 1 : 1) + " of " + todo.length + ")… " + Math.round(p * 100) + "%"));
       }
     } catch (e) { toast("Mapping stopped: " + e.message); }
-    finally { if (B) { B.busy = null; busyNote(""); renderSide(); } }
+    finally { if (B) { B.busy = null; busyNote(""); origAnchors(); Store.saveBook(B.book); renderSide(); } }
     if (B) notice("🗺 Mapped " + todo.filter(ci => B.book.chapters[ci].origMap).length + " chapter" + (todo.length === 1 ? "" : "s") + ". Find in the audio works on them now.");
   }
   // find a word or phrase everywhere in the book; each hit knows roughly where it is in the audio
@@ -1282,7 +1291,7 @@
     const q = B.findQ || "", hits = B.findHits || [];
     const narr = Prep.readerOf("n", ch, B.book), me = Store.me() || B.readingAs;
     const asm = B.assembling ? `<div class="bd-sec recut"><b>🧩 Assembling ${esc(ch.title)}</b><div class="stu-note">This timeline is ${esc(B.readingAs)}'s narration. Cast lines (yours too, once you've sent them) drop into it with Splice all in 🤝 Collaborate.</div><div class="fx-chips"><button class="stu-btn" data-p="asmoff" ${dis}>← Back to my lines</button></div></div>`
-      : narr && narr !== me ? `<div class="bd-sec"><b>🧩 Assemble this chapter</b><div class="stu-note">${esc(narr)} narrates it. 1) Read your own lines here as ${esc(me)} and press 📤 Send my lines. 2) Assemble: the timeline becomes ${esc(narr)}'s audio, and every cast member's lines, yours included, splice into it. Your booth time still counts as yours; no words count while assembling.</div><div class="fx-chips"><button class="stu-btn stu-rec" data-p="asmon" ${dis}>🧩 Assemble this chapter</button></div></div>` : "";
+      : narr && narr !== me ? `<div class="bd-sec"><b>🧩 Assemble this chapter</b><div class="stu-note">${esc(nm(narr))} narrates it. ${myRuns().length ? `1) Read your own lines here as ${esc(me)} and press 📤 Send my lines. 2) Assemble: the timeline becomes ${esc(nm(narr))}'s audio, and every cast member's lines, yours included, splice into it.` : `Assemble: the timeline becomes ${esc(nm(narr))}'s audio. Bring in their chapter (below), map it, then 🤝 Collaborate ▸ Splice all puts everyone's lines in.`} Your booth time still counts as yours; no words count while assembling.</div><div class="fx-chips"><button class="stu-btn stu-rec" data-p="asmon" ${dis}>🧩 Assemble this chapter</button></div></div>` : "";
     return asm + `<div class="bd-sec"><b>Finished audio</b><div class="stu-note">For a book that's already recorded (corrections and pickups), or a chapter someone else narrated (cast assembly). The audio goes on the timeline and you edit it like any take. ${B.book.corrections ? "<b>This is a corrections book:</b> your pickups count as booth time, not words." : ""}</div>
         <div class="co-chips"><span>${withO ? withO + " chapter" + (withO === 1 ? "" : "s") + " brought in" : "None yet"}</span>${withO ? `<span class="${mapped === withO ? "ok" : ""}">${mapped} mapped</span>` : ""}${ch.orig ? `<span class="ok">This chapter: ${esc(ch.orig.name)}</span>` : ""}</div>
         <div class="fx-chips"><button class="stu-btn stu-rec" data-p="oall" ${dis}>📼 Bring in the whole book…</button><button class="stu-btn" data-p="oone" ${dis}>Just this chapter…</button></div>
@@ -1312,7 +1321,7 @@
   async function connectShared() { let h = await Store.sharedHandle(B.book, true); if (!h) { try { h = await Store.pickSharedFolder(); } catch (e) { return; } const pj = await Store.readProject(h).catch(() => null); if (!pj || pj.id !== B.book.id) { toast("That's not this book's shared folder."); return; } await Store.rememberShared(B.book, h); } B.shReady = true; renderSide(); }
   // who has lines in this chapter: the narrator, and everyone with lines here who reads in the Lamp Room
   function sharedNeeds() {
-    const narr = Prep.readerOf("n", B.chap, B.book), out = new Set(narr ? [narr] : []);
+    const narr = Prep.readerOf("n", B.chap, B.book), out = new Set(narr && !outsideCast(narr) ? [narr] : []);
     for (const x of everyoneRuns()) if (x.r && !outsideCast(x.r)) out.add(x.r);
     return [...out];
   }
@@ -1340,15 +1349,17 @@
     const rows = [...new Set(st.need.concat(Object.keys(st.sends)))].map(n => { const sd = st.sends[n], inOther = !sd && !st.waiting.includes(n);
       return `<div class="co-line ${sd || inOther ? "placed" : ""}"><span class="n">${sd || inOther ? "✓" : "…"}</span><span><b>${esc(nm(n))}</b><br><i>${sd ? "shared " + esc(when(sd.sentAt)) : inOther ? "in someone else's takes" : "not shared yet"}</i></span><span></span></div>`; }).join("");
     return `<div class="bd-sec"><b>📦 ${esc(B.chap.title)}</b>
-        ${asm ? `<div class="stu-note">🧩 This timeline is built from everyone's shared takes (${esc(when(B.audio.assembled))}). Edit and splice it freely; it stays yours, and isn't shared on as your takes.</div>`
+        ${B.assembling ? `<div class="stu-note">🧩 You're assembling on ${esc(nm(B.readingAs))}'s narration: this timeline stays yours, and isn't shared on as anyone's takes. Deliver it with ⤓ Export to Finished below.</div>`
+          : asm ? `<div class="stu-note">🧩 This timeline is built from everyone's shared takes (${esc(when(B.audio.assembled))}). Edit and splice it freely; it stays yours, and isn't shared on as your takes.</div>`
           : `<div class="stu-note">Share your takes whenever you like: your tracks (with their FX settings), your markers and where every line sits. Sharing again replaces what you shared before. Nothing locks.</div>
             <div class="fx-chips"><button class="stu-btn ${mineShared ? "" : "stu-rec"}" data-p="shsend" ${dis} ${has ? "" : "disabled"}>📤 ${mineShared ? "Share again" : "Share my takes"}</button></div>${mineShared ? `<div class="stu-note">You shared ${esc(when(mineShared.sentAt))}.</div>` : ""}`}</div>
+      ${(() => { const n = Prep.readerOf("n", B.chap, B.book); return n && outsideCast(n) && !B.assembling ? `<div class="bd-sec recut"><b>${esc(nm(n))} narrates outside the Lamp Room</b><div class="stu-note">Build this chapter on their narration instead: 📼 Finished audio ▸ <b>🧩 Assemble this chapter</b>, bring in their chapter file and map it, then 🤝 Collaborate ▸ Splice all.</div><div class="fx-chips"><button class="stu-btn stu-rec" data-p="asmon" ${dis}>🧩 Assemble this chapter</button></div></div>` : ""; })()}
       <div class="bd-sec"><b>Everyone's takes</b>${rows}
         ${newer.length ? `<div class="stu-note"><b>${esc(newer.map(nm).join(", "))}</b> shared newer takes since you brought them in.</div>` : ""}
         <div class="stu-note">Bring them in to listen or splice: they become one timeline here, each person's lines in place.${!asm && has ? " Yours are shared first, so nothing of yours is lost; Undo brings back what you had." : ""}</div>
         <div class="fx-chips"><button class="stu-btn ${asm ? "" : "stu-rec"}" data-p="${asm ? "shre" : "shin"}" ${dis} ${st.ready ? "" : "disabled"}>${asm ? "↻ Bring in again" : "Bring in everyone's takes"}</button></div></div>
       ${outsideNote()}
-      ${amLead() || asm ? `<div class="bd-sec"><b>Finished</b><div class="stu-note">Exports with your spacing and the delivery name (e.g. 003_Chapter_01) into the shared Finished folder.</div><div class="fx-chips"><button class="stu-btn" data-p="shfin" ${dis} ${has ? "" : "disabled"}>⤓ Export to Finished</button></div></div>` : ""}`;
+      ${amLead() || asm || B.assembling ? `<div class="bd-sec"><b>Finished</b><div class="stu-note">Exports with your spacing and the delivery name (e.g. 003_Chapter_01) into the shared Finished folder.</div><div class="fx-chips"><button class="stu-btn" data-p="shfin" ${dis} ${has ? "" : "disabled"}>⤓ Export to Finished</button></div></div>` : ""}`;
   }
   function sharedTabHtml() { setTimeout(async () => { const el = document.getElementById("sh-body"); if (el && B) el.innerHTML = await sharedTabHtmlAsync(); }, 0); return `<div id="sh-body"><div class="stu-note">Checking the shared folder…</div></div>`; }
   // send: one WAV per track, the whole chapter long (so positions line up), written before send.json so a half-sent chapter never looks finished
