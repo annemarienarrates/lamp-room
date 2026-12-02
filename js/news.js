@@ -6,6 +6,7 @@
 (function () {
   "use strict";
   const NEWS = [
+    { id: "2026-12-02a", roles: ["team"], title: "✂ Editor's quick start", body: "A new three-page guide for an editor working in the Lamp Room without recording: joining the book, bringing everyone's takes together, outside cast files, clean-up, the Proofing desk, Auphonic and delivery. Help (?) ▸ ✂ Editor's quick start, Mac and PC. The co-narrator sheet is updated too." },
     { id: "2026-12-01a", roles: ["team"], title: "Working at the same time, safely", body: "When two of you have the same book open at once, the Lamp Room now takes in the other's new takes instead of saving an older copy over them (that's what made recordings vanish from a timeline). And pages no longer redraw while you're typing in a box: your place and your words stay put." },
     { id: "2026-11-30d", roles: ["team"], title: "Your own hourly", body: "Titles ▸ What an hour really pays now gives Anne's and Jack's own rates under the combined one: each title's net split by the words each of you recorded, over all the hours each of you put in." },
     { id: "2026-11-30c", roles: ["team"], title: "🔔 Missed a message?", body: "Anything that flashes by is kept for a day behind a small grey bell in the header (it only appears when there's something). Open it to read them; closing it clears them. And the Booth's Mic & reading theme list now has every theme." },
