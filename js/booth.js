@@ -419,11 +419,11 @@
     if (b.blur && b.tagName === "BUTTON") b.blur();
     if (b.dataset.ci != null) { if (!B.rec) openChapter(+b.dataset.ci); return; }
     if (b.dataset.s) { if (b.dataset.s === "close") B.side = null; else B.side = b.dataset.s; renderSide(); layout(); return; }
-    const [cmd, x, y] = b.dataset.p.split(":");
+    const [cmd, x, y, z0] = b.dataset.p.split(":");
     const P = B.fxp, kind = x;
     switch (cmd) {
       case "v": return voiceAct(x, y);
-      case "mypk": return myPkAct(x, y);
+      case "mypk": return myPkAct(x, y, z0);
       case "open": B.fxOpen[x] = !B.fxOpen[x]; return renderSide();
       case "preset": Object.assign(P[kind], LRFx.KINDS[kind].presets[y]); saveFxp(); return renderSide();
       case "preview": return previewFx(kind);
@@ -3380,6 +3380,31 @@
     items.sort((a, b) => (a.n == null ? 1e9 : a.n) - (b.n == null ? 1e9 : b.n) || (a.t || 0) - (b.t || 0));
     return items;
   }
+  // ---- a character script (someone's whole part, say, when you take it over): every line, in script order, as pickups ----
+  const titleCase = w => String(w || "").toLowerCase().replace(/\b\p{L}/gu, c => c.toUpperCase());
+  function pkFromScript(sc) {
+    const inc = B.book.chapters.filter(c => c.included !== false), from = new Map(), items = [];
+    const chFor = ch => { const k = LRCues.key(ch); return inc.find(c => LRCues.key(c.title) === k) || inc.find(c => LRCues.key(c.title).startsWith(k + " ")) || pkChapterFor(chapNum(ch)); };
+    for (const l of LRCues.tidyLines(sc.lines)) {
+      if (!String(l.text || "").trim()) continue;
+      const chap = chFor(l.ch); let cands = [];
+      if (chap) { const p = LRCues.place(Prep.tokens(chap), l.text, from.get(chap.id) || 0); if (p) { cands = [{ from: p.a, to: p.b }]; from.set(chap.id, p.b + 1); } else cands = pkFind(chap, l.text, null); }
+      items.push({ id: Prep.uid(), chapter: l.ch || "", n: chapNum(l.ch), time: "", t: null, character: l.whoName || titleCase(l.who) || sc.char || "", text: l.text,
+        note: [l.tone, l.fx ? "FX: " + l.fx : ""].filter(Boolean).join(" · "), chapterId: chap ? chap.id : null, chapterTitle: chap ? chap.title : "", cands, k: 0 });
+    }
+    return items;
+  }
+  function pkScriptButtons(add) {
+    const scs = (B.book.cues && B.book.cues.scripts) || [];
+    return `<div class="fx-chips" style="margin-top:6px"><span class="small muted">or ${add ? "add" : "take"} every line of a character script:</span>${scs.map(sc => `<button class="stu-btn" data-p="mypk:sc:${sc.id}${add ? ":add" : ""}" title="${esc(sc.file || "")}">🎭 ${esc(sc.char || "Script")} (${(sc.lines || []).length})</button>`).join("")}<button class="stu-btn" data-p="mypk:scfile${add ? "::add" : ""}" title="A character script (.docx): chapter headings, then NAME, (tone) and the line">📄 From a character script…</button></div>`;
+  }
+  async function pkLoadScript(sc, add) {
+    const items = pkFromScript(sc); if (!items.length) { toast("No lines in that script."); return; }
+    const L = myPk(), char = titleCase(sc.char) || items[0].character;
+    const list = add && L ? Object.assign(L, { items: L.items.concat(items) }) : { made: new Date().toISOString(), items, char };
+    setMyPk(list); Store.lsSet("lr-mypk-open-" + B.book.id, "1"); renderSide(); const miss = items.filter(z => !z.cands.length).length;
+    notice("📝 " + char + ": " + items.length + " line" + (items.length === 1 ? "" : "s") + ", in script order." + (miss ? " " + miss + " not found in the text: you'll read those from the script's words." : " All found in the text.") + " Each records with its scene and tone; Save makes one file.");
+  }
   function pkSpan(it) { const c = it.cands[it.k]; if (!c) return null; const chap = B.book.chapters.find(z => z.id === it.chapterId); return chap ? { chap, toks: Prep.tokens(chap), from: c.from, to: c.to } : null; }
   function pkText(it) { const sp = pkSpan(it); return sp ? sp.toks.slice(sp.from, sp.to + 1).map(z => z.w).join(" ") : it.text; }
   function pkCtx(it) { const sp = pkSpan(it); return sp ? sp.toks.slice(Math.max(0, sp.from - 24), sp.from).map(z => z.w).join(" ") : ""; }
@@ -3451,7 +3476,7 @@
     await charLoad(); if (!B || B.rec) return;
     const cards = (B.chars.list || []).filter(c => c.fx).map(c => ({ id: "c:" + c.id, label: "🎭 " + c.name, fx: c.fx }));
     const card = pkCharFor(it), cardVoice = card && card.fx ? "c:" + card.id : null;
-    pickupRecorder({ id: it.id, text: pkText(it), ctx: pkCtx(it), chapter: (it.chapterTitle || it.chapter) + (it.time ? " · " + it.time : ""), note: it.note, asker: "your editor" },
+    pickupRecorder({ id: it.id, text: pkText(it), ctx: pkCtx(it), chapter: (it.chapterTitle || it.chapter) + (it.time ? " · " + it.time : ""), note: it.note, asker: L.char ? "the script" : "your editor" },
       { title: "📝 Pickup " + (k + 1) + " of " + n + (it.character ? " · " + it.character : ""), sendLabel: L.items.some((z, j) => j > k && !z.take) ? "✓ Keep it, next" : "✓ Keep it",
         scene: pkScene(it), extra: () => pkCharHtml(it), voices: cards, onQuiet: pkQuiet,
         onAction: (name, v, api) => {
@@ -3471,9 +3496,11 @@
       s.onended = () => { if (B && B.coPlay === ctx) stopLine(); }; } catch (e) { toast("Couldn't play it: " + e.message); }
   }
   const pkClock = s => { const t = Math.max(0, s); return Math.floor(t / 3600) + ":" + String(Math.floor(t / 60) % 60).padStart(2, "0") + ":" + (t % 60).toFixed(1).padStart(4, "0"); };
+  const pkNameKey = () => { const ch = (myPk() || {}).char; return "lr-mypk-name-" + B.book.id + (ch ? "-" + slug(ch) : ""); };
   function pkDefaultName() {
     const ab = (B.book.title || "Book").split(/\s+/).filter(Boolean).map(w => /^\d+$/.test(w) ? w : w[0].toUpperCase()).join("");
-    return Store.lsGet("lr-mypk-name-" + B.book.id) || ab + "_Pickups_" + (Store.me() || B.readingAs) + "_" + Prep.ymd(new Date());
+    const ch = (myPk() || {}).char, who = Store.me() || B.readingAs;
+    return Store.lsGet(pkNameKey()) || ab + "_" + (ch ? ch.replace(/[^\p{L}\p{N}]+/gu, "") : "Pickups") + "_" + who + "_" + Prep.ymd(new Date());
   }
   // all the pickups in one file, in list order, with silence between; and where each one starts
   async function buildMyPkFile() {
@@ -3487,7 +3514,7 @@
   async function saveMyPkFile() {
     const L = myPk(); if (!L || !L.items.some(z => z.take)) return;
     const nameIn = document.querySelector("#mypk-name"), base = ((nameIn && nameIn.value.trim()) || pkDefaultName()).replace(/[\\/:*?"<>|]+/g, "").replace(/\.wav$/i, "");
-    Store.lsSet("lr-mypk-name-" + B.book.id, base);
+    Store.lsSet(pkNameKey(), base);
     const { y, done, starts } = await buildMyPkFile(), blob = LRBench.wav({ ch: [y], rate: LRAudio.RATE, bits: 24 }), name = base + ".wav";
     let where = "downloaded";
     // the picker opens at each person's own last folder (its id is per person)
@@ -3520,7 +3547,7 @@
     if (!open) return `<div class="bd-sec">${head}</div>`;
     if (!L) return `<div class="bd-sec">${head}<div class="stu-note">Paste the list your editor sent (straight from the sheet is fine: chapter, time, character, "the line"). Each line is found in the manuscript, you record them one after another, and they go back as one file, in order. Your chapters aren't touched.</div>
       <textarea class="stu-in" id="mypk-paste" rows="5" style="width:100%;margin-top:6px" placeholder="Ch. 08 → 0:16:22 → Misc. Female → &quot;That isn't fair&quot;"></textarea>
-      <div class="fx-chips" style="margin-top:6px"><button class="stu-btn stu-rec" data-p="mypk:read">Read the list</button></div></div>`;
+      <div class="fx-chips" style="margin-top:6px"><button class="stu-btn stu-rec" data-p="mypk:read">Read the list</button></div>${pkScriptButtons(false)}</div>`;
     const n = L.items.length, rec = L.items.filter(z => z.take).length, dis = B.rec ? "disabled" : "";
     return `<div class="bd-sec">${head}
       <div class="fx-chips" style="margin-top:6px">${rec < n ? `<button class="stu-btn stu-rec" data-p="mypk:go" ${dis}>● Record ${rec ? "the rest" : "them"} in order</button>` : ""}</div>
@@ -3532,9 +3559,9 @@
         <div class="fx-chips" style="margin-top:6px"><button class="stu-btn stu-rec" data-p="mypk:save" ${dis}>💾 Save the pickups file${rec < n ? " (" + rec + " of " + n + ")" : ""}</button><button class="stu-btn" data-p="mypk:copy">📋 Copy the list for the sheet</button><label class="small"><input type="checkbox" id="mypk-head"> header row</label></div>
         <div class="stu-note">One WAV, the pickups in this order with ${MYPK_GAP} s of silence between. The list gives each one's chapter, time, character, line and where it starts in the file.${L.sent ? " Last saved " + new Date(L.sent).toLocaleString() + "." : ""}</div></div>` : ""}
       <details class="small" style="margin-top:6px"><summary>Add more, or start over</summary><textarea class="stu-in" id="mypk-paste" rows="3" style="width:100%;margin-top:4px" placeholder="Paste more lines to add"></textarea>
-        <div class="fx-chips" style="margin-top:4px"><button class="stu-btn" data-p="mypk:add">Add them</button><div class="spacer"></div><button class="stu-btn quiet" data-p="mypk:clear">Clear the list</button></div></details></div>`;
+        <div class="fx-chips" style="margin-top:4px"><button class="stu-btn" data-p="mypk:add">Add them</button><div class="spacer"></div><button class="stu-btn quiet" data-p="mypk:clear">Clear the list</button></div>${pkScriptButtons(true)}</details></div>`;
   }
-  async function myPkAct(x, y) {
+  async function myPkAct(x, y, z0) {
     const L = myPk();
     switch (x) {
       case "read": case "add": {
@@ -3547,6 +3574,15 @@
       case "go": { const k = L.items.findIndex(z => !z.take); return recordMyPk(k); }
       case "rec": return recordMyPk(+y);
       case "goto": return myPkGoTo(+y);
+      case "sc": { const sc = ((B.book.cues && B.book.cues.scripts) || []).find(z => z.id === y); if (!sc) return; if (L && L.items.length && z0 !== "add" && !confirm("Replace your pickup list with " + sc.char + "'s lines?" + (L.items.some(z => z.take) ? " Its recordings go too (save the pickups file first if you need it)." : ""))) return; if (L && z0 !== "add") for (const it of L.items) if (it.take) { try { await (await pkDir(false)).removeEntry(it.take.file); } catch (e) {} } return pkLoadScript(sc, z0 === "add"); }
+      case "scfile": {
+        const f = await new Promise(res => { const inp = document.createElement("input"); inp.type = "file"; inp.accept = ".docx"; inp.onchange = () => res(inp.files[0]); inp.click(); }); if (!f) return;
+        let sc; try { sc = LRCues.parse(await window.readDocx(await f.arrayBuffer(), {}), f.name); } catch (e) { return toast("Couldn't read that file: " + e.message); }
+        if (!sc.lines.length) return toast("No lines found. A character script has a chapter heading, then NAME, (tone) and the line.");
+        if (L && L.items.length && z0 !== "add" && !confirm("Replace your pickup list with " + sc.char + "'s lines?" + (L.items.some(z => z.take) ? " Its recordings go too (save the pickups file first if you need it)." : ""))) return;
+        if (L && z0 !== "add") for (const it of L.items) if (it.take) { try { await (await pkDir(false)).removeEntry(it.take.file); } catch (e) {} }
+        return pkLoadScript(sc, z0 === "add");
+      }
       case "fold": { const fk = "lr-mypk-open-" + B.book.id, fo = Store.lsGet(fk), open = fo != null ? fo === "1" : !!(L && L.items.length); Store.lsSet(fk, open ? "0" : "1"); return renderSide(); }
       case "play": return playMyPk(+y);
       case "alt": { const it = L.items[+y]; it.k = (it.k + 1) % it.cands.length; setMyPk(L); return renderSide(); }
@@ -3984,5 +4020,5 @@
 
   window.Booth = { open, close, get state() { return B; }, ACTIONS, keyLabel: a => kl(a) };
   // Test hooks exist only in ?test mode, so the everyday app carries no back door.
-  if (/[?&]test\b/.test(location.search)) window.Booth._test = { pkDefaultName, pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, proofChapter, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, learnTone, addSpace, drawWave,  castDrop, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, gainSel, acxCheck, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, flub, punchAt, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
+  if (/[?&]test\b/.test(location.search)) window.Booth._test = { pkFromScript, pkLoadScript, pkDefaultName, pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, proofChapter, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, learnTone, addSpace, drawWave,  castDrop, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, gainSel, acxCheck, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, flub, punchAt, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
 })();

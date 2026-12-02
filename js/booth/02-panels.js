@@ -51,11 +51,11 @@
     if (b.blur && b.tagName === "BUTTON") b.blur();
     if (b.dataset.ci != null) { if (!B.rec) openChapter(+b.dataset.ci); return; }
     if (b.dataset.s) { if (b.dataset.s === "close") B.side = null; else B.side = b.dataset.s; renderSide(); layout(); return; }
-    const [cmd, x, y] = b.dataset.p.split(":");
+    const [cmd, x, y, z0] = b.dataset.p.split(":");
     const P = B.fxp, kind = x;
     switch (cmd) {
       case "v": return voiceAct(x, y);
-      case "mypk": return myPkAct(x, y);
+      case "mypk": return myPkAct(x, y, z0);
       case "open": B.fxOpen[x] = !B.fxOpen[x]; return renderSide();
       case "preset": Object.assign(P[kind], LRFx.KINDS[kind].presets[y]); saveFxp(); return renderSide();
       case "preview": return previewFx(kind);
