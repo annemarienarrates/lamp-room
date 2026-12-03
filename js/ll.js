@@ -352,7 +352,7 @@ function todayHTML(){
       return `<div class="task" style="border-color:${titleColor(t)}">${i===0?'<b>':''}${esc(t.name)}: ${esc(stageLabel(s))}${i===0?'</b>':''} <span class="muted num">~${hrs(h)}</span><div class="muted" style="font-size:13px">${why}</div></div>`;}).join('');
     const waits=waitingFor(p).map(w=>`<div class="muted" style="font-size:14px">⏳ ${w}</div>`).join('');
     const isMe=p===S.me;
-    return `<div class="panel today-card" ${isMe?'':'style="opacity:.85"'}><div class="who-h"><h3>${PNAME[p]}${isMe?'':' <span style="font-size:13px">(partner)</span>'}</h3></div>${done}${note}<div class="focus">Focus on${na?' · '+(na.d===TODAY?'today':fmt(na.d)):''}</div>${tasks||'<div class="muted">Nothing scheduled. A clear desk.</div>'}${waits}</div>`;
+    return `<div class="panel today-card" ${isMe?'':'style="opacity:.85"'}><div class="who-h"><h3>${isMe?PNAME[p]:'Partner'}</h3></div>${done}${note}<div class="focus">Focus on${na?' · '+(na.d===TODAY?'today':fmt(na.d)):''}</div>${tasks||'<div class="muted">Nothing scheduled. A clear desk.</div>'}${waits}</div>`;
   }).join('');
 }
 function entryChip(l,e,i){const t=tById(e.titleId);const s=t?.stages.find(x=>x.id===e.stageId);
@@ -531,11 +531,11 @@ function calendarHTML(){
   const legendTitles=S.titles.filter(t=>t.status==='active');
   let html=`<div class="cal-head"><button class="btn" data-act="mon" data-d="-1" aria-label="Previous month">‹</button><h2>${MON[m-1]} ${y}</h2><button class="btn" data-act="mon" data-d="1" aria-label="Next month">›</button>
   <button class="btn small" data-act="mon" data-d="0">This month</button>
-  <label class="row" style="gap:4px;font-size:15px"><input type="checkbox" id="tgl-partner" ${S.showPartner?'checked':''}> Show ${PNAME[partnerOf(me)]}</label>
+  <label class="row" style="gap:4px;font-size:15px"><input type="checkbox" id="tgl-partner" ${S.showPartner?'checked':''}> Show partner</label>
   <span class="cal-sum num">💰 in ${money(cin)} · 🧾 out ${money(cout)} · <b style="color:${cin-cout>=0?'var(--good)':'var(--overdue)'}">net ${money(cin-cout)}</b></span></div>
   <div class="legend">${legendTitles.map(t=>`<button class="chip" data-act="title-pop" data-id="${t.id}"><span class="swatch" style="background:${titleColor(t)}"></span>${t.starred?'⭐ ':''}${esc(shortOf(t))}</button>`).join('')}
   <span class="chip"><span class="swatch" style="background:repeating-linear-gradient(135deg,var(--amber) 0 3px,#9a5f12 3px 6px)"></span>Past the aim (week early)</span><span class="chip"><span class="swatch" style="background:var(--overdue)"></span>Past the due date</span>
-  ${S.showPartner?`<span class="chip"><span class="swatch" style="background:#888;opacity:.35;outline:1px dashed #000"></span>${PNAME[partnerOf(me)]}</span>`:''}</div>
+  ${S.showPartner?`<span class="chip"><span class="swatch" style="background:#888;opacity:.35;outline:1px dashed #000"></span>Partner</span>`:''}</div>
   <div class="cal"><div class="dows">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(x=>`<div>${x}</div>`).join('')}</div>`;
   for(const w of weeks){
     const days=[...Array(7)].map((_,i)=>addDays(w,i));
@@ -797,7 +797,7 @@ function viewLog(){
   return `<div class="grid2" style="grid-template-columns:1.2fr 1fr;align-items:start"><div>
   <h2>The Daybook</h2>
   <div class="row" style="margin-bottom:8px"><input class="in" id="log-q" placeholder="Search: a title, a word, a date" value="${esc(logFilter.q)}" style="flex:1">
-  <select class="in" id="log-p"><option value="">Both of us</option>${PEOPLE.map(p=>`<option value="${p}" ${logFilter.p===p?'selected':''}>${PNAME[p]}</option>`).join('')}</select></div>
+  <select class="in" id="log-p"><option value="">Both of us</option>${[S.me||'anne',partnerOf(S.me||'anne')].map((p,i)=>`<option value="${p}" ${logFilter.p===p?'selected':''}>${i?'Partner':PNAME[p]}</option>`).join('')}</select></div>
   ${cards.map(c=>c.booth?`<div class="logcard booth-only"><div class="row" style="justify-content:space-between"><b>${fmt(c.date)}, ${c.date.slice(0,4)} · ${PNAME[c.person]||''}</b><span class="muted" style="font-size:13px">from the Booth</span></div>
    <div class="ents">${boothOn(c.person,c.date).map(b=>boothChip(c.person,b)).join('')}</div></div>`:(l=>`<div class="logcard"><div class="row" style="justify-content:space-between"><b>${fmt(l.date)}, ${l.date.slice(0,4)} · ${PNAME[l.person]||''}</b><span><button class="lnk" data-act="log-edit" data-id="${l.id}">edit</button> · <button class="lnk" data-act="log-del" data-id="${l.id}">delete</button></span></div>
    <div class="raw">${esc(l.raw||'')}</div>
