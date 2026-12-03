@@ -3,7 +3,7 @@
      { id, name (short, what the app shows), full, credit, aka: [other spellings], pace (typed fallback), team (works in this Library) }
    "Settings ▸ Narrators" used to hold the team; it's now written from People (team members, in order), so everything
    that reads it carries on. Names on books (cast names, share lists, parts) still hold plain names: a record is found by
-   any of its spellings, so "Anne", "Anne Marie" and "Anne Marie Lebeaur" are one person, and two Annes are two. */
+   any of its spellings, so "Rowan", "Rowan Lee" and "Rowan Lee Pike" are one person, and two Rowans are two. */
 (function () {
   "use strict";
   const norm = s => String(s || "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -43,7 +43,7 @@
 
   // First run: build People from the team and everyone the books mention. Later loads: add team members that only
   // exist in the old list (a tab from before People wrote them), never remove anyone.
-  // People holds only who works in this Library (you, Jack). Cast and co-narrators live on each book. A Library from
+  // People holds only who works in this Library (you and your partner). Cast and co-narrators live on each book. A Library from
   // before this kept everyone the books mentioned: those records go (the books keep the names), the team stays.
   function reconcile() {
     let changed = false;

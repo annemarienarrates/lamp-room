@@ -7,7 +7,7 @@
   const key = t => String(t || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const NAME = /^(?:[A-Z][A-Z0-9 .'’\-]{0,30}[A-Z0-9]|[A-Z])$/;
   const CUE = /^([A-Z][A-Z0-9 .'’\-]{0,30}):\s+(.+)$/;
-  // "(sly)", or "(as Knight Cid, shrill) [FX: Primal manifestation]"
+  // "(sly)", or "(as the Warden, shrill) [FX: echo]"
   const TONE = /^\(([^()]*(?:\([^()]*\)[^()]*)*)\)\s*(?:\[([^\]]+)\])?$/;
 
   // blocks from readDocx → { char, lines: [{ ch, who, tone, text, prev }] }

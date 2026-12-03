@@ -495,7 +495,7 @@
         <div class="row" style="margin-top:12px">
           <label style="flex:2">Title<input data-f="title" value="${esc(book.title)}"></label>
           <label style="flex:1">Author<input data-f="author" value="${esc(book.author || "")}"></label>
-          <label style="flex:1" title="Books in the same series share your character guide">Series<input data-f="series" value="${esc(book.series || "")}" placeholder="e.g. Monster Girls in Space"></label>
+          <label style="flex:1" title="Books in the same series share your character guide">Series<input data-f="series" value="${esc(book.series || "")}" placeholder="e.g. Rig Runners"></label>
           <label style="flex:1">Client / publisher<input data-f="client" value="${esc(book.client || "")}"></label>
           <label>Due date<input type="date" data-f="due" value="${esc(book.due || "")}"></label>
         </div>
@@ -611,7 +611,7 @@
   function askLeadDialog(book, lead, ci, text) {
     const ov = document.createElement("div"); ov.className = "overlay"; document.body.appendChild(ov);
     ov.innerHTML = `<div class="card reader" style="max-width:560px"><h2>Ask ${esc(lead)} to fix something</h2>
-      <p class="small muted">It shows on ${esc(lead)}'s page for this book. Say what's wrong and where, e.g. “line 3 is Jack's, not mine”.</p>
+      <p class="small muted">It shows on ${esc(lead)}'s page for this book. Say what's wrong and where, e.g. “line 3 is my partner's, not mine”.</p>
       <label style="display:flex">Chapter<select id="akch"><option value="">Not about one chapter</option>${book.chapters.map((c, i) => c.included ? `<option value="${i}" ${i === ci ? "selected" : ""}>${esc(c.title)}</option>` : "").join("")}</select></label>
       <label style="display:flex;margin-top:10px">What needs fixing<textarea id="aktx" rows="4">${esc(text || "")}</textarea></label>
       <div class="row" style="margin-top:12px"><div class="spacer"></div><button class="btn quiet" data-x>Cancel</button><button class="btn primary" id="akgo">Send to ${esc(lead)}</button></div></div>`;
@@ -1242,7 +1242,7 @@
         <button class="btn small quiet" id="pfl">Download it now</button></div>
         <label style="margin-top:6px" title="Missed words & clear misreads: little words (and, the, of, he, was…) never count; 'not', 'never' and numbers always do; a missed word counts when two or more meaning words go, or a whole line; a swapped word counts only when it doesn't sound like the text (so the listener mishearing a name isn't flagged); added words count at three or more in a row. It can miss a single swapped word. Missed lines only: whole sentences skipped, nothing else. Everything: every difference it hears.">Flag<select id="pflv">${(window.LRProof ? LRProof.LEVELS : [["clear", "Missed words & clear misreads"]]).map(([v, l]) => `<option value="${v}" ${(S.proofLevel || "clear") === v ? "selected" : ""}>${l}</option>`).join("")}</select><span class="small muted">here, in Export's check and on the Proofing desk</span></label>
         <p class="small muted" style="margin:6px 0 0">Live always listens fast, so it keeps up. Names and made-up words it doesn't know: press <b>Always ignore</b> on the flag and it won't flag that word again in the book.</p></div>
-      <div class="card"><h3>Who works in this Library</h3><p class="small muted">The people who share this Library (its books, planner and money): for you two, that's you and Jack. Each has a name, the full and credit names they go by, and a booth pace (words per booth hour) used until the Booth has measured it. Cast and co-narrators aren't listed here: they live on each book (Who reads what, Cast 1–4 and the shared project list).</p>
+      <div class="card"><h3>Who works in this Library</h3><p class="small muted">The people who share this Library (its books, planner and money): for a duet household, the two of you. Each has a name, the full and credit names they go by, and a booth pace (words per booth hour) used until the Booth has measured it. Cast and co-narrators aren't listed here: they live on each book (Who reads what, Cast 1–4 and the shared project list).</p>
         ${(S.people || []).map((p, i) => `<div class="person-row ${p.team ? "team" : ""}">
           <label>Name<input data-pp="${i}" data-k="name" value="${esc(p.name)}"></label>
           <label>Full name<input data-pp="${i}" data-k="full" value="${esc(p.full || "")}" placeholder="${esc(p.name)}"></label>

@@ -11,7 +11,7 @@ async def main():
     pg.on("dialog", lambda d: asyncio.ensure_future(d.accept()))
     await pg.goto(U+"#/settings"); await pg.wait_for_timeout(800)
     print("clients:", await pg.evaluate("LRCredits.clients().map(c=>c.name)"))
-    await pg.evaluate("(()=>{const S=Store.settings; S.narrators=[{name:'Anne',pace:4035,credit:'Anne Marie Lebeaur'},{name:'Jack',pace:2000,credit:'Rowan Pike'}]; Store.saveSettings();})()")
+    await pg.evaluate("(()=>{const S=Store.settings; S.narrators=[{name:'Anne',pace:4035,credit:'Anne Lee Rowe'},{name:'Jack',pace:2000,credit:'Rowan Pike'}]; Store.saveSettings();})()")
     await pg.goto(U+"#/import"); await pg.wait_for_timeout(500)
     await pg.set_input_files("#file",FIX+"/duet.docx"); await pg.wait_for_selector("#create")
     await pg.fill("#it","The Earl of Dracumont"); await pg.click("#create"); await pg.wait_for_selector("table.ch"); await pg.wait_for_timeout(500)
@@ -26,7 +26,7 @@ async def main():
     names = await pg.evaluate("(()=>{const b=Store.books[0]; return b.chapters.map((c,i)=>LRExport.fileName('{seq}_{name}',b,c,i))})()")
     print("file names:", names)
     # full cast: guild + tags
-    await pg.evaluate("(()=>{const b=Store.books[0]; b.credits.performedBy='the NPC Audiobook Guild'; b.credits.cast=[{name:'Rowan Pike',as:'The Narrator and Boone',reader:'Jack'},{name:'Anne Marie Lebeaur',as:'Dottie and the System',reader:'Anne'}]; Store.saveBook(b,true);})()")
+    await pg.evaluate("(()=>{const b=Store.books[0]; b.credits.performedBy='the NPC Audiobook Guild'; b.credits.cast=[{name:'Rowan Pike',as:'The Narrator and Boone',reader:'Jack'},{name:'Anne Lee Rowe',as:'Dottie and the System',reader:'Anne'}]; Store.saveBook(b,true);})()")
     await pg.goto(U+"#/library"); await pg.goto(U+f"#/book/{bid}"); await pg.wait_for_timeout(600)
     await pg.evaluate("document.querySelector('#credits').open=true"); await pg.click("#crapply"); await pg.wait_for_timeout(500)
     print("closing:", await pg.evaluate("JSON.stringify(Store.books[0].chapters.find(c=>c.credits==='close').paras.slice(-3))"))

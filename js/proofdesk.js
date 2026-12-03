@@ -236,7 +236,7 @@
       ${S.jobs.length ? `<div class="pd-jobs">${S.jobs.map(j => { const n = j.chapters.filter(c => !c.skip).length, done = j.chapters.filter(c => !c.skip && c.status === "reviewed").length, pk = j.chapters.reduce((a, c) => a + picks(c).length, 0);
         return `<button class="pd-job" data-pd="job:${esc(j.id)}"><b>${esc(j.name)}</b><span class="small muted">${n} chapters · ${done} reviewed · ${pk} pickup${pk === 1 ? "" : "s"}</span></button>`; }).join("")}</div>` : `<p class="small muted" style="margin-top:0">No proof jobs yet.</p>`}
       <details class="pd-new" ${F || !S.jobs.length ? "open" : ""}><summary><b>New proof job</b></summary>
-        <div class="row" style="align-items:flex-end;margin-top:8px"><label>Name<input id="pd-name" value="${esc(F ? F.name : "")}" placeholder="e.g. SAB1 proof" style="width:220px"></label>
+        <div class="row" style="align-items:flex-end;margin-top:8px"><label>Name<input id="pd-name" value="${esc(F ? F.name : "")}" placeholder="e.g. RR1 proof" style="width:220px"></label>
           <label>Manuscript<input type="file" id="pd-file" accept=".docx,.txt,.md"></label>
           ${F && F.blocks ? `<label>Split chapters on<select id="pd-split">${Object.entries(Prep.METHOD_LABELS).map(([k, l]) => `<option value="${k}" ${S.splitMethod === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>` : ""}</div>
         <details class="small" style="margin-top:6px"><summary>…or paste the text</summary><textarea id="pd-paste" rows="5" placeholder="Paste the whole manuscript">${esc(F && F.pasted || "")}</textarea><button class="btn small" id="pd-usepaste">Use this text</button></details>

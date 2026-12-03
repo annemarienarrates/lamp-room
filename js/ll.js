@@ -21,7 +21,7 @@ const roman=n=>{const m=[[1000,'M'],[900,'CM'],[500,'D'],[400,'CD'],[100,'C'],[9
 const uid=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4);
 const maxDate=a=>a.reduce((m,x)=>x>m?x:m,'0000-00-00');
 const PEOPLE=['anne','jack'];
-const PNAME={anne:'Anne',jack:'Jack'};
+const PNAME={anne:'Narrator 1',jack:'Narrator 2'};   // the names come from Settings ▸ Who works in this Library (syncNames)
 const partnerOf=p=>p==='anne'?'jack':'anne';
 const INKS=['#2f4b7c','#3e8e7e','#3d6b4f','#6d3f6e','#56677a','#5f7a3a','#2c6f8f','#7a5230','#7d6f9e','#8a8a3a','#1f6e6e','#9c6b8e'];
 const INK_NAMES=['Indigo','Verdigris','Bottle','Plum','Slate','Moss','Teal','Umber','Heather','Olive','Peacock','Mauve'];
@@ -29,7 +29,7 @@ const STAGE_LABEL={record:'Record',ext:'Partner records',edit:'Edit',deliver:'De
   outline:'Outline',draft:'Draft',revise:'Revise',aedit:'Edit',format:'Cover & format',publish:'Publish',market:'Market'};
 const STAGE_SHORT={record:'rec',ext:'partner',edit:'edit',deliver:'deliver',pickups:'pickups',outline:'outline',draft:'draft',revise:'revise',aedit:'edit',format:'format',publish:'publish',market:'market'};
 const AUTHOR_KEYS=['outline','draft','revise','aedit','format','publish','market'];
-const CAT={S:'Solo',A:'A · Jack & Anne',B:'B · Outside partner, 50/50',C:'C · Outside partner, per word',D:'D · Characters only'};
+const CAT={S:'Solo',A:'A · Both of us',B:'B · Outside partner, 50/50',C:'C · Outside partner, per word',D:'D · Characters only'};
 
 const DEFAULTS={
   wordsPerFH:9300, clearDays:7, pickupDelay:5, editorDays:5, editorRate:50, headStart:2, editLag:2, tailIn:2, tailOut:4, weekEarly:5, comfortDays:2,
@@ -399,7 +399,7 @@ function logFlag(l){
 }
 function quickLogHTML(){
   return `<div class="panel"><h3>Today I…</h3>
-  <textarea id="qlog" class="in" rows="3" style="width:100%" placeholder="Edited MGIS9 ch 4–9, two hours of pickups on SAB1, finished EoD2 edits…"></textarea>
+  <textarea id="qlog" class="in" rows="3" style="width:100%" placeholder="Edited RR1 ch 4–9, two hours of pickups on RR2, finished RR3 edits…"></textarea>
   <div class="row" style="margin-top:6px"><button class="btn mic" id="micbtn" data-act="mic" title="Dictate" aria-label="Dictate" ${S.dict?'':'hidden'}>🎙</button>
   <input type="date" id="qdate" class="in" value="${TODAY}" aria-label="Date of this log">
   <button class="btn" data-act="log-hand" style="margin-left:auto" title="Pick title, stage and hours yourself (booth time counts by itself)">Log by hand</button><button class="btn primary" data-act="read-log">Read my note</button></div>
@@ -666,12 +666,12 @@ function cardHTML(t){
   <div class="meta">${t.kind==='author'?(t.series?esc(t.series)+(t.seriesNo!=null?' #'+t.seriesNo:'')+' · ':'')+'Author work · '+(t.publisher&&t.publisher!==t.writer?`${PNAME[t.writer]} writes, ${PNAME[t.publisher]} publishes`:esc(PNAME[t.writer]||'')):esc(t.client||'')+' · '+esc(CAT[t.category]||'')}${t.due?` · ${hardDue(t)?'due':'target'} <span style="font-family:var(--f-type)">${fmtShort(t.due)}</span>${hardDue(t)?` · aim <span style="font-family:var(--f-type)">${fmtShort(targetOf(t))}</span>`:''}`:''}</div>
   <div class="stages">${stg}</div>
   ${t.kind==='author'?`<div class="muted" style="font-size:14px">${t.targetWords?Number(t.targetWords).toLocaleString()+' words target · ':''}${hrs(r.hours)} logged</div>`:
-  (m.gross<=0&&!t.checkDate)?`<div class="muted" style="font-size:14px">No check: paid in royalties.${m.software||m.editor?` Costs ${money(m.software+m.editor)}.`:''}</div><div class="muted" style="font-size:13px;margin-top:4px">Logged: Anne ${hrs(r.anne)}, Jack ${hrs(r.jack)}</div>`:
+  (m.gross<=0&&!t.checkDate)?`<div class="muted" style="font-size:14px">No check: paid in royalties.${m.software||m.editor?` Costs ${money(m.software+m.editor)}.`:''}</div><div class="muted" style="font-size:13px;margin-top:4px">Logged: ${PNAME.anne} ${hrs(r.anne)}, ${PNAME.jack} ${hrs(r.jack)}</div>`:
   `<table class="money num"><tr><td>Check (${t.rateModel==='per2k'?money(t.rate)+' / 2k words':money(t.rate)+'/FH × '+titleFH(t).toFixed(2)+' FH'})</td><td>${money(m.gross)}</td></tr>
   ${m.partner?`<tr><td>${esc(t.partnerName||'Partner')}'s share${t.partnerPaidByClient?' (client pays them)':' (passed on)'}</td><td>−${money(m.partner)}</td></tr>`:''}
   ${m.software?`<tr><td>Software</td><td>−${money(m.software)}</td></tr>`:''}${m.editor?`<tr><td>Editor</td><td>−${money(m.editor)}</td></tr>`:''}
   <tr class="tot"><td>Net · 💰 ${t.checkDate?'received '+fmtShort(t.checkDate):'expected '+fmtShort(checkDateOf(t))}</td><td>${money(m.net)}</td></tr></table>
-  <div class="muted" style="font-size:13px;margin-top:4px">Logged: Anne ${hrs(r.anne)}, Jack ${hrs(r.jack)}${r.prior?` (incl. ${hrs(r.prior)} before tracking)`:''}${r.ratio?` · running ${r.ratio.toFixed(1)}:1`:''}</div>`}
+  <div class="muted" style="font-size:13px;margin-top:4px">Logged: ${PNAME.anne} ${hrs(r.anne)}, ${PNAME.jack} ${hrs(r.jack)}${r.prior?` (incl. ${hrs(r.prior)} before tracking)`:''}${r.ratio?` · running ${r.ratio.toFixed(1)}:1`:''}</div>`}
   <div class="row" style="margin-top:8px"><button class="btn small" data-act="edit-title" data-id="${t.id}">Edit</button>
   ${(()=>{const x=(t.stages||[]).find(s=>s.type==='ext'&&!s.done);return x?`<button class="btn small" data-act="stage" data-id="${t.id}" data-sid="${x.id}">${esc(t.partnerName||'Partner')}'s lines are in</button>`:'';})()}
   ${t.kind!=='author'&&!t.checkDate&&m.gross>0?`<button class="btn small" data-act="check-recv" data-id="${t.id}">Check received</button>`:''}
@@ -702,8 +702,8 @@ function titleForm(t,kind){
     <label class="f">Book # in series<input id="f-seriesno" type="number" step="0.5" value="${esc(t.seriesNo??'')}"></label>
     <label class="f">Pen name (optional)<input id="f-pen" value="${esc(t.penName||'')}"></label></div>
     <fieldset style="border:1px solid var(--rule);margin-top:10px;padding:8px"><legend class="muted">Hours worked before tracking (added to logged hours for real ratio and hourly rate)</legend><div class="grid2">
-   <label class="f">Anne<input id="f-pa" type="number" step="0.25" min="0" value="${esc(t.priorHours?.anne??'')}" placeholder="0"></label>
-   <label class="f">Jack<input id="f-pj" type="number" step="0.25" min="0" value="${esc(t.priorHours?.jack??'')}" placeholder="0"></label></div></fieldset>
+   <label class="f">${PNAME.anne}<input id="f-pa" type="number" step="0.25" min="0" value="${esc(t.priorHours?.anne??'')}" placeholder="0"></label>
+   <label class="f">${PNAME.jack}<input id="f-pj" type="number" step="0.25" min="0" value="${esc(t.priorHours?.jack??'')}" placeholder="0"></label></div></fieldset>
     <fieldset style="border:1px solid var(--rule);margin-top:10px;padding:8px"><legend class="muted">Hours per stage (blank uses the learned estimate)</legend><div class="grid4" style="grid-template-columns:repeat(7,1fr)">
     ${AUTHOR_KEYS.map(k=>{const st=(t.stages||[]).find(x=>x.id==='a-'+k);const ph=k==='draft'?(t.targetWords?Math.round(t.targetWords/(+S.cfg.people[t.writer||'anne'].writeWph||1000)):'from words'):(S.cfg.authorHours[k]??8);
       return `<label class="f">${STAGE_LABEL[k]}<input id="f-h-${k}" type="number" step="0.5" value="${esc(st?.estHours??'')}" placeholder="${ph}"></label>`;}).join('')}</div></fieldset>
@@ -712,7 +712,7 @@ function titleForm(t,kind){
     <div class="foot">${t.id?`<button class="btn danger" data-act="del-title" data-id="${t.id}" style="margin-right:auto">Delete</button>`:''}<button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="save-title" data-id="${t.id||''}" data-kind="author" data-pid="${t._pipelineId||''}">Save</button></div>`);
   }
   return modal(`<h2>${t.id?'Edit':'New'} Audio Project</h2>
-  <div class="grid3"><label class="f">Title<input id="f-name" value="${esc(t.name||'')}"></label><label class="f">Short name<input id="f-short" value="${esc(t.short||'')}" placeholder="MGIS9"></label><label class="f">Client<input id="f-client" value="${esc(t.client||'')}" list="clients"></label></div>
+  <div class="grid3"><label class="f">Title<input id="f-name" value="${esc(t.name||'')}"></label><label class="f">Short name<input id="f-short" value="${esc(t.short||'')}" placeholder="RR1"></label><label class="f">Client<input id="f-client" value="${esc(t.client||'')}" list="clients"></label></div>
   <datalist id="clients">${clientOpts()}</datalist>
   <div class="duebox"><label for="f-due">Due date</label><input id="f-due" type="date" value="${esc(t.due||'')}">
    <button class="btn" data-act="suggest-due">Help me set a due date</button><span id="sugg" class="muted">${t.due?'':'No date yet? Fill in the word counts below, then ask.'}</span>
@@ -725,8 +725,8 @@ function titleForm(t,kind){
   <div class="grid4" style="margin-top:8px">
    <label class="f">Software cost $<input id="f-sw" type="number" step="0.01" value="${esc(t.software||0)}"></label>
    <label class="f">Contract &amp; invoicing<select id="f-holder">${PEOPLE.map(p=>`<option value="${p}" ${(st('deliver')?.owner||'anne')===p?'selected':''}>${PNAME[p]}</option>`).join('')}</select></label>
-   <label class="f">Anne's words<input id="f-wa" type="number" value="${esc(st('rec-anne')?.words||'')}"></label>
-   <label class="f">Jack's words<input id="f-wj" type="number" value="${esc(st('rec-jack')?.words||'')}"></label></div>
+   <label class="f">${PNAME.anne}'s words<input id="f-wa" type="number" value="${esc(st('rec-anne')?.words||'')}"></label>
+   <label class="f">${PNAME.jack}'s words<input id="f-wj" type="number" value="${esc(st('rec-jack')?.words||'')}"></label></div>
   <fieldset style="border:1px solid var(--rule);margin-top:10px;padding:8px"><legend class="muted">Outside partner (B or C)</legend><div class="grid4">
    <label class="f">Name<input id="f-pn" value="${esc(t.partnerName||'')}" list="partners"></label>
    <label class="f">Their words<input id="f-pw" type="number" value="${esc(st('rec-ext')?.words||'')}"></label>
@@ -734,14 +734,14 @@ function titleForm(t,kind){
    <label class="f">Partner is paid<span class="row" style="gap:4px;flex-wrap:nowrap"><select id="f-pmode" style="width:auto;min-width:108px">${[['pct','% of check'],['perword','$ per word'],['flat','flat $']].map(([k,l])=>`<option value="${k}" ${payMode(t.category?t:{category:'B'})===k?'selected':''}>${l}</option>`).join('')}</select>
     <input id="f-pt" type="number" step="0.0001" value="${esc(payMode(t.category?t:{category:'B'})==='flat'?(t.partnerFlat??''):payMode(t.category?t:{category:'B'})==='perword'?(t.partnerPerWord??''):(t.partnerPct??50))}"></span></label></div>
    <label class="row" style="gap:6px;margin-top:6px;font-size:15px"><input type="checkbox" id="f-direct" ${t.partnerPaidByClient?'checked':''}> The client pays the partner directly</label></fieldset>
-  <datalist id="partners"><option>Alaric Nyx</option><option>Evan Registrato</option><option>Marchand Steenkamp</option></datalist>
+  <datalist id="partners">${[...new Set((S.titles||[]).map(x=>x.partnerName).filter(Boolean))].sort().map(x=>`<option>${esc(x)}</option>`).join('')}</datalist>
   <div class="grid3" style="margin-top:8px">
    <label class="f">Edits by<select id="f-ed">${['anne','jack','outsourced'].map(p=>`<option value="${p}" ${(edit?.owner||'anne')===p?'selected':''}>${p==='outsourced'?'Outsourced editor':PNAME[p]}</option>`).join('')}</select></label>
    <label class="f">Editor cost $ (blank = $${S.cfg.editorRate}/FH)<input id="f-ec" type="number" step="0.01" value="${+edit?.cost>0?esc(edit.cost):''}" placeholder="auto"></label>
    <label class="f">Head start for the narrator with fewer words (workdays)<input id="f-head" type="number" min="0" value="${esc(t.headStart??'')}" placeholder="${S.cfg.headStart}"></label></div>
   <fieldset style="border:1px solid var(--rule);margin-top:10px;padding:8px"><legend class="muted">Hours worked before tracking (added to logged hours for real ratio and hourly rate)</legend><div class="grid2">
-   <label class="f">Anne<input id="f-pa" type="number" step="0.25" min="0" value="${esc(t.priorHours?.anne??'')}" placeholder="0"></label>
-   <label class="f">Jack<input id="f-pj" type="number" step="0.25" min="0" value="${esc(t.priorHours?.jack??'')}" placeholder="0"></label></div></fieldset>
+   <label class="f">${PNAME.anne}<input id="f-pa" type="number" step="0.25" min="0" value="${esc(t.priorHours?.anne??'')}" placeholder="0"></label>
+   <label class="f">${PNAME.jack}<input id="f-pj" type="number" step="0.25" min="0" value="${esc(t.priorHours?.jack??'')}" placeholder="0"></label></div></fieldset>
   ${inkPicker(t.color)}
   <div id="money-sum" class="moneysum num"></div>
   <div class="foot">${t.id?`<button class="btn danger" data-act="del-title" data-id="${t.id}" style="margin-right:auto">Delete</button>`:''}<button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="save-title" data-id="${t.id||''}" data-kind="narration" data-pid="${t._pipelineId||''}">Save</button></div>`);
@@ -980,7 +980,7 @@ function reportCSV(y){
   const L=[];const row=a=>L.push(a.map(q).join(','));
   const inY=s=>s&&s.slice(0,4)===String(y);
   row([`${PNAME.jack} & ${PNAME.anne}'s Ledger & Lamp — ${y} report`,`generated ${TODAY}`]);L.push('');
-  row(['TITLES']);row(['Title','Client','Arrangement','Kind','Status','Due','Delivered','Check received','FH','Gross','Partner payout','Software','Editor','Net','Hours Anne','Hours Jack','Total hours','Real ratio (h/FH)','Effective hourly','Recording h','Editing h','Pickups h','Admin h','Other h','Days late']);
+  row(['TITLES']);row(['Title','Client','Arrangement','Kind','Status','Due','Delivered','Check received','FH','Gross','Partner payout','Software','Editor','Net','Hours '+PNAME.anne,'Hours '+PNAME.jack,'Total hours','Real ratio (h/FH)','Effective hourly','Recording h','Editing h','Pickups h','Admin h','Other h','Days late']);
   let T={fh:0,gross:0,partner:0,software:0,editor:0,net:0,hours:0};
   for(const t of S.titles){const touched=inY(t.due)||inY(t.invoiceDate)||inY(t.checkDate)||S.logs.some(l=>inY(l.date)&&(l.entries||[]).some(e=>e.titleId===t.id));if(!touched)continue;
     const m=moneyOf(t),r=titleReal(t),fh=t.kind==='author'?0:titleFH(t);const late=t.due&&t.invoiceDate&&t.invoiceDate>t.due?Math.round((D(t.invoiceDate)-D(t.due))/864e5):'';
@@ -1018,7 +1018,7 @@ function viewGuide(){
     <p>Open the <b>Almanac</b> and look at your card on the left. It answers two questions.</p>
     <ul><li><b>Today's work</b>: how the hours you logged today were spent. It appears once you've logged.</li>
     <li><b>Focus on</b>: what to work on next, and why ("Due Dec 18 · aim Dec 11 · forecast Dec 9"). The first task, in bold, is the one to start.</li></ul>
-    <p>Lines with ⏳ say what you're waiting on ("MGIS9 edit waits on your recording, forecast Dec 1"). Your partner's card sits below yours.</p>
+    <p>Lines with ⏳ say what you're waiting on ("RR2 edit waits on your recording, forecast Dec 1"). Your partner's card sits below yours.</p>
     <p>At the end of the day, write a line or two in <b>Today I…</b> and press <b>Read my note</b>. That's the only daily input the tool needs.</p>`],
   ['k-tabs','The tabs',`
     <table class="led"><tr><th>Tab</th><th>What lives there</th></tr>
@@ -1032,10 +1032,10 @@ function viewGuide(){
   ['k-note','Writing the daily note',`
     <p>Write the way you'd tell each other. A simple word-matcher on this computer turns the note into ledger lines and shows you how it read them before anything is saved, so you can fix a title, stage, hours or checkmark first.</p>
     <div class="ex"><span class="lbl">It understands</span>
-    <code>Recorded MGIS9 for 3 hours, rest was admin</code> · <code>Finished SAB1 edits</code> · <code>Invoice sent for BS1 redo on the 10th</code> · <code>Alaric's lines are in for FE3</code> · <code>Jack took Friday off</code> · <code>Neither of us recorded today</code> · <code>Paid electric $312 on the 9th</code> · <code>Received $214 in royalties</code> · <code>Cartomyth was paid 11/1</code></div>
+    <code>Recorded RR1 for 3 hours, rest was admin</code> · <code>Finished RR2 edits</code> · <code>Invoice sent for RR3 redo on the 10th</code> · <code>Wren's lines are in for RR4</code> · <code>${PNAME.jack} took Friday off</code> · <code>Neither of us recorded today</code> · <code>Paid electric $312 on the 9th</code> · <code>Received $214 in royalties</code> · <code>Cartomyth was paid 11/1</code></div>
     <h4>Hours you leave out</h4>
     <p>Lines without hours share whatever is left of your ${A.hours}-hour day, after stated hours and any Finished Hour booth time.</p>
-    <div class="ex"><span class="lbl">Example</span>"Recorded MGIS9 for 3 hours, edited SAB1, answered email." The recording gets 3h. Edits and email split the other 3h, 1.5h each, marked with * in the Work Log.</div>
+    <div class="ex"><span class="lbl">Example</span>"Recorded RR1 for 3 hours, edited RR2, answered email." The recording gets 3h. Edits and email split the other 3h, 1.5h each, marked with * in the Work Log.</div>
     <h4>Rules worth knowing</h4>
     <ul><li><b>"Finished"</b>, "done", "sent" or "delivered" checks off that stage, and every stage before it.</li>
     <li><b>Once you've logged today, today is closed.</b> Unfinished planned hours move to your next workday, so the forecast never assumes you'll squeeze them in tonight.</li>
@@ -1043,12 +1043,12 @@ function viewGuide(){
     <li><b>Days off</b> said in a note ("took Friday off") are marked automatically and push every forecast back.</li>
     <li><b>Too many hours?</b> If a day adds up to more than the scheduled hours, you'll get a notice: <i>It was overtime</i> or <i>Let me fix it</i>. Overtime pulls forecasts in.</li></ul>`],
   ['k-days','How a workday is planned',`
-    <p>Each of you has <b>${A.hours} hours</b> (Anne) and <b>${J.hours} hours</b> (Jack) a day, on your workdays, minus US federal holidays and marked days off. There are no clock times, just hours.</p>
+    <p>Each of you has <b>${A.hours} hours</b> (${PNAME.anne}) and <b>${J.hours} hours</b> (${PNAME.jack}) a day, on your workdays, minus US federal holidays and marked days off. There are no clock times, just hours.</p>
     <ul><li><b>One title in the booth per person per day.</b> If a recording job wraps early, the rest of the day goes to writing first, then to non-booth work (edits, invoicing, pickups) on other titles.</li>
     <li><b>Order of work:</b> ⭐ the starred title (deadlines permitting), then client titles (already started first, then by due date), then your own audio projects, then books in the gaps.</li>
     <li><b>Finish what's started.</b> A title already underway isn't reshuffled behind a newer one, unless you star the newer one.</li></ul>`],
   ['k-rec','Recording time',`
-    <p>Booth hours = words ÷ booth pace. Your paces are <b>${n(A.wph)}</b> words an hour (Anne) and <b>${n(J.wph)}</b> (Jack). Once Finished Hour has 3+ booth hours from either of you in the last 30 days, the live pace from those stats takes over.</p>
+    <p>Booth hours = words ÷ booth pace. Your paces are <b>${n(A.wph)}</b> words an hour (${PNAME.anne}) and <b>${n(J.wph)}</b> (${PNAME.jack}). Once Finished Hour has 3+ booth hours from either of you in the last 30 days, the live pace from those stats takes over.</p>
     <div class="ex"><span class="lbl">Example</span>${n(exWords)} words ÷ ${n(A.wph)} = <b>${exBooth} booth hours</b>, about ${exDays} full days at ${A.hours} hours a day.</div>
     <p>Recording progress comes from Finished Hour words when available ("62,000 words, 20,000 read" means 42,000 left), and from logged hours when not.</p>`],
   ['k-tandem','Working in tandem',`
@@ -1058,14 +1058,14 @@ function viewGuide(){
     <li><b>If the editor doesn't narrate</b> (or is outsourced), editing starts ${c.editLag} workdays after the second narrator starts.</li>
     <li><b>Editing finishes</b> ${c.tailIn} workdays after the last recording day in-house, ${c.tailOut} if outsourced.</li>
     <li><b>An outside partner's part</b> is planned to their "finish by" date until you press <b>[name]'s lines are in</b>.</li></ul>
-    <div class="ex"><span class="lbl">Example: MGIS9</span>Anne (62k words, fewer) starts Mon Nov 23. Jack (93k) starts ${c.headStart} workdays later. Anne starts editing the day her recording ends and follows along as Jack records. Jack's last booth day is Wed Dec 9, so edits are done Fri Dec 11, ${c.tailIn} workdays later. Delivery and invoice follow.</div>`],
+    <div class="ex"><span class="lbl">Example: a duet</span>${PNAME.anne} (62k words, fewer) starts Mon Nov 23. ${PNAME.jack} (93k) starts ${c.headStart} workdays later. ${PNAME.anne} starts editing the day her recording ends and follows along as ${PNAME.jack} records. ${PNAME.jack}'s last booth day is Wed Dec 9, so edits are done Fri Dec 11, ${c.tailIn} workdays later. Delivery and invoice follow.</div>`],
   ['k-est','Other stages, and how they learn',`
     <table class="led"><tr><th>Stage</th><th>Starting estimate</th><th>Now</th></tr>
-    <tr><td>Edit (in-house)</td><td>hours per finished hour × FH</td><td>Anne ${A.editPerFH}, Jack ${J.editPerFH}</td></tr>
-    <tr><td>Deliver &amp; invoice</td><td>hours per title</td><td>Anne ${A.adminPerTitle}, Jack ${J.adminPerTitle}</td></tr>
-    <tr><td>Pickups</td><td>hours per finished hour × FH, at least 1h, starting ${c.pickupDelay} workdays after invoice</td><td>Anne ${A.pickupsPerFH}, Jack ${J.pickupsPerFH}</td></tr>
+    <tr><td>Edit (in-house)</td><td>hours per finished hour × FH</td><td>${PNAME.anne} ${A.editPerFH}, ${PNAME.jack} ${J.editPerFH}</td></tr>
+    <tr><td>Deliver &amp; invoice</td><td>hours per title</td><td>${PNAME.anne} ${A.adminPerTitle}, ${PNAME.jack} ${J.adminPerTitle}</td></tr>
+    <tr><td>Pickups</td><td>hours per finished hour × FH, at least 1h, starting ${c.pickupDelay} workdays after invoice</td><td>${PNAME.anne} ${A.pickupsPerFH}, ${PNAME.jack} ${J.pickupsPerFH}</td></tr>
     <tr><td>Book stages</td><td>outline, revise, edit, cover &amp; format, publish, market</td><td>${['outline','revise','aedit','format','publish','market'].map(k=>STAGE_LABEL[k]+' '+c.authorHours[k]+'h').join(', ')}</td></tr>
-    <tr><td>Drafting</td><td>target words ÷ writing pace</td><td>Anne ${n(A.writeWph)}, Jack ${n(J.writeWph)} words/hr</td></tr></table>
+    <tr><td>Drafting</td><td>target words ÷ writing pace</td><td>${PNAME.anne} ${n(A.writeWph)}, ${PNAME.jack} ${n(J.writeWph)} words/hr</td></tr></table>
     <p><b>Learning:</b> when a stage is checked off, its real logged hours are blended 50/50 with the current estimate. One bad week moves the number halfway, not all the way.</p>
     <div class="ex"><span class="lbl">Example</span>Edits estimated at 1.5h per FH take 2.1h per FH. The new estimate is (1.5 + 2.1) ÷ 2 = <b>1.8h</b>, and the next title is planned with it.</div>`],
   ['k-aim','The aim, amber and red',`
@@ -1105,7 +1105,7 @@ function viewGuide(){
     <p><b>The Year's Reckoning</b> on the Almanac tracks finished hours and net revenue against your goals (${n(c.goals.fh)} FH, ${money(c.goals.revenue)}). Solid bars are money received; hatched is what's forecast by Dec 31. It started from your block schedule's figures through October (${c.baseline.fh} FH, ${money(c.baseline.revenue)}).</p>
     <p><b>Year report</b> (Ledger tab) downloads one CSV for any year, including the current one: titles with real hours and hourly rate, every log line, Finished Hour data, checks, partner pass-throughs, royalties, bills paid, and a summary.</p>`],
   ['k-remind','Reminders',`
-    <p>Two scheduled tasks reach Anne's phone. Neither ever pings Jack.</p>
+    <p>Two scheduled tasks reach ${PNAME.anne}'s phone. Neither ever pings ${PNAME.jack}.</p>
     <ul><li><b>Weekdays at 3:41 PM Mountain:</b> a nudge only if there's no log for the day. It skips weekends, holidays and days off.</li>
     <li><b>Fridays at 3:53 PM Mountain:</b> the week's hours by title, stages finished, invoices and money received, deadlines in the next three weeks, and the next two weeks of checks and bills.</li></ul>`],
   ['k-terms','Terms',`
@@ -1114,7 +1114,7 @@ function viewGuide(){
     <tr><td><b>Booth hours</b></td><td>Time actually recording, as Finished Hour counts it.</td></tr>
     <tr><td><b>Aim</b></td><td>A week before the due date. What the plan works toward.</td></tr>
     <tr><td><b>Solo</b></td><td>One narrator, no partner share.</td></tr>
-    <tr><td><b>A</b></td><td>Jack and Anne duet. You keep it all.</td></tr>
+    <tr><td><b>A</b></td><td>${PNAME.jack} and ${PNAME.anne} duet. You keep it all.</td></tr>
     <tr><td><b>B</b></td><td>Duet with an outside narrator, usually 50/50.</td></tr>
     <tr><td><b>C</b></td><td>Outside narrator paid per word or a flat fee; you do most of the work.</td></tr>
     <tr><td><b>D</b></td><td>Someone else leads; you perform characters.</td></tr>
@@ -1239,7 +1239,7 @@ document.addEventListener('click',async ev=>{
     case 'commit':{const p=S.pipeline.find(x=>x.id===id);const ours=n=>/^(anne|jack)$/i.test((n||'').trim());const isJA=ours(p.narrator)&&ours(p.partner);const outside=[p.narrator,p.partner].find(n=>n&&!ours(n))||'';
       titleForm({kind:'narration',status:'active',color:nextInk(),name:p.name,short:p.short||'',client:p.client||'',category:isJA?'A':'B',rateModel:'pfh',rate:p.rate||200,estFH:p.fh||null,software:p.software||0,partnerName:isJA?'':outside,
         stages:[],_pipelineId:p.id});break;}
-    case 'pipe-new':modal(`<h2>Add a maybe</h2><div class="grid3"><label class="f">Title<input id="p-name"></label><label class="f">Client<input id="p-client" list="clients"></label><label class="f">Narrator / partner<input id="p-who" placeholder="Jack / Anne"></label>
+    case 'pipe-new':modal(`<h2>Add a maybe</h2><div class="grid3"><label class="f">Title<input id="p-name"></label><label class="f">Client<input id="p-client" list="clients"></label><label class="f">Narrator / partner<input id="p-who" placeholder="${PNAME.jack} / ${PNAME.anne}"></label>
       <label class="f">Words<input id="p-words" type="number"></label><label class="f">Est. FH<input id="p-fh" type="number" step="0.1"></label><label class="f">Est. net $<input id="p-net" type="number"></label></div><label class="f" style="margin-top:8px">Note<input id="p-note"></label>
       <datalist id="clients">${clientOpts()}</datalist><div class="foot"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="pipe-save">Add</button></div>`);break;
     case 'pipe-save':{const [n,pa]=val('p-who').split('/').map(s=>s?.trim());const doc={name:val('p-name')||'Untitled',client:val('p-client'),narrator:n||'',partner:pa||'',words:+val('p-words')||0,fh:+val('p-fh')||0,net:+val('p-net')||0,note:val('p-note'),rate:200,order:99};closeModal();await put('pipeline','p-'+uid(),doc);break;}
@@ -1326,7 +1326,7 @@ function wireDictation(){
 function afterRender(){const b=$('#micbtn');if(b){b.hidden=!S.dict;b.classList.toggle('live',micOn);}}
 
 /* who */
-function whoModal(){modal(`<h2>Who's at the desk?</h2><p>Your calendar shows your own bars first, with your partner as faded ghosts when you want them.</p><div class="row"><button class="btn primary" data-act="set-me" data-p="anne">Anne</button><button class="btn primary" data-act="set-me" data-p="jack">Jack</button></div>`);}
+function whoModal(){modal(`<h2>Who's at the desk?</h2><p>Your calendar shows your own bars first, with your partner as faded ghosts when you want them.</p><div class="row"><button class="btn primary" data-act="set-me" data-p="anne">${PNAME.anne}</button><button class="btn primary" data-act="set-me" data-p="jack">${PNAME.jack}</button></div>`);}
 
 /* ============ boot ============ */
 /* ============ the Lamp Room wiring ============ */
@@ -1342,7 +1342,7 @@ function keyOf(name) {
 function nameOf(k) { return PNAME[k] || k; }
 function syncNames() {
   const N = Store.settings.narrators || [];
-  PNAME.anne = (N[0] && N[0].name) || "Anne"; PNAME.jack = (N[1] && N[1].name) || "Jack";
+  PNAME.anne = (N[0] && N[0].name) || "Narrator 1"; PNAME.jack = (N[1] && N[1].name) || "Narrator 2";
   CAT.A = "A · " + (N.length > 1 ? PNAME.jack + " & " + PNAME.anne : "Both of us");
 }
 

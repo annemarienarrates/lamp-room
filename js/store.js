@@ -53,7 +53,7 @@
     const w = await fh.createWritable(); await w.write(data); await w.close();
   }
 
-  // "Anne" is "Anne Marie" on a people list (a first name matches a full name), but "Anne Marie" isn't "Anne Smith"
+  // "Rowan" is "Rowan Lee" on a people list (a first name matches a full name), but "Rowan Lee" isn't "Rowan Smith"
   function samePerson(a, b) {
     if (window.LRPeople) { const r = LRPeople.same(a, b); if (r !== null) return r; }   // both in People: their records decide
     const n = x => String(x || "").toLowerCase().replace(/\s+/g, " ").trim(); a = n(a); b = n(b);

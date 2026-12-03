@@ -9,7 +9,7 @@
         ["👤 Your name", "Top right. It shows who is working at this computer. Click it to switch people when you share one booth. Each person keeps their own theme, hotkeys, sizes, goals and sessions."],
         ["It saves itself", "Every change is saved as you go. A small “Saved” chip flashes. There is no Save button."],
         ["Two folders", "The Library (in the shared Google Drive folder) holds books, titles, the schedule, the ledger and duet lines. Your Studio folder (on your own Mac, outside Drive) holds your recordings."],
-        ["Changes from the other Mac", "They appear on their own within about 20 seconds, or when you click back into the window. A chip says “Updated from Anne”."],
+        ["Changes from the other Mac", "They appear on their own within about 20 seconds, or when you click back into the window. A chip says who it's from, e.g. “Updated from Rowan”."],
         ["Chrome only", "Open it at annemarienarrates.github.io/lamp-room in Google Chrome. If it asks to open the library again, click Open my library and allow."]
       ] },
     { id: "dashboard", icon: "☀", title: "Dashboard", lead: "Your day at a glance. Click the Focus card and you're in the right Booth, on the right chapter.",
@@ -122,7 +122,7 @@
         ["Map it", "Map the book listens through the audio on this computer and pins the text to it. It takes a while on a long book, so start it and get on with something else. Stop and pick up later any time."],
         ["Find in the audio", "Type a word or name (the Japanese words, a character's name) and you get every place it appears, with times once mapped. Click one to jump there."],
         ["Replace a bit", "Drag across what's wrong on the waveform, press Replace the selection, read the fix, press S. The chapter closes up to fit, and the new read is matched to the loudness around it. For a character's new voice, record on another track with its own effects."],
-        ["Assembling as cast", "When someone else narrates: 1) read your own lines as yourself and press 📤 Send my lines (Jack does the same). 2) Finished audio ▸ 🧩 Assemble this chapter: the timeline becomes the narrator's, so bring in their chapter audio and map it. 3) Outside cast come in as their files in Collaborate. 4) Splice all drops every line into place, then export the chapter. Your booth time counts as yours; no words count while assembling. ← Back to my lines returns you to reading."],
+        ["Assembling as cast", "When someone else narrates: 1) read your own lines as yourself and press 📤 Send my lines (your partner does the same). 2) Finished audio ▸ 🧩 Assemble this chapter: the timeline becomes the narrator's, so bring in their chapter audio and map it. 3) Outside cast come in as their files in Collaborate. 4) Splice all drops every line into place, then export the chapter. Your booth time counts as yours; no words count while assembling. ← Back to my lines returns you to reading."],
       ] },
     { id: "cast", icon: "🎭", title: "Full cast & pickups", lead: "Up to six voices, and re-reads that travel between you without a single email.",
       items: [
@@ -171,8 +171,8 @@
         ["This computer", "Settings ▸ This computer: Mac or Windows keyboard (it guesses). On Windows, Ctrl and Alt replace ⌘ and ⌥ everywhere, and Help offers the Windows guides."],
         ["Quick starts", "Help ▸ the PDF buttons include a short start guide for co-narrators (Mac and Windows editions). Send it along with the shared folder."],
         ["Writing and audio", "The Dashboard and Titles keep audio projects and writing projects in separate sections."],
-        ["Full-cast books", "When others read most of a book (Arrangement D), the book page and Dashboard count only your and Jack's lines: words, words left, booth time and pay. The whole book's words and hours sit beside them."],
-        ["Planner word counts", "Change who reads what and the planner's word counts for you and Jack follow a few seconds later (a note says what changed). An outside partner's words stay as you typed them."],
+        ["Full-cast books", "When others read most of a book (Arrangement D), the book page and Dashboard count only your and your partner's lines: words, words left, booth time and pay. The whole book's words and hours sit beside them."],
+        ["Planner word counts", "Change who reads what and the planner's word counts for the two of you follow a few seconds later (a note says what changed). An outside partner's words stay as you typed them."],
         ["One booth, two people", "Click 👤 in the top bar (or ☰ Menu in the Booth) and pick who's recording. Switch before you press Record."],
         ["Moving takes home", "Recordings stay on the computer they were made on. Afterwards: Settings ▸ Recordings on this computer ▸ Copy their takes to a folder (a USB stick or Drive). On the other Mac: Bring takes in. Nothing gets overwritten."],
         ["Hotkeys", "⌨ Hotkeys in the Booth: click an action, press the new key."],

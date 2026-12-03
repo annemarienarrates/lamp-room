@@ -19,7 +19,7 @@ async def main():
     await ctx.grant_permissions(["clipboard-read","clipboard-write"], origin="http://localhost:8663")
     pg = await ctx.new_page(); errs=[]; pg.on("pageerror", lambda e: errs.append(str(e))); pg.on("dialog", lambda d: asyncio.ensure_future(d.accept())); ERR=[]
     await pg.goto(U+"#/calc"); await pg.wait_for_selector("#pdesk .pdesk"); await pg.wait_for_timeout(500)
-    await pg.fill("#pd-name", "SAB1 proof")
+    await pg.fill("#pd-name", "RR1 proof")
     await pg.evaluate("document.querySelector('.pd-new details').open=true")
     await pg.fill("#pd-paste", TEXT.replace("\\n","\n")); await pg.click("#pd-usepaste"); await pg.wait_for_selector("#pd-create")
     found = await pg.inner_text(".pd-new p"); print("split:", found)
@@ -83,13 +83,13 @@ async def main():
     if await pg.evaluate("LRProofDesk.state.job.chapters[1].flags[0].state") != "ignored": ERR.append("I should ignore the flag")
     # it all survives a reload
     await pg.reload(); await pg.wait_for_selector("#pdesk .pd-job"); jobs = await pg.inner_text("#pdesk .pd-jobs"); print("after reload:", jobs.replace("\n"," | "))
-    if "SAB1 proof" not in jobs or "2 reviewed" not in jobs or "2 pickups" not in jobs: ERR.append("the job should be saved with its review")
+    if "RR1 proof" not in jobs or "2 reviewed" not in jobs or "2 pickups" not in jobs: ERR.append("the job should be saved with its review")
     await pg.click(".pd-job"); await pg.wait_for_selector(".pd-chs"); await pg.click("[data-pd='delete']"); await pg.wait_for_timeout(800)
     # front matter the splitter took for chapters: leave it out, and the audio pairs past it; Re-pair fixes audio already in
     await pg.evaluate("LRProofDesk.state.form=null"); await pg.fill("#pd-name","Front matter")
     await pg.evaluate("document.querySelector('.pd-new details').open=true")
     filler = " ".join(["The wind moved through the long grass and the river ran on toward the sea."] * 6)
-    await pg.fill("#pd-paste", "\n\n".join(["Chapter 1", "Sunfire Academy. " + filler, "Chapter 2", "Copyright 2026 by Nobody. " + filler, "Chapter 3", "The moon rose. " + filler, "Chapter 4", "Morning came. " + filler])); await pg.click("#pd-usepaste"); await pg.wait_for_selector("#pd-split"); await pg.select_option("#pd-split", label="“Chapter / Prologue / Part…” lines"); await pg.wait_for_selector("[data-pd-in='1']")
+    await pg.fill("#pd-paste", "\n\n".join(["Chapter 1", "Rig Runners. " + filler, "Chapter 2", "Copyright 2026 by Nobody. " + filler, "Chapter 3", "The moon rose. " + filler, "Chapter 4", "Morning came. " + filler])); await pg.click("#pd-usepaste"); await pg.wait_for_selector("#pd-split"); await pg.select_option("#pd-split", label="“Chapter / Prologue / Part…” lines"); await pg.wait_for_selector("[data-pd-in='1']")
     await pg.uncheck("[data-pd-in='1']"); await pg.wait_for_timeout(200)
     if "3 of 4 chapters in" not in await pg.inner_text(".pd-new"): ERR.append("unticking should leave a chapter out before creating")
     await pg.click("#pd-create"); await pg.wait_for_selector(".pd-chs")
@@ -101,6 +101,6 @@ async def main():
     pair = await pg.evaluate("LRProofDesk.state.job.chapters.map(c=>c.title+'='+(c.audio?c.audio.name:'-')+(c.skip?' (out)':''))"); print("re-paired:", pair)
     if pair != ["Chapter 1=- (out)","Chapter 2=- (out)","Chapter 3=002_Chapter_01.wav","Chapter 4=003_Chapter_02.wav"]: ERR.append("Re-pair should move the audio onto the chapters that are in")
     rows = await pg.evaluate("[...document.querySelectorAll('.pd-chs tr')].map(r=>r.className+':'+r.innerText.replace(/\\s+/g,' ').slice(0,60))"); print(rows)
-    if await pg.evaluate("(async()=>(await LRProofDesk.listJobs()).filter(j=>j.name==='SAB1 proof').length)()") != 0: ERR.append("delete should remove the job")
+    if await pg.evaluate("(async()=>(await LRProofDesk.listJobs()).filter(j=>j.name==='RR1 proof').length)()") != 0: ERR.append("delete should remove the job")
     print("ERR:", ERR); print("ERRORS:", errs); await br.close()
 asyncio.run(main()); srv.terminate()

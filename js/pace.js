@@ -12,7 +12,7 @@
   const MIN_SEC = 300, SERIES_H = 1, OVERALL_H = 3, DAYS = 60;
   let cache = null, wpfhCache = null, running = null;
   const norm = s => String(s || "").toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, " ").trim();
-  // "Monster Girls in Space 9" and "Monster Girls in Space 10" are one series; a set series name wins
+  // "Rig Runners 9" and "Rig Runners 10" are one series; a set series name wins
   function seriesOf(book) {
     if (!book) return "";
     if (book.series) return norm(book.series);
