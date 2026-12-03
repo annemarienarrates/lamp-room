@@ -6,6 +6,9 @@ import asyncio, subprocess, sys
 from playwright.async_api import async_playwright
 srv = subprocess.Popen([sys.executable,"-m","http.server","8676","-d",ROOT],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
 U="http://localhost:8676/index.html?test"
+SEL = """((a,b)=>{const ws=[...document.querySelectorAll('#ms .w')]; const x=ws.find(w=>+w.dataset.i===a), y=ws.find(w=>+w.dataset.i===b);
+  const r=document.createRange(); r.setStart(x.firstChild,0); r.setEnd(y.firstChild,y.firstChild.length); const s=getSelection(); s.removeAllRanges(); s.addRange(r);
+  document.querySelector('#ms').dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));})"""
 BOOK = "Chapter 1\n\nThe rig coughed and died in the dust.\n\n\"Get it running,\" the captain said.\n\nWren wiped her hands and sighed.\n\nChapter 2\n\nNobody spoke all the way to the pass."
 async def main():
   async with async_playwright() as p:
@@ -23,13 +26,20 @@ async def main():
     # the Lead's Booth: Rowan by name, inside the Lamp Room
     await pg.goto(U+f"#/booth/{bid}/0"); await pg.wait_for_selector("#booth-dock"); await pg.wait_for_timeout(900)
     lead = await pg.evaluate("Booth._test.allRuns ? Booth._test.allRuns().map(r=>r.r) : null"); print("Lead sees lines from:", lead)
-    out = await pg.evaluate("document.body.innerText.includes('Cast 1')"); 
+    await pg.evaluate(f"{SEL}(0,2)"); await pg.wait_for_selector("#part-pop")
+    pop = await pg.inner_text("#part-pop"); print("Lead's picker:", pop.replace(chr(10)," | "))
+    if "Rowan Pike · Cast 1" not in pop: ERR.append("the picker should name the actor: Rowan Pike · Cast 1")
+    await pg.keyboard.press("Escape"); await pg.evaluate("document.getElementById('part-pop')&&document.getElementById('part-pop').remove(); window.getSelection().removeAllRanges()")
+    out = await pg.evaluate("document.querySelector('#ms').innerText.includes('Cast 1') || (document.querySelector('.bd-side')||{innerText:''}).innerText.includes('Cast 1')"); 
     if out: ERR.append("the Lead's Booth shouldn't say 'Cast 1'")
     # Rowan's Booth
     await pg.goto(U+"#/library"); await pg.evaluate("localStorage.setItem('lr-me','Rowan Pike')"); await pg.wait_for_timeout(300)
     await pg.goto(U+f"#/booth/{bid}/0"); await pg.wait_for_selector("#booth-dock"); await pg.wait_for_timeout(900)
     print("debug:", await pg.evaluate("[Booth.state.readingAs, Booth.state.chap.title, Booth.state.mine.filter(Boolean).length, Booth.state.toks.length, JSON.stringify(Booth.state.book.parts), JSON.stringify(Booth.state.book.castNames), JSON.stringify(Booth.state.chap.paras).slice(0,300)]"))
     mine = await pg.evaluate("Booth._test.myRuns().map(r=>r.text||r.from)"); print("Rowan's lines:", mine)
+    await pg.evaluate(f"{SEL}(0,2)"); await pg.wait_for_selector("#part-pop")
+    pop = await pg.inner_text("#part-pop"); print("Rowan's picker:", pop.replace(chr(10)," | "))
+    if pop.count("Rowan Pike") != 1 or "Rowan Pike · Cast 1 (me)" not in pop: ERR.append("Rowan should be offered once, as Rowan Pike · Cast 1 (me)")
     if not mine: ERR.append("Rowan should have lines (the cast slot names Rowan)")
     # work saved under the slot before this (people/Cast 1.json) moves to Rowan when the book loads; the file stays
     await pg.goto(U+"#/library"); await pg.wait_for_timeout(400)

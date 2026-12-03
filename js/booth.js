@@ -2399,8 +2399,13 @@
   function readersForPop() {
     const S = Store.settings, set = new Set(S.narrators.map(n => n.name)); Object.values(B.book.parts || {}).forEach(r => r && set.add(r)); set.add(B.readingAs);
     ["Cast 1", "Cast 2", "Cast 3", "Cast 4"].forEach(n => set.add(n));
-    return [...set];
+    // a person the cast list gives a slot is offered once, as that slot (the slot is what the colour is saved as)
+    const cn = B.book.castNames || {}, named = Object.keys(cn).filter(k => cn[k] && set.has(k));
+    return [...set].filter(n => !named.some(k => k !== n && Store.samePerson(cn[k], n)));
   }
+  // "Beau Evans · Cast 1": the actor this book's cast list names for a slot, so you know who you're picking
+  const popLabel = n => { const c = (B.book.castNames || {})[n]; return c && c !== n ? c + " · " + n : n; };
+  const isMeR = n => n === B.readingAs || Store.samePerson(Store.castName(B.book, n), B.readingAs);
   function showPartPop() {
     if (B.edit) return;
     const sel = window.getSelection(); if (!sel || sel.isCollapsed || !sel.rangeCount) return;
@@ -2412,7 +2417,7 @@
     const words = B.toks.slice(from, to + 1).map(t => t.w), txt = words.length > 6 ? words.slice(0, 3).join(" ") + " … " + words.slice(-2).join(" ") : words.join(" ");
     const leadHere = Store.isLead(B.book), leadName = Store.leadOf(B.book);
     const ownHere = !leadHere && B.toks.slice(from, to + 1).some(t => t.own);
-    pop.innerHTML = `<div class="pp-q">Who reads <i>“${esc(txt)}”</i>?${leadHere ? "" : ` <span class="muted small">(in your copy)</span>`}</div><div class="fx-chips">${readersForPop().map(n => `<button class="stu-btn ${n === B.readingAs ? "stu-rec" : ""}" data-who="${esc(n)}">${esc(n)}${n === B.readingAs ? " (me)" : ""}</button>`).join("")}<button class="stu-btn" data-who="__n" title="Narration: read by whoever narrates this chapter">Narration</button><button class="stu-btn" data-who="__x">✕</button></div>`;
+    pop.innerHTML = `<div class="pp-q">Who reads <i>“${esc(txt)}”</i>?${leadHere ? "" : ` <span class="muted small">(in your copy)</span>`}</div><div class="fx-chips">${readersForPop().map(n => `<button class="stu-btn ${isMeR(n) ? "stu-rec" : ""}" data-who="${esc(n)}">${esc(popLabel(n))}${isMeR(n) ? " (me)" : ""}</button>`).join("")}<button class="stu-btn" data-who="__n" title="Narration: read by whoever narrates this chapter">Narration</button><button class="stu-btn" data-who="__x">✕</button></div>`;
     if (!leadHere) pop.insertAdjacentHTML("beforeend", `<div class="fx-chips" style="margin-top:6px">${ownHere ? `<button class="stu-btn" data-unown>↩ Back to ${esc(leadName)}'s highlighting</button>` : ""}<button class="stu-btn quiet" data-asklead>Ask ${esc(leadName)} to change it for everyone</button></div>`);
     const run = theirRuns().find(x => from >= x.from && to <= x.to);
     if (run && amLead()) pop.insertAdjacentHTML("beforeend", `<div class="fx-chips" style="margin-top:6px"><button class="stu-btn" data-ask="1">🔁 Ask ${esc(nm(run.r))} for a pickup of this line</button></div>`);

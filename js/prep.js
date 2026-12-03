@@ -364,7 +364,7 @@
   // so the Booth, sending and the shared lists all speak of people, never of slots
   function readerOf(part, chapter, book) {
     const parts = (book && book.parts) || {}, cn = (book && book.castNames) || {}, who = v => (v && cn[v]) || v || null;
-    if (part && part[0] === "@") return part.slice(1);              // a personal assignment names its reader outright
+    if (part && part[0] === "@") return who(part.slice(1));         // a personal assignment names its reader outright
     if (part === "n") return who((chapter && chapter.pov) || parts.n);
     return who(parts[part] || parts.n);
   }
