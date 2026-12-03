@@ -120,13 +120,26 @@
       found.sort((a, b) => b.f.lastModified - a.f.lastModified);
       return found;
     },
+    // Drive's extra copies of a file: once the proper name is the newest, a copy that matches it exactly (for book.json,
+    // apart from its save time) is cleared away (Drive keeps it in its trash for 30 days). A copy that differs in
+    // anything stays where it is, untouched, and is named in the notice. Returns the copies left.
+    async tidyCopies(dir, pick, pickText, extras, isBook) {
+      const left = [];
+      const same = (a, b) => { if (a === b) return true; if (!isBook) return false; try { const x = JSON.parse(a), y = JSON.parse(b); delete x.updated; delete y.updated; return JSON.stringify(x) === JSON.stringify(y); } catch (e) { return false; } };
+      for (const x of extras) {
+        let gone = false;
+        if (!/ \(\d+\)\.json$/.test(pick.n) && / \(\d+\)\.json$/.test(x.n)) { try { if (same(pickText, await x.f.text())) { await dir.removeEntry(x.n); gone = true; } } catch (e) {} }
+        if (!gone) left.push(x.n);
+      }
+      return left;
+    },
     async readBook(h, folder) {
       const copies = await this.newestOf(h, "book", ".json");
       if (!copies.length) return null;
       const pick = copies[0], t = await pick.f.text();
       if (pick.n === "book.json") { this._written[folder + "/book.json"] = t; this._seen[folder + "/book.json"] = pick.f.lastModified; }
       else delete this._written[folder + "/book.json"];          // the next save writes book.json again
-      if (copies.length > 1 || pick.n !== "book.json") this.conflicts.push({ folder, file: "book.json", used: pick.n, others: copies.slice(1).map(x => x.n) });
+      if (copies.length > 1 || pick.n !== "book.json") this.conflicts.push({ folder, file: "book.json", used: pick.n, others: await this.tidyCopies(h, pick, t, copies.slice(1), true) });
       const b = JSON.parse(t); b.folder = folder;
       if (pick.n !== "book.json") b._repair = true;
       try {
@@ -139,7 +152,7 @@
           const copiesP = await this.newestOf(pd, base.replace(/\.json$/, ""), ".json"); if (!copiesP.length) continue;
           const pk = copiesP[0], pt = await pk.f.text(), path = folder + "/people/" + base;
           if (pk.n === base) { this._written[path] = pt; this._seen[path] = pk.f.lastModified; } else { delete this._written[path]; b._repair = true; }
-          if (copiesP.length > 1 || pk.n !== base) this.conflicts.push({ folder, file: "people/" + base, used: pk.n, others: copiesP.slice(1).map(x => x.n) });
+          if (copiesP.length > 1 || pk.n !== base) this.conflicts.push({ folder, file: "people/" + base, used: pk.n, others: await this.tidyCopies(pd, pk, pt, copiesP.slice(1), false) });
           const p = JSON.parse(pt), who = p.person || base.replace(/\.json$/, "");
           if (p.trackSet) { b.trackSet = b.trackSet || {}; b.trackSet[who] = p.trackSet; }
           if (p.asks && p.asks.length) { b.asks = b.asks || {}; b.asks[who] = p.asks; }
@@ -540,9 +553,10 @@
       // tell the person once when Drive had made a second copy of a file
       setInterval(() => {
         if (!this.conflicts.length || !window.toast) return;
-        const seen = this._toldConflicts = this._toldConflicts || new Set(), fresh = this.conflicts.filter(c => !seen.has(c.folder + "/" + c.file + ">" + c.used));
-        this.conflicts = []; if (!fresh.length) return; fresh.forEach(c => seen.add(c.folder + "/" + c.file + ">" + c.used));
-        toast("Google Drive had made a second copy of " + fresh.map(c => c.folder + " ▸ " + c.file).join(", ") + ". The newest copy is in use and saved under the right name.");
+        // copies that matched were cleared quietly; only a copy that differs is worth a word (it stays in place, untouched)
+        const seen = this._toldConflicts = this._toldConflicts || new Set(), fresh = this.conflicts.filter(c => c.others.length && !seen.has(c.folder + "/" + c.file + ">" + c.others.join("|")));
+        this.conflicts = []; if (!fresh.length) return; fresh.forEach(c => seen.add(c.folder + "/" + c.file + ">" + c.others.join("|")));
+        toast("Google Drive made an older copy that differs: " + fresh.map(c => c.folder + " ▸ " + c.others.map(o => (c.file.startsWith("people/") ? "people/" : "") + o).join(", ")).join("; ") + ". The newest is in use; the older copy is left in that folder, untouched, in case it holds something you need.");
       }, 3000);
       setInterval(() => { if (document.visibilityState === "visible") this.checkExternal().catch(() => {}); }, 20000);
       window.addEventListener("focus", () => this.checkExternal().catch(() => {}));
