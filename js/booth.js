@@ -2346,7 +2346,7 @@
     await replaceSel();
   }
   // who read the words a flag sits in (the editor sends the pickup to them)
-  function whoRead(m) { const sw = pkSentence(m); if (!sw) return null; const t = B.toks[sw.s]; return t && t.part && t.part !== "n" ? (B.book.parts || {})[t.part] || null : Prep.readerOf("n", B.chap, B.book); }
+  function whoRead(m) { const sw = pkSentence(m); if (!sw) return null; const t = B.toks[sw.s]; return t && t.part && t.part !== "n" ? Prep.readerOf(t.part, B.chap, B.book) : Prep.readerOf("n", B.chap, B.book); }
   const pkAsked = m => pkMine().find(q => q.mark === m.id && q.status !== "cancelled");
   async function pickupAsk(id) {
     const m = B.audio.markers.find(x => x.id === id); if (!m) return; const who = whoRead(m); if (!who) { toast("Couldn't tell who read that."); return; }

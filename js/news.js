@@ -6,6 +6,7 @@
 (function () {
   "use strict";
   const NEWS = [
+    { id: "2026-12-03b", roles: ["team"], title: "Cast members found by name", body: "Someone reading a cast slot (Cast 1, Cast 2…) that the book's cast list names now finds their lines in the Booth. It used to tell them they had none. The Lead's Booth names them too, instead of the slot." },
     { id: "2026-12-03a", roles: ["team"], title: "Names from your own Library", body: "The planner, ledger and help now take their two names from Settings ▸ Who works in this Library (an empty second place reads Narrator 2). A co-narrator on their own computer sees their own name, not yours." },
     { id: "2026-12-02g", roles: ["team"], title: "🎭 Take over a part", body: "Pickups ▸ My pickup list ▸ 📄 From a character script (or a script already on the book): every line of that character, in script order, with its scene and tone. Record them through, then Save makes ONE file named for the character, with the list of where each line starts. Your chapters aren't touched." },
     { id: "2026-12-02f", roles: ["team"], title: "📝 Pickup lists: yours, and folded away", body: "My pickup list now folds away in 🚩 Pickups (click its name to open it). The pickups file's name, its save folder and the effects you pick are each person's own, so two people on one computer each get their own." },

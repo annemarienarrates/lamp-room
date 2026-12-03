@@ -161,6 +161,14 @@
             if (x.audio) { c.audio = c.audio || {}; c.audio[who] = x.audio; }
             if (x.mine && x.mine.length) { c.mine = c.mine || {}; c.mine[who] = x.mine; } }
         }
+        // work saved under a cast slot ("Cast 1", from before slots were read as the people they name) moves to that
+        // person, when they have nothing of their own yet. Nothing is deleted: the slot's file stays where it is.
+        for (const [slot, name] of Object.entries(b.castNames || {})) {
+          if (!name || name === slot) continue; let moved = false;
+          for (const c of b.chapters || []) for (const k of ["audio", "prog", "mine"]) { const o = c[k]; if (o && o[slot] && !o[name]) { o[name] = o[slot]; delete o[slot]; moved = true; } }
+          for (const k of ["trackSet", "asks"]) { const o = b[k]; if (o && o[slot] && !o[name]) { o[name] = o[slot]; delete o[slot]; moved = true; } }
+          if (moved) b._repair = true;
+        }
       } catch (e) { if (e.name !== "NotFoundError") console.warn(e); }
       if (b._repair) { delete b._repair; setTimeout(() => { if (this.books.includes(b)) this.saveBook(b); }, 1500); }   // only a copy that's in use is written
       return b;

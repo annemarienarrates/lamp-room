@@ -42,7 +42,7 @@ async def main():
     if "rob okafor narrates outside" not in sh.lower(): ERR.append("the Shared tab should point to Assemble when the narrator is outside")
     await pg.click("#sh-body [data-p='asmon']"); await pg.wait_for_timeout(1200)
     st = await pg.evaluate("[Booth.state.assembling, Booth.state.readingAs]"); print("assembling:", st)
-    if st != [True, "Cast 1"]: ERR.append("Assemble should put her on the narrator's timeline")
+    if st != [True, "Rob Okafor"]: ERR.append("Assemble should put her on the narrator's timeline (by the narrator's name, not the slot)")
     # bring in the narrator's chapter and map it (the listening is faked: it hears the narration in order)
     await pg.evaluate("""(()=>{ const B=Booth.state, text=B.toks.filter((t,i)=>B.mine[i]).map(t=>t.w).join(' ');
       LRProof.load=async()=>({}); LRProof._mockTimed=(x,rate)=>{ const s=x.length/rate; if(window._mapped) return []; window._mapped=1; return [{text, t:[0.5, Math.min(s,29)]}]; }; })()""")
