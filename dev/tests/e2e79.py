@@ -29,7 +29,7 @@ async def main():
       const d=await Booth._test.dir(), w=await (await d.getFileHandle('synth.wav',{create:true})).createWritable(); await w.write(LRBench.wav({ch:[x],rate:R,bits:16})); await w.close();
       B.audio.tracks[0].clips=[{file:'synth.wav',at:0,off:0,dur:L}]; B.audio.anchors=[]; B.audio.markers=[];
       rs.forEach((r,k)=>{ B.audio.anchors.push([at(k)+0.2, r.from+1], [at(k)+0.6, r.to]); if (k<n-1) B.audio.markers.push({id:'c'+k,t:at(k)+0.85+(k===0?0.3:0.1),w:r.to,ctx:'',note:'✂ line ends',cut:true,done:true}); });
-      if (n>1) { B.audio.anchors.push([2.3, rs[1].from+1]); B.audio.markers.push({id:'cf',t:2.95,w:rs[1].from,ctx:'',note:'✂ line ends',cut:true,done:true}); }
+      if (n>1) { B.audio.anchors.push([2.3, rs[1].from+1], [2.6, Math.min(rs[1].to, rs[1].from+3)]); B.audio.markers.push({id:'cf',t:2.95,w:rs[1].from,ctx:'',note:'✂ line ends',cut:true,done:true}); }
       B.audio.anchors.sort((a,b)=>a[0]-b[0]); Store.saveBook(B.book,true); Booth._test.edited(); return [L, B.audio.markers.map(m=>m.t)]; })"""
     await pg.evaluate("Store.studioStatus()"); await pg.wait_for_timeout(300)
     print("read:", await pg.evaluate(MAKE+f"({n})"))

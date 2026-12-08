@@ -211,32 +211,28 @@
         const merged = segs.filter(s => s[1] - s[0] > 0.25);
         spans.forEach((s, i) => { if (s.a == null || s.b == null) { const g = merged[i]; if (g) { s.a = g[0] + 0.3; s.b = g[1] - 0.05; s.guess = true; } } });
       }
-      // ✂ marks from C (one after each line) decide the cuts. The marks split the recording into pieces; each piece
-      // belongs to the line whose words follow-along heard in it (or, with no word timing, the pieces go to the lines
-      // in order when there's one per line). A line with one piece is cut at its marks; with two or more (a flub, then
-      // a retake) the last take is used; a piece with nothing heard in it is left out. Lines with no marks around
-      // them keep their word timing.
+      // ✂ marks from C (one after each line) decide the cuts: LRCuts gives each piece between marks to its line (a retake
+      // uses the last take; a line marked in the middle is kept whole; a line with no timing takes the free piece
+      // between its neighbours, or a share of it cut at its pauses). Lines it can't place keep their word timing.
       const cuts = [...new Set(B.audio.markers.filter(m => m.cut).map(m => +m.t.toFixed(2)))].sort((a, b) => a - b).filter((t, k, a) => !k || t - a[k - 1] > 0.05);
-      let byMarks = 0; const retakes = [];
-      if (cuts.length) {
+      let byMarks = 0; const retakes = [], hows = {};
+      if (cuts.length && window.LRCuts) {
         const bounds = [0].concat(cuts.filter(t => t > 0.05 && t < L - 0.05), [L]), pieces = [];
-        for (let k = 0; k < bounds.length - 1; k++) {
-          const lo = bounds[k], hi = bounds[k + 1];
-          let f = Math.round(lo / 0.01), l = Math.min(E.env.length - 1, Math.round(hi / 0.01) - 1); while (f < l && E.env[f] < E.thr) f++; while (l > f && E.env[l] < E.thr) l--;
-          if (l - f < 15) continue;                                             // nothing said between these marks
-          const heard = new Map(); for (const [t, w] of A) if (t >= lo && t < hi) runs.forEach((x, ri) => { if (w >= x.from && w <= x.to + 1) heard.set(ri, (heard.get(ri) || 0) + 1); });
-          let ri = -1, most = 0; for (const [r, n] of heard) if (n > most) { most = n; ri = r; }
-          pieces.push({ lo, hi, a: f * 0.01, b: (l + 1) * 0.01, ri });
-        }
-        // no word timing in the pieces at all: one piece per line, in order
-        if (pieces.every(p => p.ri < 0) && pieces.length === spans.length) pieces.forEach((p, k) => { p.ri = k; });
-        const byRun = new Map(); for (const p of pieces) if (p.ri >= 0) { if (!byRun.has(p.ri)) byRun.set(p.ri, []); byRun.get(p.ri).push(p); }
+        const loud = (lo, hi) => { let f = Math.round(lo / 0.01), l = Math.min(E.env.length - 1, Math.round(hi / 0.01) - 1); while (f < l && E.env[f] < E.thr) f++; while (l > f && E.env[l] < E.thr) l--; return l - f < 15 ? null : [f * 0.01, (l + 1) * 0.01]; };
+        for (let k = 0; k < bounds.length - 1; k++) { const s2 = loud(bounds[k], bounds[k + 1]); if (s2) pieces.push({ lo: bounds[k], hi: bounds[k + 1], a: s2[0], b: s2[1] }); }
+        // a piece holding n lines: cut at its n-1 longest pauses (each at least a quarter second)
+        const split = (p, n) => {
+          const gaps = []; let q0 = null;
+          for (let k = Math.round(p.a / 0.01); k <= Math.round(p.b / 0.01); k++) { const quiet = E.env[k] < E.thr; if (quiet && q0 == null) q0 = k; if (!quiet && q0 != null) { if (k - q0 >= 25) gaps.push([q0 * 0.01, k * 0.01]); q0 = null; } }
+          if (gaps.length < n - 1) return null;
+          const at = gaps.sort((x, y) => (y[1] - y[0]) - (x[1] - x[0])).slice(0, n - 1).map(g => (g[0] + g[1]) / 2).sort((x, y) => x - y), edges = [p.lo].concat(at, [p.hi]);
+          return edges.slice(0, -1).map((e, m) => { const s3 = loud(e, edges[m + 1]); return s3 ? { lo: e, hi: edges[m + 1], a: s3[0], b: s3[1] } : null; }).filter(Boolean);
+        };
+        const got = LRCuts.assign(pieces, runs, A, split);
         spans.forEach((s, ri) => {
-          const ps = byRun.get(ri);
-          if (ps && ps.length) {
-            const p = ps[ps.length - 1]; if (ps.length > 1) retakes.push(ri + 1);
-            s.a = p.a + 0.3; s.b = p.b - 0.05; s.lo = p.lo; s.hi = p.hi; s.guess = false; s.cut = true; byMarks++;
-          } else if (s.a != null) { const lo = cuts.filter(c => c <= s.a).pop(), hi = cuts.find(c => c >= s.b); if (lo != null) s.lo = lo; if (hi != null) s.hi = hi; }
+          const g = got[ri];
+          if (g) { s.a = g.a + 0.3; s.b = g.b - 0.05; s.lo = g.lo; s.hi = g.hi; s.guess = false; s.cut = true; byMarks++; hows[g.how] = (hows[g.how] || 0) + 1; if (g.how === "retake") retakes.push(ri + 1); }
+          else if (s.a != null) { const lo = cuts.filter(c => c <= s.a).pop(), hi = cuts.find(c => c >= s.b); if (lo != null) s.lo = lo; if (hi != null) s.hi = hi; }
         });
       }
       const out = [];
@@ -267,7 +263,7 @@
       for (const dd of [d].concat(copyTo)) { const fh = await dd.getFileHandle("lines.json", { create: true }), w = await fh.createWritable(); await w.write(JSON.stringify(pack, null, 1)); await w.close(); }
       const keep = new Set(["lines.json"].concat(lines.map(l => l.file)));
       for (const dd of [d].concat(copyTo)) { const old = []; for await (const [name, h] of dd.entries()) if (h.kind === "file" && !keep.has(name) && /\.(wav|peaks2|json)$/i.test(name)) old.push(name); for (const n of old) await dd.removeEntry(n).catch(() => {}); }
-      B.sent = { ci: B.ci, n: lines.length, guessed: lines.filter(l => l.guess).length, missing: runs.length - lines.length, when: Date.now(), marks: cuts.length, byMarks, byTiming: lines.length - byMarks, retakes };
+      B.sent = { ci: B.ci, n: lines.length, guessed: lines.filter(l => l.guess).length, missing: runs.length - lines.length, when: Date.now(), marks: cuts.length, byMarks, byTiming: lines.length - byMarks, retakes, hows };
       celebrateOrToast(lines.length + " LINES SENT", "to " + (Prep.readerOf("n", B.chap, B.book) || "the lead") + " · " + B.chap.title);
     } catch (e) { console.error(e); toast("Sending failed: " + e.message); }
     if (B) { B.busy = null; busyNote(""); renderSide(); }
