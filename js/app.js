@@ -293,6 +293,11 @@
       title: (x, y) => nameOf(x).localeCompare(nameOf(y)) };
     items.sort(sorters[sort] || sorters.opened);
     const active = items.filter(x => !isArch(x) && !isDone(x)), done = items.filter(x => !isArch(x) && isDone(x)), arch = items.filter(isArch);
+    // Clients or Ours: what you set with ↔ wins; otherwise ours when it's ticked "Our own project" in the planner or
+    // it's a royalty share (no rate: paid in royalties). Only the dashboard grouping: scheduling is untouched.
+    const royalty = t => !!t && t.kind !== "author" && !(+t.rate > 0);         // no rate: paid in royalties
+    const groupOf = x => { const g = x.t ? x.t.group : x.b && ls("lr-grp-b-" + x.b.id, ""); if (g === "ours" || g === "clients") return g; return x.t && (x.t.ownProject || royalty(x.t)) ? "ours" : "clients"; };
+    const grpBtn = x => { const g = groupOf(x), key = x.t ? "t:" + x.t.id : "b:" + x.b.id; return `<button class="grp-move" data-grp="${esc(key)}" title="Move to ${g === "ours" ? "Clients" : "Ours"} (only how the dashboard groups it)">↔ ${g === "ours" ? "Clients" : "Ours"}</button>`; };
     const recW = st => st.words - st.byStatus.todo, pct = st => st.words ? Math.round(100 * recW(st) / st.words) : 0;
     const doneCh = b => b.chapters.filter(c => c.included && c.status !== "todo").length;
     const schedStamp = t => {
@@ -323,6 +328,7 @@
           ${moneyLine(t)}
           <div class="project-meta">${t.due ? (LL.hardDue(t) ? "Due " : "Target ") + esc(prettyDate(t.due)) : "No due date"}${schedStamp(t)}</div>
           ${t.kind !== "author" ? `<div class="project-meta muted">No manuscript yet · <a href="#/import?title=${esc(t.id)}" data-booth>add it</a></div>` : ""}
+          ${t.kind !== "author" ? grpBtn(x) : ""}
         </div>`;
       }
       const cur = !!(t ? t.starred : b.star), p = pct(st), cls = st.delivered ? "completed" : cur ? "is-current" : "";
@@ -338,12 +344,13 @@
         ${t ? moneyLine(t) : st.est.mine ? `<div class="project-meta earn">${money(st.est.mine)} est.</div>` : ""}
         <div class="project-meta">${b.due ? "Due " + esc(prettyDate(b.due)) : "No due date"}${t ? schedStamp(t) : st.delivered ? `<span class="badge good">Delivered</span>` : st.track ? `<span class="badge ${st.track.cls}">${st.track.label}</span>` : ""}</div>
         ${!t && b.status !== "archived" ? `<div class="project-meta"><button class="btn small quiet" data-link="${esc(b.id)}">📅 Put on the schedule</button></div>` : ""}
+        ${grpBtn(x)}
       </div>`;
     };
     const row = x => {
       const { b, t, st } = x;
-      if (!b) return `<div class="ptr" data-tid="${esc(t.id)}"><div class="ptr-title">${cover(t.id, t.color, (t.name || "?")[0], "mini")}${esc(t.name)}</div><div>${(t.stages || []).filter(s => s.done).length} / ${(t.stages || []).length} stages</div><div>—</div><div>${t.kind !== "author" ? money(LL.moneyOf(t).net) : "—"}</div><div>${t.due ? esc(prettyDate(t.due)) : "—"} ${schedStamp(t)}</div></div>`;
-      return `<div class="ptr ${st.delivered ? "completed" : ""}" data-id="${esc(b.id)}"><div class="ptr-title">${cover(coverKey(b), b.color, (b.title || "?")[0], "mini")}${(t ? t.starred : b.star) ? "★ " : ""}${esc(b.title)}${b.status === "archived" ? ` <button class="btn small quiet" data-restore="${esc(b.id)}">↩ Restore</button>` : ""}</div><div>${pct(st)}% · ${num(st.words)} w</div><div>${doneCh(b)} / ${st.chapters} ch</div><div>${t ? money(LL.moneyOf(t).net) : st.est.mine ? money(st.est.mine) : "—"}</div><div>${b.due ? esc(prettyDate(b.due)) : "—"} ${t ? schedStamp(t) : st.track ? `<span class="badge ${st.track.cls}">${st.track.label}</span>` : ""}</div></div>`;
+      if (!b) return `<div class="ptr" data-tid="${esc(t.id)}"><div class="ptr-title">${cover(t.id, t.color, (t.name || "?")[0], "mini")}${esc(t.name)}${t.kind !== "author" ? grpBtn(x) : ""}</div><div>${(t.stages || []).filter(s => s.done).length} / ${(t.stages || []).length} stages</div><div>—</div><div>${t.kind !== "author" ? money(LL.moneyOf(t).net) : "—"}</div><div>${t.due ? esc(prettyDate(t.due)) : "—"} ${schedStamp(t)}</div></div>`;
+      return `<div class="ptr ${st.delivered ? "completed" : ""}" data-id="${esc(b.id)}"><div class="ptr-title">${cover(coverKey(b), b.color, (b.title || "?")[0], "mini")}${(t ? t.starred : b.star) ? "★ " : ""}${esc(b.title)}${grpBtn(x)}${b.status === "archived" ? ` <button class="btn small quiet" data-restore="${esc(b.id)}">↩ Restore</button>` : ""}</div><div>${pct(st)}% · ${num(st.words)} w</div><div>${doneCh(b)} / ${st.chapters} ch</div><div>${t ? money(LL.moneyOf(t).net) : st.est.mine ? money(st.est.mine) : "—"}</div><div>${b.due ? esc(prettyDate(b.due)) : "—"} ${t ? schedStamp(t) : st.track ? `<span class="badge ${st.track.cls}">${st.track.label}</span>` : ""}</div></div>`;
     };
     const list = xs => mode === "list"
       ? `<div class="project-table"><div class="ptr head"><div>Title</div><div>Progress</div><div>Chapters</div><div>Net</div><div>Due · forecast</div></div>${xs.map(row).join("")}</div>`
@@ -428,13 +435,22 @@
           <button class="btn" id="newtitle" title="A title without a manuscript yet (or author work)">+ Title</button><button class="btn" id="joinsh" title="Open a book someone shared with you (its shared Drive folder)">⇄ Join a shared project</button><a class="btn primary" href="#/import">+ New Project</a></div></div>
       ${(() => { const writing = x => !x.b && x.t && x.t.kind === "author", aud = active.filter(x => !writing(x)), wr = active.filter(writing);
         if (!active.length) return items.length ? "" : `<div class="card welcome"><p>No books yet.</p><a class="btn primary" href="#/import">Import a manuscript</a></div>`;
-        return `<div class="section-label proj-kind">🎙 Audio projects <span>${aud.length}</span></div>${aud.length ? list(aud) : `<p class="small muted">No audio projects in progress.</p>`}
+        const cl = aud.filter(x => groupOf(x) === "clients"), ou = aud.filter(x => groupOf(x) === "ours");
+        const sec = (key, label, xs, empty) => `<details class="proj-grp" ${ls("lr-grp-" + key, "1") !== "0" ? "open" : ""} ontoggle="try{Store.lsSet('lr-grp-${key}', this.open ? '1' : '0')}catch(e){}"><summary class="section-label proj-sub">${label} <span>${xs.length}</span></summary>${xs.length ? list(xs) : `<p class="small muted">${empty}</p>`}</details>`;
+        return `<div class="section-label proj-kind">🎙 Audio projects <span>${aud.length}</span></div>${aud.length ? sec("clients", "Clients", cl, "No client projects in progress.") + sec("ours", "Ours", ou, "None of your own in progress. ↔ Ours on a card moves it here.") : `<p class="small muted">No audio projects in progress.</p>`}
           ${wr.length ? `<div class="section-label proj-kind" style="margin-top:22px">✒ Writing projects <span>${wr.length}</span></div>${list(wr)}` : ""}`; })()}
       ${done.length ? `<details style="margin-top:22px" ${ls("lr-done-open", "") ? "open" : ""} ontoggle="try{Store.lsSet('lr-done-open', this.open ? '1' : '')}catch(e){}"><summary class="section-label" style="display:list-item;cursor:pointer">Finished (${done.length})</summary>${list(done)}</details>` : ""}
       ${arch.length ? `<details style="margin-top:26px" ${ls("lr-arch-open", "") ? "open" : ""} ontoggle="try{Store.lsSet('lr-arch-open', this.open ? '1' : '')}catch(e){}"><summary class="section-label" style="display:list-item;cursor:pointer">Archived (${arch.length})</summary>${list(arch)}</details>` : ""}`;
 
     LRNews.wire(main());
-    const stop = e => e.target.closest("[data-star],[data-booth],[data-restore],[data-coverpick],[data-link]");
+    const stop = e => e.target.closest("[data-star],[data-booth],[data-restore],[data-coverpick],[data-link],[data-grp]");
+    $$("[data-grp]").forEach(el => el.onclick = async e => {
+      e.stopPropagation(); const [kind, id] = el.dataset.grp.split(":"), x = items.find(z => kind === "t" ? z.t && z.t.id === id : z.b && z.b.id === id); if (!x) return;
+      const to = groupOf(x) === "ours" ? "clients" : "ours";
+      if (x.t) { x.t.group = to; await LL.patch("titles", x.t.id, { group: to }); }
+      else lset("lr-grp-b-" + x.b.id, to);          // a book with no planner title: your own choice, not the shared book's
+      toast("Moved to " + (to === "ours" ? "Ours" : "Clients") + "."); viewLibrary();
+    });
     $$("[data-id]").forEach(el => el.onclick = e => { if (stop(e)) return; location.hash = "#/book/" + el.dataset.id; });
     $$("[data-tid]").forEach(el => el.onclick = e => { if (stop(e)) return; LL.titleForm(structuredClone(LL.tById(el.dataset.tid))); });
     $$("[data-tcard]").forEach(el => el.onclick = () => LL.titleForm(structuredClone(LL.tById(el.dataset.tcard))));

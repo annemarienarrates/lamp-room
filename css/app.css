@@ -963,3 +963,12 @@ nav .msgbell:hover { opacity: .9; filter: none; }
 .pk-char.none { border-style: dashed; }
 .pk-char select { max-width: 220px; }
 #ms .w.pk-flash { background: color-mix(in srgb, var(--accent) 35%, transparent); border-radius: 3px; transition: background .4s; }
+/* Audio projects: Clients and Ours */
+.proj-grp { margin: 0 0 12px; }
+.proj-grp > summary.section-label.proj-sub { display: list-item; cursor: pointer; margin: 12px 0 8px 2px; font-size: 11.5px; }
+.proj-grp > summary.section-label.proj-sub span { font-weight: 500; opacity: .6; margin-left: 4px; }
+.grp-move { font-size: 11px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: var(--muted); cursor: pointer; opacity: 0; transition: opacity .15s; }
+.project-card:hover .grp-move, .ptr:hover .grp-move, .grp-move:focus { opacity: 1; }
+.ptr-title .grp-move { margin-left: 8px; }
+.project-card { position: relative; }
+.project-card > .grp-move { position: absolute; right: 10px; bottom: 10px; background: var(--panel); }
