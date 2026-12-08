@@ -1422,7 +1422,7 @@
   // ---------------- ? : the guide ----------------
   function hotkeyGroups() {
     const A = (window.Booth && Booth.ACTIONS) || {}, L = a => (window.Booth ? Booth.keyLabel(a) : "");
-    const G = [["Record", ["rec", "stop", "play", "punch", "flub", "marker", "custom", "click", "fxLast"]],
+    const G = [["Record", ["rec", "stop", "play", "punch", "insert", "flub", "marker", "custom", "click", "fxLast"]],
       ["Edit", ["undo", "redo", "cut", "copy", "paste", "pasteOver", "del", "split", "selAll", "selToStart", "selToEnd"]],
       ["Move & view", ["home", "end", "prevFlag", "nextFlag", "track", "addTrack", "smaller", "bigger", "zoomOut", "zoomIn", "textSmaller", "textBigger", "tools", "escape"]]];
     return G.map(([g, list]) => [g, list.filter(a => A[a]).map(a => [L(a), A[a][0]])]).concat([["Fixed", [["1–6", "Pick a track (while recording: carry the take onto it)"], ["⌥1–6", "Record on that track"]]]]);

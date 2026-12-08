@@ -263,7 +263,7 @@
   // Every hotkey, like Finished Hour's: one table of actions, each with a default key you can change (stored per computer).
   const ACTIONS = {
     rec: ["Record from the end of the last clip, on the selected track · pause / resume", "R"], stop: ["Stop (finish take / stop playback)", "S"], play: ["Play / stop playback (plays the selection if there is one)", "Space"],
-    punch: ["Punch in at the playhead", "Shift+R"], flub: ["Flub: back to the start of the sentence, pre-roll, record", "F"],
+    punch: ["Punch in at the playhead (records over what's there)", "Shift+R"], insert: ["Record here, push the rest along (a missed line: everything after moves down)", "Alt+R"], flub: ["Flub: back to the start of the sentence, pre-roll, record", "F"],
     fxLast: ["Apply the last effect you used (to the selection, or the take at the playhead)", "E"],
     marker: ["Drop a flub marker", "M"], custom: ["Drop a named marker (goes into your WAV export)", "N"], click: ["Collaborate: drop their next line in now (or mark a slot if it hasn't arrived; not recording: at the playhead)", "C"],
     undo: ["Undo", "Ctrl+Z"], redo: ["Redo", "Ctrl+Shift+Z"], cut: ["Cut selection", "Ctrl+X"], copy: ["Copy selection", "Ctrl+C"], paste: ["Paste at the playhead (insert)", "Ctrl+V"],
@@ -325,6 +325,7 @@
       case "stop": return B.rec ? stopRecording() : (B.player.stop(), stopPreview(), renderTransport());
       case "play": if (B.rec) { skipLine(); return; } return togglePlay();
       case "punch": return punchAt(playhead());
+      case "insert": return insertAt(playhead());
       case "flub": return flub();
       case "fxLast": return fxLast();
       case "marker": return addMarker();
@@ -1024,6 +1025,18 @@
     t = Math.max(0, Math.min(len(), t));
     const w = T().wordAt(B.audio, t); if (w != null) { B.f.set(w); prog().pos = B.f.pos; markPos(true); }
     return startRecording(t, true);
+  }
+  // ⌥R: a missed line. Room opens at the playhead, you read, and on Stop the chapter closes up to fit: everything after
+  // (every track, markers, word timing) moves along by exactly the length of the new read. Put the playhead in a pause.
+  async function insertAt(t) {
+    if (B.rec) await stopRecording();
+    if (!T().hasAudio(B.audio)) return recordToggle();
+    t = Math.max(0, Math.min(len(), t));
+    const w = T().wordAt(B.audio, t); if (w != null) { B.f.set(w); prog().pos = B.f.pos; markPos(true); }
+    const pre = snap();
+    if (t < len() - 0.01) { T().insertGap(B.audio, t, 900); B.pendingGap = t + 900; }
+    B.pendingMatch = false;
+    return startRecording(t, true, pre);
   }
   async function startRecording(at, punched, preSnap) {
     if (B.edit) { B.edit = false; renderManuscript(); renderEditBar(); }
@@ -3053,7 +3066,8 @@
         if (bookMineDone) LRCele.celebrate({ title: "BOOK RECORDED", sub: "Every one of your lines in " + B.book.title + ". Go outside. Briefly.", level: 3 });
       } else cheer("chapterRecorded");
       const next = B.book.chapters.findIndex((c, i) => i > B.ci && c.included && myCount(B.book, c).mine > 0);
-      const has = T().hasAudio(B.audio), sendable = has && !B.book.shared && !amLead() && myRuns().length > 0, shSend = has && B.book.shared && !assembled();
+      const has = T().hasAudio(B.audio), sendable = has && !B.book.shared && !amLead() && myRuns().length > 0, lead = has && B.book.shared && amLead(), shSend = has && B.book.shared && !assembled() && !lead;
+      if (lead) return leadCard(next, allDone);
       const ov = document.createElement("div"); ov.className = "overlay";
       ov.innerHTML = `<div class="card reader" style="max-width:480px;text-align:center"><div style="font-size:2.2rem">🎉</div><h2>${esc(B.chap.title)} is done!</h2>
         ${!allDone ? `<p class="muted">Your part is done. It's marked Recorded once every reader has finished theirs.</p>` : ""}
@@ -3069,6 +3083,39 @@
       const sb = $("[data-send]", ov); if (sb) sb.onclick = async () => { sb.disabled = true; sb.textContent = "Sending…"; await sendLines(); sb.textContent = "Sent ✓"; };
     };
     finish();
+  }
+  // the Lead on a shared book assembles, so the end of a chapter is: are everyone's lines in? then export or master it.
+  // Sharing your own takes stays as a small option (an editor assembling, or a co-narrator who wants to hear the scene).
+  function leadStatus() {
+    const runs = theirRuns(), st = { total: runs.length, placed: 0, ready: 0, waiting: 0, who: [] };
+    for (const x of runs) { if (placedClip(x)) st.placed++; else if (lineFor(x)) st.ready++; else { st.waiting++; if (!st.who.includes(x.r)) st.who.push(x.r); } }
+    return st;
+  }
+  function leadCard(next, allDone) {
+    const ov = document.createElement("div"); ov.className = "overlay"; document.body.appendChild(ov);
+    const names = a => a.map(r => esc(nm(r))).join(", ").replace(/, ([^,]*)$/, " and $1");
+    const draw = () => {
+      const st = leadStatus(), complete = st.placed === st.total, busy = !!B.busy;
+      const lines = !st.total ? "" : complete ? `<p class="small" style="margin:4px 0 10px">✓ All ${st.total} co-narrator line${st.total === 1 ? " is" : "s are"} in.</p>`
+        : `<p class="small" style="margin:4px 0 10px"><b>Co-narrator lines:</b> ${st.placed} of ${st.total} in${st.ready ? ` · <b>${st.ready} arrived</b>, ready to splice` : ""}${st.waiting ? ` · waiting for ${names(st.who)} (${st.waiting})` : ""}.</p>`;
+      const main = !complete && st.ready ? `<button class="btn primary" data-lsplice ${busy ? "disabled" : ""}>⤓ Splice all (${st.ready})</button>` : "";
+      const out = `<button class="btn ${complete ? "primary" : ""}" data-lexp>⤓ Export</button><button class="btn ${complete ? "primary" : ""}" data-laup>🎚 Master with Auphonic</button>`;
+      ov.innerHTML = `<div class="card reader" style="max-width:480px;text-align:center"><div style="font-size:2.2rem">🎉</div><h2>${esc(B.chap.title)} is done!</h2>
+        ${!allDone ? `<p class="muted">Your part is done. It's marked Recorded once every reader has finished theirs.</p>` : ""}${lines}
+        <div class="row" style="justify-content:center;flex-wrap:wrap;gap:6px">${main}${out}</div>
+        ${st.waiting ? `<p class="small" style="margin:8px 0 0"><button class="lnk" data-llook ${busy ? "disabled" : ""}>🔁 Look for new lines</button>${!complete ? ` <span class="muted">· you can export now and again once they're in</span>` : ""}</p>` : ""}
+        <div class="row" style="justify-content:center;margin-top:8px">${next >= 0 ? `<button class="btn" data-next>Next chapter →</button>` : ""}<button class="btn quiet" data-stay>Stay here</button></div>
+        <p class="small" style="margin:12px 0 0"><button class="lnk" data-lshare>📤 Share my takes</button> <span class="muted">(only if someone else needs your reads: an editor assembling, or a co-narrator who wants to hear the scene)</span></p></div>`;
+      $("[data-stay]", ov).onclick = () => { ov.remove(); render(); };
+      const nb = $("[data-next]", ov); if (nb) nb.onclick = () => { ov.remove(); openChapter(next); };
+      const xf = () => { const f = localStorage.getItem("lr-xfmt") || "wav"; return f === "auphonic" ? "wav" : f; };
+      $("[data-lexp]", ov).onclick = () => { ov.remove(); render(); B.exp = { fmt: xf(), dest: "folder" }; exportDialog(true); };
+      $("[data-laup]", ov).onclick = () => { ov.remove(); render(); B.exp = { fmt: "auphonic", dest: "folder" }; exportDialog(true); };
+      const sp = $("[data-lsplice]", ov); if (sp) sp.onclick = async () => { sp.disabled = true; sp.textContent = "Splicing…"; await spliceAll(); draw(); };
+      const lk = $("[data-llook]", ov); if (lk) lk.onclick = async () => { lk.disabled = true; lk.textContent = "Looking…"; await bringLines(null, true).catch(() => {}); draw(); };
+      const sh = $("[data-lshare]", ov); sh.onclick = async () => { sh.disabled = true; sh.textContent = "Sharing…"; sh.textContent = (await sendToShared(true)) ? "Shared ✓" : "Not shared"; };
+    };
+    draw();
   }
 
   // ======================= keys =======================
@@ -4095,5 +4142,5 @@
 
   window.Booth = { open, close, get state() { return B; }, ACTIONS, keyLabel: a => kl(a) };
   // Test hooks exist only in ?test mode, so the everyday app carries no back door.
-  if (/[?&]test\b/.test(location.search)) window.Booth._test = { dir: () => dir(), pkFromScript, pkLoadScript, pkDefaultName, pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, proofChapter, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, learnTone, addSpace, drawWave,  castDrop, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, gainSel, acxCheck, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, flub, punchAt, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
+  if (/[?&]test\b/.test(location.search)) window.Booth._test = { dir: () => dir(), pkFromScript, pkLoadScript, pkDefaultName, pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, proofChapter, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, learnTone, addSpace, drawWave,  castDrop, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, gainSel, acxCheck, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, flub, punchAt, insertAt, leadStatus, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
 })();

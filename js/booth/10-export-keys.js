@@ -197,7 +197,8 @@
         if (bookMineDone) LRCele.celebrate({ title: "BOOK RECORDED", sub: "Every one of your lines in " + B.book.title + ". Go outside. Briefly.", level: 3 });
       } else cheer("chapterRecorded");
       const next = B.book.chapters.findIndex((c, i) => i > B.ci && c.included && myCount(B.book, c).mine > 0);
-      const has = T().hasAudio(B.audio), sendable = has && !B.book.shared && !amLead() && myRuns().length > 0, shSend = has && B.book.shared && !assembled();
+      const has = T().hasAudio(B.audio), sendable = has && !B.book.shared && !amLead() && myRuns().length > 0, lead = has && B.book.shared && amLead(), shSend = has && B.book.shared && !assembled() && !lead;
+      if (lead) return leadCard(next, allDone);
       const ov = document.createElement("div"); ov.className = "overlay";
       ov.innerHTML = `<div class="card reader" style="max-width:480px;text-align:center"><div style="font-size:2.2rem">🎉</div><h2>${esc(B.chap.title)} is done!</h2>
         ${!allDone ? `<p class="muted">Your part is done. It's marked Recorded once every reader has finished theirs.</p>` : ""}
@@ -213,6 +214,39 @@
       const sb = $("[data-send]", ov); if (sb) sb.onclick = async () => { sb.disabled = true; sb.textContent = "Sending…"; await sendLines(); sb.textContent = "Sent ✓"; };
     };
     finish();
+  }
+  // the Lead on a shared book assembles, so the end of a chapter is: are everyone's lines in? then export or master it.
+  // Sharing your own takes stays as a small option (an editor assembling, or a co-narrator who wants to hear the scene).
+  function leadStatus() {
+    const runs = theirRuns(), st = { total: runs.length, placed: 0, ready: 0, waiting: 0, who: [] };
+    for (const x of runs) { if (placedClip(x)) st.placed++; else if (lineFor(x)) st.ready++; else { st.waiting++; if (!st.who.includes(x.r)) st.who.push(x.r); } }
+    return st;
+  }
+  function leadCard(next, allDone) {
+    const ov = document.createElement("div"); ov.className = "overlay"; document.body.appendChild(ov);
+    const names = a => a.map(r => esc(nm(r))).join(", ").replace(/, ([^,]*)$/, " and $1");
+    const draw = () => {
+      const st = leadStatus(), complete = st.placed === st.total, busy = !!B.busy;
+      const lines = !st.total ? "" : complete ? `<p class="small" style="margin:4px 0 10px">✓ All ${st.total} co-narrator line${st.total === 1 ? " is" : "s are"} in.</p>`
+        : `<p class="small" style="margin:4px 0 10px"><b>Co-narrator lines:</b> ${st.placed} of ${st.total} in${st.ready ? ` · <b>${st.ready} arrived</b>, ready to splice` : ""}${st.waiting ? ` · waiting for ${names(st.who)} (${st.waiting})` : ""}.</p>`;
+      const main = !complete && st.ready ? `<button class="btn primary" data-lsplice ${busy ? "disabled" : ""}>⤓ Splice all (${st.ready})</button>` : "";
+      const out = `<button class="btn ${complete ? "primary" : ""}" data-lexp>⤓ Export</button><button class="btn ${complete ? "primary" : ""}" data-laup>🎚 Master with Auphonic</button>`;
+      ov.innerHTML = `<div class="card reader" style="max-width:480px;text-align:center"><div style="font-size:2.2rem">🎉</div><h2>${esc(B.chap.title)} is done!</h2>
+        ${!allDone ? `<p class="muted">Your part is done. It's marked Recorded once every reader has finished theirs.</p>` : ""}${lines}
+        <div class="row" style="justify-content:center;flex-wrap:wrap;gap:6px">${main}${out}</div>
+        ${st.waiting ? `<p class="small" style="margin:8px 0 0"><button class="lnk" data-llook ${busy ? "disabled" : ""}>🔁 Look for new lines</button>${!complete ? ` <span class="muted">· you can export now and again once they're in</span>` : ""}</p>` : ""}
+        <div class="row" style="justify-content:center;margin-top:8px">${next >= 0 ? `<button class="btn" data-next>Next chapter →</button>` : ""}<button class="btn quiet" data-stay>Stay here</button></div>
+        <p class="small" style="margin:12px 0 0"><button class="lnk" data-lshare>📤 Share my takes</button> <span class="muted">(only if someone else needs your reads: an editor assembling, or a co-narrator who wants to hear the scene)</span></p></div>`;
+      $("[data-stay]", ov).onclick = () => { ov.remove(); render(); };
+      const nb = $("[data-next]", ov); if (nb) nb.onclick = () => { ov.remove(); openChapter(next); };
+      const xf = () => { const f = localStorage.getItem("lr-xfmt") || "wav"; return f === "auphonic" ? "wav" : f; };
+      $("[data-lexp]", ov).onclick = () => { ov.remove(); render(); B.exp = { fmt: xf(), dest: "folder" }; exportDialog(true); };
+      $("[data-laup]", ov).onclick = () => { ov.remove(); render(); B.exp = { fmt: "auphonic", dest: "folder" }; exportDialog(true); };
+      const sp = $("[data-lsplice]", ov); if (sp) sp.onclick = async () => { sp.disabled = true; sp.textContent = "Splicing…"; await spliceAll(); draw(); };
+      const lk = $("[data-llook]", ov); if (lk) lk.onclick = async () => { lk.disabled = true; lk.textContent = "Looking…"; await bringLines(null, true).catch(() => {}); draw(); };
+      const sh = $("[data-lshare]", ov); sh.onclick = async () => { sh.disabled = true; sh.textContent = "Sharing…"; sh.textContent = (await sendToShared(true)) ? "Shared ✓" : "Not shared"; };
+    };
+    draw();
   }
 
   // ======================= keys =======================

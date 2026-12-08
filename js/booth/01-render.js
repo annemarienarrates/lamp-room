@@ -133,7 +133,7 @@
   // Every hotkey, like Finished Hour's: one table of actions, each with a default key you can change (stored per computer).
   const ACTIONS = {
     rec: ["Record from the end of the last clip, on the selected track · pause / resume", "R"], stop: ["Stop (finish take / stop playback)", "S"], play: ["Play / stop playback (plays the selection if there is one)", "Space"],
-    punch: ["Punch in at the playhead", "Shift+R"], flub: ["Flub: back to the start of the sentence, pre-roll, record", "F"],
+    punch: ["Punch in at the playhead (records over what's there)", "Shift+R"], insert: ["Record here, push the rest along (a missed line: everything after moves down)", "Alt+R"], flub: ["Flub: back to the start of the sentence, pre-roll, record", "F"],
     fxLast: ["Apply the last effect you used (to the selection, or the take at the playhead)", "E"],
     marker: ["Drop a flub marker", "M"], custom: ["Drop a named marker (goes into your WAV export)", "N"], click: ["Collaborate: drop their next line in now (or mark a slot if it hasn't arrived; not recording: at the playhead)", "C"],
     undo: ["Undo", "Ctrl+Z"], redo: ["Redo", "Ctrl+Shift+Z"], cut: ["Cut selection", "Ctrl+X"], copy: ["Copy selection", "Ctrl+C"], paste: ["Paste at the playhead (insert)", "Ctrl+V"],
@@ -195,6 +195,7 @@
       case "stop": return B.rec ? stopRecording() : (B.player.stop(), stopPreview(), renderTransport());
       case "play": if (B.rec) { skipLine(); return; } return togglePlay();
       case "punch": return punchAt(playhead());
+      case "insert": return insertAt(playhead());
       case "flub": return flub();
       case "fxLast": return fxLast();
       case "marker": return addMarker();

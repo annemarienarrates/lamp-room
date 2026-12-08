@@ -146,6 +146,18 @@
     const w = T().wordAt(B.audio, t); if (w != null) { B.f.set(w); prog().pos = B.f.pos; markPos(true); }
     return startRecording(t, true);
   }
+  // ⌥R: a missed line. Room opens at the playhead, you read, and on Stop the chapter closes up to fit: everything after
+  // (every track, markers, word timing) moves along by exactly the length of the new read. Put the playhead in a pause.
+  async function insertAt(t) {
+    if (B.rec) await stopRecording();
+    if (!T().hasAudio(B.audio)) return recordToggle();
+    t = Math.max(0, Math.min(len(), t));
+    const w = T().wordAt(B.audio, t); if (w != null) { B.f.set(w); prog().pos = B.f.pos; markPos(true); }
+    const pre = snap();
+    if (t < len() - 0.01) { T().insertGap(B.audio, t, 900); B.pendingGap = t + 900; }
+    B.pendingMatch = false;
+    return startRecording(t, true, pre);
+  }
   async function startRecording(at, punched, preSnap) {
     if (B.edit) { B.edit = false; renderManuscript(); renderEditBar(); }
     if (!(await ensureStudio())) return;
