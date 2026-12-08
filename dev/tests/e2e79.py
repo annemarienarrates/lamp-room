@@ -2,7 +2,8 @@
 # flub before line 2 and an extra ✂ mark between the flub and the retake, and a ✂ after every line but the last one
 # has none (it ends at the end of the recording). Sending cuts each line at its marks; line 2 uses the retake (the last
 # take) and says so; the chips report what was cut by marks. Anne's Re-splice, with nothing new sent, says so
-# instead of splicing the same audio again; after Jack sends again, it swaps the new cuts in.
+# instead of splicing the same audio again; after Jack sends again, it swaps the new cuts in, even when Drive has put
+# the new send's index in "lines (1).json" and the old one back under "lines.json".
 from _env import *
 import asyncio, subprocess, sys
 from playwright.async_api import async_playwright
@@ -60,8 +61,12 @@ async def main():
     # Jack moves a mark and sends again; Anne's Re-splice fetches it and swaps the new cuts in
     await pg.evaluate("localStorage.setItem('lr-me','Jack')"); await pg.goto(U+"#/library"); await pg.wait_for_timeout(300)
     await pg.goto(U+f"#/booth/{bid}/0"); await pg.wait_for_selector("#booth-dock"); await pg.wait_for_timeout(900)
+    old_pack = await pg.evaluate("(async()=>{ const d=await Store.duetDir(Booth.state.book, Booth.state.chap, 'Jack', false); return await (await (await d.getFileHandle('lines.json')).getFile()).text(); })()")
     await pg.evaluate("(()=>{const m=Booth.state.audio.markers.find(x=>x.id==='c0'); m.t-=0.2; Store.saveBook(Booth.state.book,true);})()")
     await pg.evaluate("Booth._test.sendLines()"); await pg.wait_for_function("!Booth.state.busy", timeout=60000); await pg.wait_for_timeout(500)
+    # Drive's trick: the new index lands in "lines (1).json" and the old one goes back under "lines.json"
+    await pg.evaluate("""(async(old)=>{ const d=await Store.duetDir(Booth.state.book, Booth.state.chap, 'Jack', false), put=async(n,t)=>{const w=await (await d.getFileHandle(n,{create:true})).createWritable(); await w.write(t); await w.close();};
+      const nu=await (await (await d.getFileHandle('lines.json')).getFile()).text(); await put('lines (1).json', nu); await put('lines.json', old); })""", old_pack)
     await pg.evaluate("localStorage.setItem('lr-me','Anne')"); await pg.goto(U+"#/library"); await pg.wait_for_timeout(300)
     await pg.goto(U+f"#/booth/{bid}/0"); await pg.wait_for_selector("#booth-dock"); await pg.wait_for_timeout(1500)
     await pg.evaluate("window.confirm=()=>true; Booth._test.resplice('Jack')"); await pg.wait_for_timeout(500); await pg.wait_for_function("!Booth.state.busy", timeout=60000); await pg.wait_for_timeout(800)

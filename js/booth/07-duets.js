@@ -262,7 +262,16 @@
       const pack = { v: 1, book: B.book.title, bookId: B.book.id, chapter: B.chap.title, chapterId: B.chap.id, reader: B.readingAs, made: new Date().toISOString(), rate: R, lines };
       for (const dd of [d].concat(copyTo)) { const fh = await dd.getFileHandle("lines.json", { create: true }), w = await fh.createWritable(); await w.write(JSON.stringify(pack, null, 1)); await w.close(); }
       const keep = new Set(["lines.json"].concat(lines.map(l => l.file)));
-      for (const dd of [d].concat(copyTo)) { const old = []; for await (const [name, h] of dd.entries()) if (h.kind === "file" && !keep.has(name) && /\.(wav|peaks2|json)$/i.test(name)) old.push(name); for (const n of old) await dd.removeEntry(n).catch(() => {}); }
+      for (const dd of [d].concat(copyTo)) {
+        const old = [];
+        for await (const [name, h] of dd.entries()) {
+          if (h.kind !== "file" || keep.has(name) || !/\.(wav|peaks2|json)$/i.test(name)) continue;
+          // a Drive copy of the index is cleared only if it's an older send (never this one, renamed under us)
+          if (/^lines \(\d+\)\.json$/.test(name)) { try { const p = JSON.parse(await (await h.getFile()).text()); if (!(String(p.made || "") < pack.made)) continue; } catch (e) {} }
+          old.push(name);
+        }
+        for (const n of old) await dd.removeEntry(n).catch(() => {});
+      }
       B.sent = { ci: B.ci, n: lines.length, guessed: lines.filter(l => l.guess).length, missing: runs.length - lines.length, when: Date.now(), marks: cuts.length, byMarks, byTiming: lines.length - byMarks, retakes, splits, hows };
       celebrateOrToast(lines.length + " LINES SENT", "to " + (Prep.readerOf("n", B.chap, B.book) || "the lead") + " · " + B.chap.title);
     } catch (e) { console.error(e); toast("Sending failed: " + e.message); }
@@ -271,7 +280,15 @@
   const celebrateOrToast = (title, sub) => window.LRCele ? LRCele.celebrate({ title, sub, level: 1, noConfetti: true }) : toast(title + " — " + sub);
 
   // ---- the lead's side: bring their lines in (from the shared Library, or a folder you choose) ----
-  async function readPack(d) { try { const f = await (await d.getFileHandle("lines.json")).getFile(); return JSON.parse(await f.text()); } catch (e) { return null; } }
+  // the newest send in a folder: lines.json, or a copy Drive made of it ("lines (1).json") when a send rewrote it while
+  // the last one was still uploading. The newest whose recordings are all there wins.
+  async function readPack(d) {
+    const packs = [];
+    try { for await (const [n, h] of d.entries()) if (h.kind === "file" && /^lines(?: \(\d+\))?\.json$/.test(n)) { try { const p = JSON.parse(await (await h.getFile()).text()); if (p && Array.isArray(p.lines)) packs.push(p); } catch (e) {} } } catch (e) { return null; }
+    packs.sort((a, b) => String(b.made || "").localeCompare(String(a.made || "")));
+    for (const p of packs) { let ok = true; for (const l of p.lines) { try { await d.getFileHandle(l.file); } catch (e) { ok = false; break; } } if (ok) return p; }
+    return null;
+  }
   async function bringLines(picked, quiet) {
     const readers = [...new Set(theirRuns().map(x => x.r))]; let got = 0, fresh = 0; const resent = [];
     for (const r of readers) {

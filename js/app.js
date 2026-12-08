@@ -405,11 +405,14 @@
       const back = qs.filter(q => q.asker === meName && q.status === "open" && Store.pickupReply(b, q));
       if (back.length) heads.unshift({ cls: "", html: `🔁 <b>${back.length} pickup${back.length === 1 ? "" : "s"}</b> came back from ${esc([...new Set(back.map(q => q.to))].join(" & "))} for ${esc(b.title)}: they go in when you open the chapter`, go: "#/booth/" + b.id + "/" + Math.max(0, ch(back[0].chapterId)) + "?tab=pickups" });
     }
-    for (const j of (window.LRAuphonic && LRAuphonic.key() ? LRAuphonic.jobs() : [])) heads.unshift({ cls: j.error ? "bad" : j.need ? "warn" : "", html: `🎚 ${esc(j.title || j.name)} · ${esc(j.state || "")}`, go: j.need === "click" ? "aup:retry" : "#/settings?tab=computer", keep: true });
+    // an Auphonic job stays while it's on its way; once it's failed or can't come home, × stops watching it (the file
+    // stays in your Auphonic account)
+    for (const j of (window.LRAuphonic && LRAuphonic.key() ? LRAuphonic.jobs() : [])) { const done = j.error || /couldn't come home|didn't finish|Error at Auphonic|Can't check/.test(j.state || ""); heads.unshift({ cls: j.error ? "bad" : j.need ? "warn" : "", html: `🎚 ${esc(j.title || j.name)} · ${esc(j.state || "")}`, go: j.need === "click" ? "aup:retry" : "#/settings?tab=computer", keep: !done, aup: done ? j.uuid : null }); }
     // × hides an item until it changes (a new date or amount makes it a new item); dismissals are yours alone
     const hx = (() => { try { return JSON.parse(Store.lsGet("lr-heads-x") || "{}"); } catch (e) { return {}; } })(), hk = h => h.html.replace(/<[^>]+>/g, "").trim();
     const shown = heads.filter(h => h.keep || !hx[hk(h)]), hidden = heads.length - shown.length;
-    const headCard = `<div class="dt-card"><div class="dt-label">Heads up</div>${shown.length ? shown.slice(0, 7).map(h => `<div class="head-row ${h.cls}" data-go="${esc(h.go)}"><span style="flex:1">${h.html}</span>${h.keep ? "" : `<button class="head-x" data-headx="${esc(hk(h))}" title="Dismiss" aria-label="Dismiss">×</button>`}</div>`).join("") + (shown.length > 7 ? `<div class="dt-empty"><a href="#/almanac">${shown.length - 7} more on the Almanac</a></div>` : "") : `<div class="dt-empty">All quiet.</div>`}${hidden ? `<div class="dt-empty"><button class="lnk" data-headback>Show ${hidden} dismissed</button></div>` : ""}</div>`;
+    const clearable = shown.filter(h => !h.keep);
+    const headCard = `<div class="dt-card"><div class="dt-label row" style="align-items:baseline">Heads up${clearable.length > 1 ? `<div class="spacer"></div><button class="lnk small" data-headall="${esc(JSON.stringify({ x: clearable.filter(h => !h.aup).map(hk), a: clearable.filter(h => h.aup).map(h => h.aup) }))}" title="Dismiss everything here except Auphonic jobs still on their way">Clear all</button>` : ""}</div>${shown.length ? shown.slice(0, 7).map(h => `<div class="head-row ${h.cls}" data-go="${esc(h.go)}"><span style="flex:1">${h.html}</span>${h.keep ? "" : h.aup ? `<button class="head-x" data-headaup="${esc(h.aup)}" title="Stop watching this Auphonic job (the file stays in your Auphonic account)" aria-label="Dismiss">×</button>` : `<button class="head-x" data-headx="${esc(hk(h))}" title="Dismiss" aria-label="Dismiss">×</button>`}</div>`).join("") + (shown.length > 7 ? `<div class="dt-empty"><a href="#/almanac">${shown.length - 7} more on the Almanac</a></div>` : "") : `<div class="dt-empty">All quiet.</div>`}${hidden ? `<div class="dt-empty"><button class="lnk" data-headback>Show ${hidden} dismissed</button></div>` : ""}</div>`;
     const ring = (id, label, sub) => `<div class="ring" id="${id}"><svg width="64" height="64" viewBox="0 0 64 64"><circle class="trk" cx="32" cy="32" r="28.5" stroke-width="7"/><circle class="arc" cx="32" cy="32" r="28.5" stroke-width="7" transform="rotate(-90 32 32)" stroke-dasharray="179.07" stroke-dashoffset="179.07"/></svg><div class="ctr">—</div><div class="lbl">${label}</div><div class="sub">${sub}</div></div>`;
     const cb = (() => { try { return JSON.parse(Store.lsGet("lr-combo-best") || "null"); } catch (e) { return null; } })();
     const todayCard = `<div class="dt-card"><div class="dt-label">Today${meName ? " · " + esc(meName) : ""}</div><div class="rings">
@@ -438,6 +441,13 @@
     $$("[data-go]").forEach(el => el.onclick = async () => { if (el.dataset.go === "aup:retry") { await LRAuphonic.retry(); render(); return; } location.hash = el.dataset.go; });
     $$("[data-headx]").forEach(b => b.onclick = e => { e.stopPropagation(); let x = {}; try { x = JSON.parse(Store.lsGet("lr-heads-x") || "{}"); } catch (er) {} x[b.dataset.headx] = new Date().toISOString().slice(0, 10); Store.lsSet("lr-heads-x", JSON.stringify(x)); viewLibrary(); });
     { const hb = $("[data-headback]"); if (hb) hb.onclick = () => { Store.lsSet("lr-heads-x", "{}"); viewLibrary(); }; }
+    $$("[data-headaup]").forEach(b => b.onclick = e => { e.stopPropagation(); if (window.LRAuphonic) LRAuphonic.remove(b.dataset.headaup); viewLibrary(); });
+    { const ha = $("[data-headall]"); if (ha) ha.onclick = () => {
+      let x = {}; try { x = JSON.parse(Store.lsGet("lr-heads-x") || "{}"); } catch (er) {} const day = new Date().toISOString().slice(0, 10);
+      let all = { x: [], a: [] }; try { all = JSON.parse(ha.dataset.headall); } catch (er) {}
+      all.x.forEach(k => { x[k] = day; }); Store.lsSet("lr-heads-x", JSON.stringify(x));
+      all.a.forEach(u => { if (window.LRAuphonic) LRAuphonic.remove(u); });
+      viewLibrary(); }; }
     $$("[data-star]").forEach(el => el.onclick = async e => { e.stopPropagation(); const b = Store.byId(el.dataset.star);
       if (b.titleId && LL.tById(b.titleId)) { const t = LL.tById(b.titleId), on = !t.starred; for (const o of LL.S.titles.filter(x => x.starred && x.id !== t.id)) await LL.patch("titles", o.id, { starred: false }); await LL.patch("titles", t.id, { starred: on }); toast(on ? "⭐ " + (t.short || t.name) + " goes first, deadlines permitting." : "Star removed."); }
       else { const on = !b.star; Store.books.forEach(x => { if (x.star && x !== b) { x.star = false; Store.saveBook(x); } }); b.star = on; Store.saveBook(b); }
