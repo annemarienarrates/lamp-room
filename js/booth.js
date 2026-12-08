@@ -108,6 +108,7 @@
   async function mix() { return LRAudio.mixer(await dir(), B.audio, trackSet(), { tone: await toneBuf() }); }
 
   async function openChapter(ci) {
+    if (B.busy === "send") { toast("Sending your lines… the chapter changes once it's done."); while (B && B.busy === "send") await new Promise(r => setTimeout(r, 200)); if (!B) return; }
     if (B.rec) await stopRecording();
     B.player.stop();
     B.ci = ci; B.chap = B.book.chapters[ci];
@@ -2070,9 +2071,11 @@
     // a shared book: the lines must reach the shared folder, so unlock it now, while the click still counts (Chrome forgets the
     // permission after a restart, and only asks with a click). If it won't unlock, the lines still go to your Library, and you're told.
     const shOk = !B.book.shared || !!(await Store.sharedHandle(B.book, true));
+    // the send belongs to the chapter it started on, even if you move on while it cuts (and moving on waits for it)
+    const ch = B.chap, ci = B.ci, who = B.readingAs, aud = B.audio;
     B.busy = "send"; renderSide();
     try {
-      const render = await mix(), E = await envelope(render, L), A = B.audio.anchors || [];
+      const render = await mix(), E = await envelope(render, L), A = aud.anchors || [];
       const heardAt = w => { const p = A.find(p => p[1] > w); return p ? p[0] : null; };
       // where each run sits in my recording, from my word timing; refined to the pauses around it
       const spans = runs.map(x => ({ x, a: heardAt(x.from), b: heardAt(x.to) }));
@@ -2088,7 +2091,7 @@
       // ✂ marks from C (one after each line) decide the cuts: LRCuts gives each piece between marks to its line (a retake
       // uses the last take; a line marked in the middle is kept whole; a line with no timing takes the free piece
       // between its neighbours, or a share of it cut at its pauses). Lines it can't place keep their word timing.
-      const cuts = [...new Set(B.audio.markers.filter(m => m.cut).map(m => +m.t.toFixed(2)))].sort((a, b) => a - b).filter((t, k, a) => !k || t - a[k - 1] > 0.05);
+      const cuts = [...new Set(aud.markers.filter(m => m.cut).map(m => +m.t.toFixed(2)))].sort((a, b) => a - b).filter((t, k, a) => !k || t - a[k - 1] > 0.05);
       let byMarks = 0; const retakes = [], splits = [], hows = {};
       if (cuts.length && window.LRCuts) {
         const bounds = [0].concat(cuts.filter(t => t > 0.05 && t < L - 0.05), [L]), pieces = [];
@@ -2122,7 +2125,7 @@
       // A re-send never reuses a file name and never deletes lines.json: Drive trips over a file deleted and written
       // again under the same name (it makes "line-008 (1).wav" and can lose the index). New lines go under a fresh
       // prefix, lines.json is overwritten in place, and only then are the old files cleared away.
-      const d = await Store.duetDir(B.book, B.chap, B.readingAs, true), sh = await Store.sharedLinesDir(B.book, B.chap, B.readingAs, true);
+      const d = await Store.duetDir(B.book, ch, who, true), sh = await Store.sharedLinesDir(B.book, ch, who, true);
       copyTo = [copyTo, sh].filter(Boolean);
       const R = LRAudio.RATE, lines = [], tag = Date.now().toString(36);
       for (let i = 0; i < out.length; i++) {
@@ -2133,7 +2136,7 @@
         lines.push({ n, file, from: o.x.from, to: o.x.to, text: o.x.text, dur: +(o.b - o.a).toFixed(4), hin: +hin.toFixed(4), hout: +hout.toFixed(4), guess: !!o.guess });
         busyNote("Cutting line " + n + " / " + out.length);
       }
-      const pack = { v: 1, book: B.book.title, bookId: B.book.id, chapter: B.chap.title, chapterId: B.chap.id, reader: B.readingAs, made: new Date().toISOString(), rate: R, lines };
+      const pack = { v: 1, book: B.book.title, bookId: B.book.id, chapter: ch.title, chapterId: ch.id, reader: who, made: new Date().toISOString(), rate: R, lines };
       for (const dd of [d].concat(copyTo)) { const fh = await dd.getFileHandle("lines.json", { create: true }), w = await fh.createWritable(); await w.write(JSON.stringify(pack, null, 1)); await w.close(); }
       const keep = new Set(["lines.json"].concat(lines.map(l => l.file)));
       for (const dd of [d].concat(copyTo)) {
@@ -2146,10 +2149,10 @@
         }
         for (const n of old) await dd.removeEntry(n).catch(() => {});
       }
-      const where = sh ? "the shared folder ▸ Lines ▸ " + B.chap.title + " ▸ " + B.readingAs : B.book.shared ? "your Library only" : "the Library";
-      B.sent = { where, shOk: !B.book.shared || !!sh, ci: B.ci, n: lines.length, guessed: lines.filter(l => l.guess).length, missing: runs.length - lines.length, when: Date.now(), marks: cuts.length, byMarks, byTiming: lines.length - byMarks, retakes, splits, hows };
-      if (B.book.shared && !sh) notice("⚠️ Not in the shared folder: " + lines.length + " lines were saved in your Library only, so " + (Prep.readerOf("n", B.chap, B.book) || "the lead") + " can't get them. " + (shOk ? "The shared folder couldn't be written to." : "This computer hasn't unlocked the book's shared folder.") + " Open 📦 Shared, connect the folder, then press Send my lines again.");
-      else celebrateOrToast(lines.length + " LINES SENT", "to " + (Prep.readerOf("n", B.chap, B.book) || "the lead") + " · " + B.chap.title + " · in " + where);
+      const where = sh ? "the shared folder ▸ Lines ▸ " + ch.title + " ▸ " + who : B.book.shared ? "your Library only" : "the Library";
+      B.sent = { where, shOk: !B.book.shared || !!sh, ci: ci, n: lines.length, guessed: lines.filter(l => l.guess).length, missing: runs.length - lines.length, when: Date.now(), marks: cuts.length, byMarks, byTiming: lines.length - byMarks, retakes, splits, hows };
+      if (B.book.shared && !sh) notice("⚠️ Not in the shared folder: " + lines.length + " lines were saved in your Library only, so " + (Prep.readerOf("n", ch, B.book) || "the lead") + " can't get them. " + (shOk ? "The shared folder couldn't be written to." : "This computer hasn't unlocked the book's shared folder.") + " Open 📦 Shared, connect the folder, then press Send my lines again.");
+      else celebrateOrToast(lines.length + " LINES SENT", "to " + (Prep.readerOf("n", ch, B.book) || "the lead") + " · " + ch.title + " · in " + where);
     } catch (e) { console.error(e); toast("Sending failed: " + e.message); }
     if (B) { B.busy = null; busyNote(""); renderSide(); }
   }
@@ -2186,7 +2189,11 @@
           try { const dd = await get(); if (!dd) { if (label === "the shared folder" && B.book.shared && !Store.sharedOpen[B.book.id]) log.push("the shared folder: locked on this computer (open 📦 Shared and connect it, or press Re-splice / Bring in to unlock it)"); if (label === "the Library") log.push("the Library: no folder for " + r + " in this chapter yet"); continue; } const sub = []; const pk = await readPack(dd, sub); log.push(label + ": " + sub.join("; ")); if (pk && (!pack || pk.made > pack.made)) { d = dd; pack = pk; } }
           catch (e) { if (label === "the Library") log.push("the Library: no folder for " + r + " in this chapter yet"); }
         }
-        if (pack && pack.chapterId && pack.chapterId !== B.chap.id) log.push("that send is for another chapter (" + (pack.chapter || "?") + ")");
+        if (pack && pack.chapterId && pack.chapterId !== B.chap.id) {
+          const rs = theirRuns().filter(x => x.r === r), hits = pack.lines.filter(l => rs.some(z => z.text === l.text)).length;
+          if (hits >= Math.max(1, Math.ceil(pack.lines.length * 0.6))) { log.push("stamped " + (pack.chapter || "?") + " but its lines are this chapter's (" + hits + " of " + pack.lines.length + " match), so taken"); pack.chapterId = B.chap.id; }
+          else log.push("that send is for another chapter (" + (pack.chapter || "?") + ")");
+        }
         (B.look = B.look || {})[r] = { ci: B.ci, text: log.join(" · ") };
       }
       if (!d || !pack || (pack.chapterId && pack.chapterId !== B.chap.id && !picked)) continue;
@@ -4150,5 +4157,5 @@
 
   window.Booth = { open, close, get state() { return B; }, ACTIONS, keyLabel: a => kl(a) };
   // Test hooks exist only in ?test mode, so the everyday app carries no back door.
-  if (/[?&]test\b/.test(location.search)) window.Booth._test = { dir: () => dir(), pkFromScript, pkLoadScript, pkDefaultName, pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, proofChapter, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, learnTone, addSpace, drawWave,  castDrop, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, gainSel, acxCheck, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, flub, punchAt, insertAt, leadStatus, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
+  if (/[?&]test\b/.test(location.search)) window.Booth._test = { dir: () => dir(), pkFromScript, pkLoadScript, pkDefaultName, pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, proofChapter, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, learnTone, addSpace, drawWave,  castDrop, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, gainSel, acxCheck, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, flub, punchAt, insertAt, leadStatus, openChapter, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
 })();

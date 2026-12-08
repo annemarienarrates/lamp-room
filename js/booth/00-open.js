@@ -110,6 +110,7 @@
   async function mix() { return LRAudio.mixer(await dir(), B.audio, trackSet(), { tone: await toneBuf() }); }
 
   async function openChapter(ci) {
+    if (B.busy === "send") { toast("Sending your lines… the chapter changes once it's done."); while (B && B.busy === "send") await new Promise(r => setTimeout(r, 200)); if (!B) return; }
     if (B.rec) await stopRecording();
     B.player.stop();
     B.ci = ci; B.chap = B.book.chapters[ci];
