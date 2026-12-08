@@ -309,7 +309,11 @@ function render(){
   compute();
   if(!LLV.el||!document.body.contains(LLV.el)){LLV.onChange&&LLV.onChange();return;}
   const body={almanac:viewAlmanac,titles:()=>viewTitles()+'<div style="margin-top:28px">'+viewRates()+'</div><div style="margin-top:34px">'+viewPipeline()+'</div>',pipeline:viewPipeline,worklog:viewLog,ledger:viewLedger,guide:viewGuide,setup:viewSettings}[S.tab]();
+  // a redraw (something saved elsewhere, a file changed on disk) keeps whatever you're typing: the boxes with an id
+  // keep their text, and the one you're in keeps its focus and caret
+  const kept=[...LLV.el.querySelectorAll('textarea[id],input[id]:not([type=checkbox]):not([type=radio]):not([type=file])')].filter(x=>x.value!==x.defaultValue).map(x=>({id:x.id,v:x.value,f:document.activeElement===x,a:x.selectionStart,b:x.selectionEnd}));
   LLV.el.innerHTML=body;
+  for(const k of kept){const x=document.getElementById(k.id);if(!x||x.tagName==='INPUT'&&x.type!=='text'&&x.type!=='search'&&x.type!=='number'&&x.type!=='date')continue;x.value=k.v;if(k.f){x.focus();try{x.setSelectionRange(k.a,k.b);}catch(e){}}}
   afterRender();LLV.decorate&&LLV.decorate(LLV.el);
 }
 function bannerHTML(){

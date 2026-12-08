@@ -6,6 +6,7 @@
 (function () {
   "use strict";
   const NEWS = [
+    { id: "2026-12-08a", roles: ["team"], title: "Fewer Drive copies, and safer ones", body: "Saves are gathered so each file is written at most once every few seconds, which is what stops Google Drive making “(1)” copies. When Drive does shuffle a file, the Lamp Room puts your latest work back under the right name, and never takes an older copy for someone's new work. A note half-typed in the Daybook also survives the page redrawing." },
     { id: "2026-12-03b", roles: ["team"], title: "Cast members found by name", body: "Someone reading a cast slot (Cast 1, Cast 2…) that the book's cast list names now finds their lines in the Booth. It used to tell them they had none. The Lead's Booth names them too, instead of the slot." },
     { id: "2026-12-03a", roles: ["team"], title: "Names from your own Library", body: "The planner, ledger and help now take their two names from Settings ▸ Who works in this Library (an empty second place reads Narrator 2). A co-narrator on their own computer sees their own name, not yours." },
     { id: "2026-12-02g", roles: ["team"], title: "🎭 Take over a part", body: "Pickups ▸ My pickup list ▸ 📄 From a character script (or a script already on the book): every line of that character, in script order, with its scene and tone. Record them through, then Save makes ONE file named for the character, with the list of where each line starts. Your chapters aren't touched." },

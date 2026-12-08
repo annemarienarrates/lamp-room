@@ -16,9 +16,12 @@ if subprocess.run([sys.executable, os.path.join(HERE, "tools", "build_booth.py")
 
 names = sys.argv[1:] or sorted((f[:-3] for f in os.listdir(TESTS) if re.match(r"e2e\d+\.py$", f)), key=lambda n: int(n[3:]))
 
-def bad(out):
-    if "Traceback" in out: return "crashed"
-    for m in re.finditer(r"^(?:ERRORS?|ERR):?\s*(\[.*)$", out, re.M):
+def bad(out, code=0):
+    if "Traceback" in out or re.search(r"^\w*Error: ", out, re.M): return "crashed"
+    if code: return "exited with code " + str(code)
+    found = list(re.finditer(r"^(?:ERRORS?|ERR):?\s*(\[.*)$", out, re.M))
+    if not found: return "never reported its results"          # a test that didn't get as far as checking anything hasn't passed
+    for m in found:
         if m.group(1).strip() != "[]": return "page errors: " + m.group(1)[:300]
     return None
 
@@ -26,11 +29,11 @@ def run(n):
     t = time.time()
     try:
         p = subprocess.run([sys.executable, n + ".py"], cwd=TESTS, capture_output=True, text=True, timeout=420)
-        out = p.stdout + p.stderr
+        out, code = p.stdout + p.stderr, p.returncode
     except subprocess.TimeoutExpired:
-        out = "Traceback: timed out"
+        out, code = "Traceback: timed out", 1
     open(os.path.join("/tmp", "lr-" + n + ".log"), "w").write(out)
-    return n, bad(out), round(time.time() - t)
+    return n, bad(out, code), round(time.time() - t)
 
 with ThreadPoolExecutor(max_workers=int(os.environ.get("LR_JOBS", "4"))) as ex:
     results = list(ex.map(run, names))

@@ -113,6 +113,12 @@
     // Google Drive renames a file to "name (1).json" when two writes collide. Read whichever copy is newest,
     // and make sure the next save writes the proper name again.
     conflicts: [],
+    // of Drive's copies, the one holding exactly what this computer last wrote comes first (Drive can put an older
+    // version back under the proper name, with a fresh date); otherwise the newest
+    async mineFirst(copies, path) {
+      const mine = this._written[path]; if (mine == null || copies.length < 2) return;
+      for (let i = 0; i < copies.length; i++) { let t = null; try { t = await copies[i].f.text(); } catch (e) {} if (t === mine) { if (i) copies.unshift(copies.splice(i, 1)[0]); return; } }
+    },
     async newestOf(dir, base, ext) {
       const re = new RegExp("^" + base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?: \\(\\d+\\))?" + ext.replace(".", "\\.") + "$");
       const found = [];
@@ -136,6 +142,7 @@
     async readBook(h, folder) {
       const copies = await this.newestOf(h, "book", ".json");
       if (!copies.length) return null;
+      await this.mineFirst(copies, folder + "/book.json");
       const pick = copies[0], t = await pick.f.text();
       if (pick.n === "book.json") { this._written[folder + "/book.json"] = t; this._seen[folder + "/book.json"] = pick.f.lastModified; }
       else delete this._written[folder + "/book.json"];          // the next save writes book.json again
@@ -150,6 +157,7 @@
         }
         for (const base in groups) {
           const copiesP = await this.newestOf(pd, base.replace(/\.json$/, ""), ".json"); if (!copiesP.length) continue;
+          await this.mineFirst(copiesP, folder + "/people/" + base);
           const pk = copiesP[0], pt = await pk.f.text(), path = folder + "/people/" + base;
           if (pk.n === base) { this._written[path] = pt; this._seen[path] = pk.f.lastModified; } else { delete this._written[path]; b._repair = true; }
           if (copiesP.length > 1 || pk.n !== base) this.conflicts.push({ folder, file: "people/" + base, used: pk.n, others: await this.tidyCopies(pd, pk, pt, copiesP.slice(1), false) });
@@ -198,24 +206,83 @@
       }
       return { shared, people };
     },
-    async writeIfChanged(dir, name, path, text) {
-      if (this._written[path] === text) return false;
-      await writeFile(dir, name, text); this._written[path] = text;
-      try { this._seen[path] = (await (await dir.getFileHandle(name)).getFile()).lastModified; } catch (e) {}
-      return true;
+    // Writing a file the same few seconds after the last write is what makes Google Drive keep "Name (1).json" copies:
+    // Chrome saves by swapping in a fresh file, and Drive, still uploading the last one, keeps both. So each file is
+    // written at most once every few seconds; a burst of edits becomes one write of the latest. "now" (a flush, a
+    // send, leaving the page) writes straight away.
+    _lastW: {}, _pendW: {}, COOL: 3000,
+    async writeIfChanged(dir, name, path, text, now) {
+      const p = this._pendW[path];
+      if (this._written[path] === text) { if (p) { clearTimeout(p.timer); delete this._pendW[path]; } return false; }
+      const gap = Date.now() - (this._lastW[path] || 0);
+      if (!now && gap < this.COOL) {
+        const q = p || (this._pendW[path] = {}); q.dir = dir; q.name = name; q.text = text;
+        if (!q.timer) q.timer = setTimeout(() => this._flushW(path).catch(e => console.warn("write", e)), this.COOL - gap);
+        return true;
+      }
+      await this._doWrite(dir, name, path, text); return true;
     },
-    async writeBook(book) {
+    async _doWrite(dir, name, path, text) {
+      const p = this._pendW[path]; if (p) { clearTimeout(p.timer); delete this._pendW[path]; }
+      await writeFile(dir, name, text); this._written[path] = text; this._lastW[path] = Date.now();
+      try { this._seen[path] = (await (await dir.getFileHandle(name)).getFile()).lastModified; } catch (e) {}
+      this._tidySoon(dir, name, path);
+    },
+    async _flushW(path) { const p = this._pendW[path]; if (!p) return; delete this._pendW[path]; if (this._written[path] !== p.text) await this._doWrite(p.dir, p.name, path, p.text); },
+    // everything waiting: saves on their timers, then files in their cooldown (leaving the page, a send, closing a book)
+    async flushAll() {
+      for (const id of Object.keys(this._runs || {})) { clearTimeout(this._timers[id]); const r = this._runs[id]; delete this._runs[id]; delete this._timers[id]; await r(true).catch(() => {}); }
+      for (const k of Object.keys(this._pendW)) await this._flushW(k).catch(e => console.warn("write", e));
+    },
+    // a few seconds after a write: a Drive copy of the file that holds exactly what this computer just wrote is ours.
+    // The proper name gets that text (Drive sometimes puts an older version back under it) and the copy goes.
+    // A copy that differs is never touched.
+    // Drive put a different version under the proper name and what this computer last wrote is in a "Name (n).json"
+    // beside it: that's Drive's shuffle, not someone's new work. The proper name gets our text back, the copy goes.
+    async driveShuffled(dir, name, path) {
+      const mine = this._written[path]; if (mine == null || /\(\d+\)\.json$/.test(name)) return false;
+      try {
+        const base = name.replace(/\.json$/, ""), re = new RegExp("^" + base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + " \\(\\d+\\)\\.json$");
+        for await (const [n, fh] of dir.entries()) {
+          if (fh.kind !== "file" || !re.test(n)) continue;
+          if (await (await fh.getFile()).text() !== mine) continue;
+          await writeFile(dir, name, mine); this._lastW[path] = Date.now();
+          try { this._seen[path] = (await (await dir.getFileHandle(name)).getFile()).lastModified; } catch (e) {}
+          await dir.removeEntry(n).catch(() => {}); return true;
+        }
+      } catch (e) {}
+      return false;
+    },
+    _tidyT: {},
+    _tidySoon(dir, name, path) {
+      clearTimeout(this._tidyT[path]);
+      this._tidyT[path] = setTimeout(async () => {
+        delete this._tidyT[path];
+        try {
+          const base = name.replace(/\.json$/, ""), re = new RegExp("^" + base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + " \\(\\d+\\)\\.json$"), mine = this._written[path];
+          if (mine == null || this._pendW[path]) return;
+          for await (const [n, fh] of dir.entries()) {
+            if (fh.kind !== "file" || !re.test(n)) continue;
+            const t = await (await fh.getFile()).text(); if (t !== mine) continue;
+            let cur = null; try { cur = await (await (await dir.getFileHandle(name)).getFile()).text(); } catch (e) {}
+            if (cur !== mine) { await writeFile(dir, name, mine); this._lastW[path] = Date.now(); try { this._seen[path] = (await (await dir.getFileHandle(name)).getFile()).lastModified; } catch (e) {} }
+            await dir.removeEntry(n).catch(() => {});
+          }
+        } catch (e) {}
+      }, 6000);
+    },
+    async writeBook(book, now) {
       const d = await this.bookDir(book), { shared, people } = this.splitBook(book);
       const sharedText = JSON.stringify(shared, null, 1);
       // "updated" changes on every save; only count it as a change when something else did
       const prev = this._written[book.folder + "/book.json"];
       if (book._sharedStale) { /* the other computer changed the book's text, parts or credits: theirs stands until this copy is read again */ }
-      else if (prev) { try { const o = JSON.parse(prev); o.updated = shared.updated; if (JSON.stringify(o, null, 1) === sharedText) { /* nothing shared changed */ } else await this.writeIfChanged(d, "book.json", book.folder + "/book.json", sharedText); } catch (e) { await this.writeIfChanged(d, "book.json", book.folder + "/book.json", sharedText); } }
-      else await this.writeIfChanged(d, "book.json", book.folder + "/book.json", sharedText);
+      else if (prev) { try { const o = JSON.parse(prev); o.updated = shared.updated; if (JSON.stringify(o, null, 1) === sharedText) { /* nothing shared changed */ } else await this.writeIfChanged(d, "book.json", book.folder + "/book.json", sharedText, now); } catch (e) { await this.writeIfChanged(d, "book.json", book.folder + "/book.json", sharedText, now); } }
+      else await this.writeIfChanged(d, "book.json", book.folder + "/book.json", sharedText, now);
       const names = Object.keys(people);
       if (names.length) {
         const pd = await d.getDirectoryHandle("people", { create: true });
-        for (const n of names) await this.writeIfChanged(pd, safeFolder(n) + ".json", book.folder + "/people/" + safeFolder(n) + ".json", JSON.stringify(people[n], null, 1));
+        for (const n of names) await this.writeIfChanged(pd, safeFolder(n) + ".json", book.folder + "/people/" + safeFolder(n) + ".json", JSON.stringify(people[n], null, 1), now);
       }
     },
     // shared settings from the folder, then this person's own look & feel on top
@@ -257,13 +324,14 @@
     saveBook(book, now) {
       book.updated = new Date().toISOString();
       clearTimeout(this._timers[book.id]);
-      const run = async () => {
-        delete this._timers[book.id];
-        try { await this.writeBook(book); this.lastError = null; document.dispatchEvent(new CustomEvent("lr-saved", { detail: book })); if (book.shared && book.sharedOwner === this.me() && this.sharedOpen[book.id]) this.writeProject(book).catch(e => console.warn("project", e)); }
+      const run = async (flush) => {
+        delete this._timers[book.id]; if (this._runs) delete this._runs[book.id];
+        try { await this.writeBook(book, now || flush); this.lastError = null; document.dispatchEvent(new CustomEvent("lr-saved", { detail: book })); if (book.shared && book.sharedOwner === this.me() && this.sharedOpen[book.id]) this.writeProject(book).catch(e => console.warn("project", e)); }
         catch (e) { this.lastError = e; document.dispatchEvent(new CustomEvent("lr-save-error", { detail: e })); }
       };
       if (now) return run();
-      this._timers[book.id] = setTimeout(run, 400);
+      (this._runs = this._runs || {})[book.id] = run;
+      this._timers[book.id] = setTimeout(() => run(), 400);
     },
     async createBook(book, originalFile) {
       const booksDir = await this.root.getDirectoryHandle("Books", { create: true });
@@ -514,7 +582,7 @@
       if (!this.root || this._checking) return [];
       this._checking = true; const changed = [];
       try {
-        const look = async (dir, name, path) => { try { const f = await (await dir.getFileHandle(name)).getFile(); if (this._seen[path] && f.lastModified > this._seen[path]) { const t = await f.text(); this._seen[path] = f.lastModified; if (t !== this._written[path]) { this._written[path] = t; return t; } } else if (!this._seen[path]) { this._seen[path] = f.lastModified; const t = await f.text(); if (t !== this._written[path]) { this._written[path] = t; return t; } } } catch (e) {} return null; };
+        const look = async (dir, name, path) => { try { const f = await (await dir.getFileHandle(name)).getFile(); if (this._seen[path] && f.lastModified > this._seen[path]) { const t = await f.text(); this._seen[path] = f.lastModified; if (t !== this._written[path]) { if (await this.driveShuffled(dir, name, path)) return null; this._written[path] = t; return t; } } else if (!this._seen[path]) { this._seen[path] = f.lastModified; const t = await f.text(); if (t !== this._written[path]) { this._written[path] = t; return t; } } } catch (e) {} return null; };
         // books (new folders too)
         const booksDir = await this.root.getDirectoryHandle("Books", { create: true });
         for await (const [name, h] of booksDir.entries()) {
@@ -568,7 +636,8 @@
       }, 3000);
       setInterval(() => { if (document.visibilityState === "visible") this.checkExternal().catch(() => {}); }, 20000);
       window.addEventListener("focus", () => this.checkExternal().catch(() => {}));
-      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") this.checkExternal().catch(() => {}); });
+      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") this.checkExternal().catch(() => {}); else this.flushAll().catch(() => {}); });
+      window.addEventListener("pagehide", () => { this.flushAll().catch(() => {}); });
     },
 
     // ---- duet lines: <Library>/Books/<book>/duet/<chapter id>/<reader>/ (lines.json + one WAV per line).
