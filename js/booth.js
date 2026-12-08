@@ -2067,23 +2067,40 @@
         const merged = segs.filter(s => s[1] - s[0] > 0.25);
         spans.forEach((s, i) => { if (s.a == null || s.b == null) { const g = merged[i]; if (g) { s.a = g[0] + 0.3; s.b = g[1] - 0.05; s.guess = true; } } });
       }
-      // ✂ marks from C: when there's one between every line, they decide the cuts outright
-      const cuts = B.audio.markers.filter(m => m.cut).map(m => m.t).sort((a, b) => a - b);
+      // ✂ marks from C (one after each line) decide the cuts. The marks split the recording into pieces; each piece
+      // belongs to the line whose words follow-along heard in it (or, with no word timing, the pieces go to the lines
+      // in order when there's one per line). A line with one piece is cut at its marks; with two or more (a flub, then
+      // a retake) the last take is used; a piece with nothing heard in it is left out. Lines with no marks around
+      // them keep their word timing.
+      const cuts = [...new Set(B.audio.markers.filter(m => m.cut).map(m => +m.t.toFixed(2)))].sort((a, b) => a - b).filter((t, k, a) => !k || t - a[k - 1] > 0.05);
+      let byMarks = 0; const retakes = [];
       if (cuts.length) {
-        const bounds = [0].concat(cuts, [L]), segs = [];
-        for (let i = 0; i < bounds.length - 1; i++) {
-          let f = Math.round(bounds[i] / 0.01), l = Math.round(bounds[i + 1] / 0.01) - 1; while (f < l && E.env[f] < E.thr) f++; while (l > f && E.env[l] < E.thr) l--;
-          if (l - f >= 15) segs.push([f * 0.01, (l + 1) * 0.01, bounds[i], bounds[i + 1]]);
+        const bounds = [0].concat(cuts.filter(t => t > 0.05 && t < L - 0.05), [L]), pieces = [];
+        for (let k = 0; k < bounds.length - 1; k++) {
+          const lo = bounds[k], hi = bounds[k + 1];
+          let f = Math.round(lo / 0.01), l = Math.min(E.env.length - 1, Math.round(hi / 0.01) - 1); while (f < l && E.env[f] < E.thr) f++; while (l > f && E.env[l] < E.thr) l--;
+          if (l - f < 15) continue;                                             // nothing said between these marks
+          const heard = new Map(); for (const [t, w] of A) if (t >= lo && t < hi) runs.forEach((x, ri) => { if (w >= x.from && w <= x.to + 1) heard.set(ri, (heard.get(ri) || 0) + 1); });
+          let ri = -1, most = 0; for (const [r, n] of heard) if (n > most) { most = n; ri = r; }
+          pieces.push({ lo, hi, a: f * 0.01, b: (l + 1) * 0.01, ri });
         }
-        if (segs.length === spans.length) spans.forEach((s, i) => { s.a = segs[i][0] + 0.3; s.b = segs[i][1] - 0.05; s.lo = segs[i][2]; s.hi = segs[i][3]; s.guess = false; s.cut = true; });
-        else spans.forEach(s => { if (s.a == null) return; const lo = cuts.filter(c => c <= s.a).pop(), hi = cuts.find(c => c >= s.b); if (lo != null) s.lo = lo; if (hi != null) s.hi = hi; });
+        // no word timing in the pieces at all: one piece per line, in order
+        if (pieces.every(p => p.ri < 0) && pieces.length === spans.length) pieces.forEach((p, k) => { p.ri = k; });
+        const byRun = new Map(); for (const p of pieces) if (p.ri >= 0) { if (!byRun.has(p.ri)) byRun.set(p.ri, []); byRun.get(p.ri).push(p); }
+        spans.forEach((s, ri) => {
+          const ps = byRun.get(ri);
+          if (ps && ps.length) {
+            const p = ps[ps.length - 1]; if (ps.length > 1) retakes.push(ri + 1);
+            s.a = p.a + 0.3; s.b = p.b - 0.05; s.lo = p.lo; s.hi = p.hi; s.guess = false; s.cut = true; byMarks++;
+          } else if (s.a != null) { const lo = cuts.filter(c => c <= s.a).pop(), hi = cuts.find(c => c >= s.b); if (lo != null) s.lo = lo; if (hi != null) s.hi = hi; }
+        });
       }
       const out = [];
       spans.forEach((s, i) => {
         if (s.a == null) return;
-        const prevEnd = i ? (out.length ? out[out.length - 1].b : 0) : 0, nextA = spans.slice(i + 1).find(z => z.a != null);
+        const prevEnd = s.cut ? s.lo : i ? (out.length ? out[out.length - 1].b : 0) : 0, nextA = s.cut ? null : spans.slice(i + 1).find(z => z.a != null);
         const a = Math.max(prevEnd, quietBack(E, Math.max(0, s.a - 0.35), 0.22, Math.max(prevEnd, s.a - 6)) - 0.12);
-        const b = Math.min(nextA ? nextA.a - 0.6 : L, quietFwd(E, Math.max(s.b - 0.15, a + 0.2), 0.38, Math.min(L, s.b + 6)) + 0.2);
+        const b = Math.min(s.cut ? s.hi : nextA ? nextA.a - 0.6 : L, quietFwd(E, Math.max(s.b - 0.15, a + 0.2), 0.38, Math.min(L, s.b + 6)) + 0.2);
         let a2 = Math.max(0, a), b2 = Math.min(L, Math.max(b, a + 0.25));
         if (s.lo != null) a2 = Math.max(a2, s.lo + 0.05); if (s.hi != null) b2 = Math.min(b2, s.hi - 0.03);
         out.push({ x: s.x, a: a2, b: Math.max(b2, a2 + 0.25), guess: s.guess });
@@ -2106,7 +2123,7 @@
       for (const dd of [d].concat(copyTo)) { const fh = await dd.getFileHandle("lines.json", { create: true }), w = await fh.createWritable(); await w.write(JSON.stringify(pack, null, 1)); await w.close(); }
       const keep = new Set(["lines.json"].concat(lines.map(l => l.file)));
       for (const dd of [d].concat(copyTo)) { const old = []; for await (const [name, h] of dd.entries()) if (h.kind === "file" && !keep.has(name) && /\.(wav|peaks2|json)$/i.test(name)) old.push(name); for (const n of old) await dd.removeEntry(n).catch(() => {}); }
-      B.sent = { ci: B.ci, n: lines.length, guessed: lines.filter(l => l.guess).length, missing: runs.length - lines.length, when: Date.now() };
+      B.sent = { ci: B.ci, n: lines.length, guessed: lines.filter(l => l.guess).length, missing: runs.length - lines.length, when: Date.now(), marks: cuts.length, byMarks, byTiming: lines.length - byMarks, retakes };
       celebrateOrToast(lines.length + " LINES SENT", "to " + (Prep.readerOf("n", B.chap, B.book) || "the lead") + " · " + B.chap.title);
     } catch (e) { console.error(e); toast("Sending failed: " + e.message); }
     if (B) { B.busy = null; busyNote(""); renderSide(); }
@@ -2180,7 +2197,13 @@
   function takeNewList(r) { const d = duetData()[r]; if (!d || !d.next) return; pushUndo(); duetData()[r] = d.next; edited(); renderSide(); toast("👥 " + nm(r) + "'s new cuts are the list now. Your placed clips are as you left them."); }
   // take every one of their clips out of the chapter (closing the room each made) and splice the new cuts in afresh
   async function resplice(r) {
-    if (B.rec || B.busy) return; const d = duetData()[r]; if (!d) return;
+    if (B.rec || B.busy) return;
+    await bringLines(null, true);                // their newest send first: re-splicing what's already in is pointless
+    if (!B) return; const d = duetData()[r]; if (!d) return;
+    if (!d.next && !recutOf(r).length) {
+      notice("🔁 " + nm(r) + "'s clips in " + B.chap.title + " are already the cuts from their latest send (" + new Date(d.made).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + "). Nothing new to splice. When " + nm(r) + " sends again, you'll see “sent new cuts” here.");
+      return;
+    }
     if (!confirm("Take all of " + nm(r) + "'s clips out of this chapter and splice the new cuts in afresh? Any moves or fixes you made to their clips go; Undo brings them back.")) return;
     pushUndo(); if (d.next) duetData()[r] = d.next;
     // each line's old clip(s), latest line first, so taking one out and putting the new cut in never moves an earlier one
@@ -2220,7 +2243,7 @@
       return `<div class="bd-sec"><b>You're reading for ${esc(lead)}</b><div class="stu-note">${esc(lead)} narrates this chapter. Record your ${runs.length} line${runs.length === 1 ? "" : "s"} (${num(runs.reduce((a, x) => a + x.words, 0))} words) straight through, with a breath between lines. Then <b>Send</b>: each line is cut out by your word timing and the pauses around it, and lands in the shared Library where ${esc(lead)}'s Booth picks it up.</div>
           <div class="fx-chips"><button class="stu-btn stu-rec" data-p="send" ${dis} ${len() ? "" : "disabled"}>${B.busy === "send" ? "Sending…" : "📤 Send my lines"}</button></div>
           <details class="co-more"><summary>More…</summary><div class="fx-chips"><button class="stu-btn" data-p="sendcopy" ${dis} ${len() ? "" : "disabled"} title="Also save the lines in a folder you choose (to share another way)">Send + save a copy…</button></div><div class="stu-note">Only for a lead with their own Lamp Room on a book that isn't a shared project: the lines are also saved in a folder you choose, to send them another way. Otherwise Send is all it takes.</div></details>
-          ${s ? `<div class="co-chips"><span class="ok">${s.n} sent</span>${s.guessed ? `<span class="warn">${s.guessed} placed by pauses (no word timing)</span>` : ""}${s.missing ? `<span class="warn">${s.missing} not found in the recording</span>` : ""}</div>` : ""}</div>
+          ${s ? `<div class="co-chips"><span class="ok">${s.n} sent</span>${s.marks ? `<span class="ok">${s.byMarks} cut at your ✂ marks</span>${s.byTiming > 0 ? `<span class="warn" title="No ✂ mark after these lines: they were cut by word timing. Press C after each line (or add marks on the waveform) and send again.">${s.byTiming} by word timing</span>` : ""}${s.retakes && s.retakes.length ? `<span class="warn" title="Two or more takes between marks: the last one was used">Last take used on line${s.retakes.length === 1 ? "" : "s"} ${s.retakes.join(", ")}</span>` : ""}` : ""}${s.guessed ? `<span class="warn">${s.guessed} placed by pauses (no word timing)</span>` : ""}${s.missing ? `<span class="warn">${s.missing} not found in the recording</span>` : ""}</div>` : ""}</div>
         <div class="bd-sec"><b>Recorded somewhere else?</b><div class="stu-note">Bring in a file of your lines from Audition or anywhere: it's cut at the clicks, markers or pauses between lines, each piece matched to its line by the words, and laid on your track in order. Then it's yours to check and send like a Booth recording. Its words count toward your day; booth time doesn't.</div><div class="fx-chips"><button class="stu-btn" data-p="impmine" ${dis} ${runs.length ? "" : "disabled"}>${B.busy === "import" ? "Bringing in…" : "📥 Bring in my lines from a file…"}</button></div>
           <label class="check"><input type="checkbox" data-p2="castwords" ${Store.lsGet("lr-castwords") !== "0" ? "checked" : ""}> Match lines by their words (handles retakes, breaths and missed lines; the first time, it downloads its listening model)</label></div>
         <div class="bd-sec">${runs.length ? `<details class="co-list" data-colist ${coListOpen() ? "open" : ""}><summary><b>Your lines</b> <span class="muted">· ${runs.length}</span></summary>${runs.map((x, i) => `<div class="co-line"><span class="n">${i + 1}</span><span>${esc(qt(short(x.text, 18)))}</span><span></span></div>`).join("")}</details>` : `<b>Your lines</b><div class="stu-note">None in this chapter.</div>`}</div>`;
@@ -4025,5 +4048,5 @@
 
   window.Booth = { open, close, get state() { return B; }, ACTIONS, keyLabel: a => kl(a) };
   // Test hooks exist only in ?test mode, so the everyday app carries no back door.
-  if (/[?&]test\b/.test(location.search)) window.Booth._test = { pkFromScript, pkLoadScript, pkDefaultName, pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, proofChapter, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, learnTone, addSpace, drawWave,  castDrop, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, gainSel, acxCheck, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, flub, punchAt, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
+  if (/[?&]test\b/.test(location.search)) window.Booth._test = { dir: () => dir(), pkFromScript, pkLoadScript, pkDefaultName, pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, proofChapter, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, learnTone, addSpace, drawWave,  castDrop, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, gainSel, acxCheck, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, flub, punchAt, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
 })();
