@@ -59,6 +59,14 @@ async def main():
     print("placed Jack line; len", round(n0,2), "->", round(await pg.evaluate("Booth._test.len()"),2))
     # ask Jack for a pickup (prompt answered by dialog handler)
     await pg.click("[data-p='lask:0']"); await pg.wait_for_timeout(700)
+    # and a second one Jack will say isn't needed
+    ch2 = await pg.evaluate("Booth.state.book.chapters.findIndex((c,i)=>i>0 && c.included!==false && Booth._test.runsIn(c).some(x=>x.r==='Jack'))")
+
+    await pg.goto(U+f"#/booth/{bid}/{ch2}"); await pg.wait_for_function(f"Booth.state && Booth.state.ci==={ch2}", timeout=15000); await pg.wait_for_timeout(800)
+
+    await pg.evaluate("(async()=>{const r=Booth._test.runsIn(Booth.state.chap).find(x=>x.r==='Jack'); await Booth._test.askPickup(r,'');})()"); await pg.wait_for_timeout(600)
+
+    await pg.goto(U+f"#/booth/{bid}/0"); await pg.wait_for_function("Booth.state && Booth.state.ci===0", timeout=15000); await pg.wait_for_timeout(800)
     print("my asks:", await pg.evaluate("JSON.stringify(Booth._test.pkMine().map(q=>[q.to,q.text,q.note,q.status]))"))
     # Jack sits down
     await pg.evaluate("Store.setMe('Jack')"); await pg.wait_for_timeout(300)
@@ -71,6 +79,10 @@ async def main():
     await pg.screenshot(path="shots/c-jack-pickups.png")
     # a voice preset, so the pickup can wear it
     await pg.evaluate("(()=>{try{Store.settings.fxPresets={'Very Deep':{armed:[{k:'pitch',p:{semis:-3}}],chain:{}}}; window.__runs=0; const o=LRFx.runList; LRFx.runList=async(...a)=>{window.__runs++; return o(...a);}; return 'ok'}catch(e){return e.stack}})()")
+    skip_id = await pg.evaluate("Booth._test.pkMine ? Booth._test.pkForMe().find(q=>q.note==='').id : null")
+    await pg.click(f"[data-p='pkskip:{skip_id}']"); await pg.wait_for_timeout(500)
+    row = await pg.evaluate(f"(document.querySelector('[data-p=\"pkunskip:{skip_id}\"]')||{{}}).closest?.('.co-line')?.innerText||''"); print("not needed row:", row.replace(chr(10)," | "))
+    if "not needed" not in row: errs.append("Not needed should mark it, with a way back")
     await pg.click("[data-p^='pkrec:']"); await pg.wait_for_timeout(400)
     opts = await pg.evaluate("[...document.querySelectorAll('#pk-voice option')].map(o=>o.textContent)"); print("pickup voices:", opts)
     if "Preset · Very Deep" not in opts: errs.append("pickup recorder should offer my voice presets")
@@ -87,6 +99,7 @@ async def main():
     await pg.evaluate("Store.setMe('Anne')"); await pg.goto(U+"#/library"); await pg.wait_for_timeout(800)
     print("Anne heads up:", await pg.evaluate("[...document.querySelectorAll('.head-row')].map(e=>e.innerText).filter(t=>t.includes('pickup'))"))
     await pg.goto(U+f"#/booth/{bid}/0?tab=pickups"); await pg.wait_for_timeout(2500)
+    pkc = await pg.evaluate("Booth.state.audio.tracks.flatMap(t=>t.clips).filter(c=>c.pk).length")
     print("status:", await pg.evaluate("Booth._test.pkMine().map(q=>q.status)"), "| clip with pk:", await pg.evaluate("Booth.state.audio.tracks.flatMap(t=>t.clips).filter(c=>c.pk).map(c=>[c.file,+c.dur.toFixed(2),c.pk.old.file])"))
     await pg.screenshot(path="shots/c-anne-in.png")
     # where did it go? "go" jumps to the pickup and selects it; a pickup replaced later says so, with Put in again
@@ -116,5 +129,10 @@ async def main():
     await pg.evaluate(f"(async()=>Booth._test.castPickupDrop('Cast 1', await {FILE('cast1_pickups.wav','c1pk.wav')}))()"); await pg.wait_for_timeout(1500)
     print("statuses:", await pg.evaluate("JSON.stringify(Booth._test.pkMine().map(q=>[q.to,q.status]))"))
     await pg.goto(U+"#/help"); await pg.wait_for_timeout(400)
+    await pg.goto(U+f"#/booth/{bid}/{ch2}"); await pg.wait_for_function(f"Booth.state && Booth.state.ci==={ch2}", timeout=15000); await pg.wait_for_timeout(1800)
+    sts = await pg.evaluate("Booth._test.pkMine().map(q=>q.status)"); pk2 = await pg.evaluate("Booth.state.audio.tracks.flatMap(t=>t.clips).filter(c=>c.pk).length")
+    row2 = await pg.evaluate("[...document.querySelectorAll('.co-line')].map(e=>e.innerText).filter(t=>t.includes('not needed')).join(' / ')")
+    print("not needed, on Anne's side:", sts, pk2, row2.replace(chr(10)," | ")[:120])
+    if sts.count("skipped") != 1 or pk2 != 0: errs.append(f"the not-needed pickup should be settled with nothing replaced (got {sts}, {pk2} pickup clips)")
     print("ERRORS:", errs); await b.close()
 asyncio.run(main()); srv.terminate()

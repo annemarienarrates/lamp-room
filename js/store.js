@@ -207,6 +207,8 @@
       return { shared, people };
     },
     // Writing a file the same few seconds after the last write is what makes Google Drive keep "Name (1).json" copies:
+    // (only the book and people files, written constantly while you work, wait; small records that are read straight
+    // back after saving, the planner's and the pickup lists, are written at once: a read-back mustn't see an old copy)
     // Chrome saves by swapping in a fresh file, and Drive, still uploading the last one, keeps both. So each file is
     // written at most once every few seconds; a burst of edits becomes one write of the latest. "now" (a flush, a
     // send, leaving the page) writes straight away.
@@ -517,10 +519,10 @@
     },
     async llPut(coll, id, data) {
       const rec = Object.assign({}, data); delete rec.id;
-      if (coll === "config") { this.ll.config = rec; await this.writeIfChanged(await this.ledgerDir(), "config.json", "Ledger/config.json", JSON.stringify(rec, null, 1)); return true; }
+      if (coll === "config") { this.ll.config = rec; await this.writeIfChanged(await this.ledgerDir(), "config.json", "Ledger/config.json", JSON.stringify(rec, null, 1), true); return true; }
       const list = this.ll[coll], i = list.findIndex(x => x.id === id), full = Object.assign({}, rec, { id });
       if (i >= 0) list[i] = full; else list.push(full);
-      await this.writeIfChanged(await this.ledgerDir(coll), safeId(id) + ".json", "Ledger/" + coll + "/" + safeId(id) + ".json", JSON.stringify(rec, null, 1));
+      await this.writeIfChanged(await this.ledgerDir(coll), safeId(id) + ".json", "Ledger/" + coll + "/" + safeId(id) + ".json", JSON.stringify(rec, null, 1), true);
       return true;
     },
     // another app (the Writing Desk) may have written this record since we read it: take the file's copy first, so a patch never undoes that
@@ -682,14 +684,14 @@
     async loadAllPickups(track) { let dirty = false; for (const b of this.books) if (await this.loadPickups(b, track)) dirty = true; return dirty; },
     async savePickupReqs(book, asker, reqs) {
       const d = await this.pickupsDir(book, null, true), n = "from-" + safeFolder(asker) + ".json";
-      await this.writeIfChanged(d, n, book.folder + "/pickups/" + n, JSON.stringify({ v: 1, from: asker, reqs: reqs.map(r => { const x = Object.assign({}, r); delete x.asker; return x; }) }, null, 1));
+      await this.writeIfChanged(d, n, book.folder + "/pickups/" + n, JSON.stringify({ v: 1, from: asker, reqs: reqs.map(r => { const x = Object.assign({}, r); delete x.asker; return x; }) }, null, 1), true);
       await this.loadPickups(book);
     },
     async savePickupReply(book, reader, id, rec) {
       const d = await this.pickupsDir(book, reader, true), path = book.folder + "/pickups/" + safeFolder(reader) + "/replies.json";
       let j = {}; try { j = JSON.parse(await (await (await d.getFileHandle("replies.json")).getFile()).text()) || {}; } catch (e) {}
       if (rec) j[id] = rec; else delete j[id];
-      await this.writeIfChanged(d, "replies.json", path, JSON.stringify(j, null, 1));
+      await this.writeIfChanged(d, "replies.json", path, JSON.stringify(j, null, 1), true);
       await this.loadPickups(book);
     },
     pickupReqs(book) { return ((this.pickups[book.id] || {}).reqs) || []; },

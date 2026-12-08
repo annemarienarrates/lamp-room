@@ -113,6 +113,8 @@
       case "pzprev": await evenPauses(true); return renderSide();
       case "pzapply": return evenPauses(false);
       case "pkrec": { const q = pkForMe().find(z => z.id === x); if (q) pickupRecorder(q); return; }
+      case "pkskip": return skipPickup(x);
+      case "pkunskip": return skipPickup(x, true);
       case "pkcopy": return copyCastList(x);
       case "pkdrop": { const f = await pickAudioFile(); if (f) return castPickupDrop(x, f); return; }
       case "impmine": { const f = await pickAudioFile(); if (f) return importMine(f); return; }

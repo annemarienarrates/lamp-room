@@ -481,6 +481,8 @@
       case "pzprev": await evenPauses(true); return renderSide();
       case "pzapply": return evenPauses(false);
       case "pkrec": { const q = pkForMe().find(z => z.id === x); if (q) pickupRecorder(q); return; }
+      case "pkskip": return skipPickup(x);
+      case "pkunskip": return skipPickup(x, true);
       case "pkcopy": return copyCastList(x);
       case "pkdrop": { const f = await pickAudioFile(); if (f) return castPickupDrop(x, f); return; }
       case "impmine": { const f = await pickAudioFile(); if (f) return importMine(f); return; }
@@ -3893,6 +3895,13 @@
     renderSide();
   }
   function askPickupPrompt(run) { if (!run) return; const note = window.prompt("Pickup for " + run.r + ":\n“" + short(run.text, 20) + "”\n\nA note for them (optional):", ""); if (note === null) return; return askPickup(run, note.trim()); }
+  // the one asked: "not needed" (it's fine as it is, or already fixed) is a reply with no recording
+  async function skipPickup(id, undo) {
+    const q = pkForMe().find(z => z.id === id); if (!q) return;
+    if (undo) { const rep = Store.pickupReply(B.book, q); if (rep && rep.skip) await Store.savePickupReply(B.book, B.readingAs, id, null); }
+    else await Store.savePickupReply(B.book, B.readingAs, id, { skip: true, made: new Date().toISOString(), by: Store.me() || B.readingAs });
+    renderSide(); if (!undo) toast("Marked not needed: " + q.asker + " will see it. Nothing in their chapter changes.");
+  }
   async function cancelPickup(id) { const list = pkMine().map(q => Object.assign({}, q)), q = list.find(z => z.id === id); if (!q) return; q.status = "cancelled"; await saveMine(list.filter(z => z.status !== "cancelled" || z.id === id)); renderSide(); }
   // where a pickup sits in this chapter: { ti, ci, c }, or null if it isn't there (taken out, or replaced later)
   function pkClipOf(q) {
@@ -3926,8 +3935,10 @@
     const todo = pkMine().filter(q => q.status === "open" && q.chapterId === B.chap.id && Store.pickupReply(B.book, q));
     if (!todo.length) return 0;
     const list = pkMine().map(q => Object.assign({}, q)), cd = await dir(); let put = 0, undone = false;
+    let skipped = 0;
     for (const q of todo) {
       const rep = Store.pickupReply(B.book, q);
+      if (rep.skip) { const lq = list.find(z => z.id === q.id); lq.status = "skipped"; lq.in = new Date().toISOString(); skipped++; continue; }   // "not needed": nothing to put in
       try {
         const sd = await Store.pickupsDir(B.book, q.to), name = "pk-" + q.id + ".wav";
         const src = await (await sd.getFileHandle(rep.file)).getFile(), fh = await cd.getFileHandle(name, { create: true }), w = await fh.createWritable(); await w.write(src); await w.close();
@@ -3950,6 +3961,7 @@
         const lq = list.find(z => z.id === q.id); lq.status = "in"; lq.in = new Date().toISOString(); put++;
       } catch (e) { console.warn("pickup", q.id, e); }
     }
+    if (skipped && !put) { await saveMine(list); renderSide(); }
     if (put) { await saveMine(list); B.peaks = B.peaks || {}; loadPeaks(); edited(); renderSide(); if (!quiet || put) notice("🔁 " + put + " pickup" + (put === 1 ? "" : "s") + " in, replacing the old read" + (put === 1 ? "" : "s") + (undone ? ". Undo takes them out." : ".")); }
     return put;
   }
@@ -4062,8 +4074,8 @@
     if (forMe.length) {
       const left = forMe.filter(q => !Store.pickupReply(B.book, q)).length;
       h += `<div class="bd-sec pk-sec"><b>Asked of you (${left} to do)</b><div class="stu-note">Re-record each one and press Send. It goes straight into ${esc(forMe[0].asker)}'s chapter.</div>
-        ${forMe.map(q => { const sent = Store.pickupReply(B.book, q); return `<div class="co-line ${sent ? "placed" : ""}"><span class="n">${sent ? "✓" : "🔁"}</span><span>${esc(qt(short(q.text, 16)))}<br><i>${esc(q.chapter || "")}${q.note ? " · “" + esc(short(q.note, 12)) + "”" : ""}${sent ? " · sent" : ""}</i></span>
-          <span class="fx-chips"><button class="stu-btn ${sent ? "" : "stu-rec"}" data-p="pkrec:${q.id}" ${dis}>${sent ? "Redo" : "🎙 Record"}</button></span></div>`; }).join("")}</div>`;
+        ${forMe.map(q => { const sent = Store.pickupReply(B.book, q), skip = sent && sent.skip; return `<div class="co-line ${sent ? "placed" : ""}"><span class="n">${skip ? "–" : sent ? "✓" : "🔁"}</span><span>${esc(qt(short(q.text, 16)))}<br><i>${esc(q.chapter || "")}${q.note ? " · “" + esc(short(q.note, 12)) + "”" : ""}${skip ? " · not needed" : sent ? " · sent" : ""}</i></span>
+          <span class="fx-chips"><button class="stu-btn ${sent ? "" : "stu-rec"}" data-p="pkrec:${q.id}" ${dis}>${skip ? "🎙 Record anyway" : sent ? "Redo" : "🎙 Record"}</button>${sent ? (skip ? `<button class="stu-btn" data-p="pkunskip:${q.id}" title="Put it back on your list">↩</button>` : "") : `<button class="stu-btn" data-p="pkskip:${q.id}" ${dis} title="It's fine as it is (or already fixed): tell ${esc(q.asker)} without recording. Nothing in their chapter changes.">Not needed</button>`}</span></div>`; }).join("")}</div>`;
     }
     const mine = pkMine().filter(q => q.status !== "cancelled");
     if (mine.length) {
@@ -4072,6 +4084,7 @@
         const qs = by[r].sort((a, b) => chIndex(a.chapterId) - chIndex(b.chapterId) || a.w0 - b.w0), waiting = qs.filter(q => q.status === "open" && !Store.pickupReply(B.book, q)).length;
         return `<div class="pk-who"><b>${esc(nm(r))}</b> <span class="muted">${waiting ? waiting + " waiting" : "nothing waiting"}</span>${isNarrator(r) ? "" : `<div class="fx-chips"><button class="stu-btn" data-p="pkcopy:${esc(r)}" ${waiting ? "" : "disabled"}>📋 Copy the list</button><button class="stu-btn" data-p="pkdrop:${esc(r)}" ${dis} ${waiting ? "" : "disabled"}>🎧 Drop in their pickups…</button></div>`}</div>` +
           qs.map(q => { const rep = Store.pickupReply(B.book, q), here = q.chapterId === B.chap.id, st = q.status === "in" ? "in" : rep ? "arrived" : "waiting";
+            if (q.status === "skipped" || (rep && rep.skip)) return `<div class="co-line placed"><span class="n">–</span><span>${esc(qt(short(q.text, 14)))}<br><i>${esc(q.chapter || "")} · not needed (${esc(nm(q.to))})</i></span><span class="fx-chips">${q.status === "open" ? `<button class="stu-btn" data-p="pkcancel:${q.id}" title="Take it off the list">✓ OK</button>` : ""}</span></div>`;
             const at = st === "in" && here ? pkClipOf(q) : null, lost = st === "in" && here && !at;
             return `<div class="co-line ${st === "in" && !lost ? "placed" : st === "arrived" ? "" : "slot"}"><span class="n">${lost ? "⚠" : st === "in" ? "✓" : st === "arrived" ? "⬇" : "…"}</span><span>${esc(qt(short(q.text, 14)))}<br><i>${esc(q.chapter || "")} · ${at ? "in at " + clock(at.c.at) : lost ? "<b class=\"warn-t\">not in the chapter now</b> (replaced later)" : st}${q.note ? " · “" + esc(short(q.note, 10)) + "”" : ""}</i></span>
               <span class="fx-chips">${at ? `<button class="stu-btn" data-p="pkgo:${q.id}" title="Go to it: selects it on its track and plays it in place">go</button>` : ""}${lost && rep ? `<button class="stu-btn stu-rec" data-p="pkagain:${q.id}" ${dis}>Put in again</button>` : ""}${rep ? audBtn("pk:" + q.id, `data-p="pkplay:${q.id}"`, "Listen") : ""}${st === "arrived" ? (here ? `<button class="stu-btn stu-rec" data-p="pkin" ${dis}>Put in</button>` : `<button class="stu-btn" data-ci="${chIndex(q.chapterId)}" title="Open that chapter: it goes in">go</button>`) : ""}${q.status === "open" ? `<button class="stu-btn" data-p="pkcancel:${q.id}" title="Never mind">✕</button>` : ""}</span></div>`; }).join("");

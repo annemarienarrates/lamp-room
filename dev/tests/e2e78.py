@@ -49,6 +49,11 @@ async def main():
       return [Store.books[0].chapters[0].prog.Jack.pos, disk, names.sort()]; })()""")
     print("Jack after Drive's shuffle (in memory, on disk, files):", jk)
     if jk[0] != 50 or jk[1] != 50 or "Jack (1).json" in jk[2]: ERR.append("Drive's shuffle of the other person's file must not replace their newer work")
+    # small records read straight back (the planner's): two quick edits to one title both stick
+    both = await pg.evaluate("""(async()=>{ await LL.put('titles','t-x',{name:'Rig Runners 4',kind:'narration',status:'active'}); await LL.patch('titles','t-x',{starred:true}); await LL.patch('titles','t-x',{group:'ours'});
+      const d=await Store.ledgerDir('titles'); const j=JSON.parse(await (await (await d.getFileHandle('t-x.json')).getFile()).text()); return [j.starred, j.group]; })()""")
+    print("two quick planner edits:", both)
+    if both != [True, "ours"]: ERR.append("two quick edits to one planner title should both be saved")
     # leaving the page writes what's waiting
     await pg.evaluate("(async()=>{ const b=Store.books[0]; b.chapters[0].prog.Anne.pos=21; Store.saveBook(b); await new Promise(r=>setTimeout(r,50)); b.chapters[0].prog.Anne.pos=22; Store.saveBook(b); await Store.flushAll(); })()")
     fl = await pg.evaluate("""(async()=>{ const b=Store.books[0], pd=await (await (await Store.root.getDirectoryHandle('Books')).getDirectoryHandle(b.folder)).getDirectoryHandle('people'); return JSON.parse(await (await (await pd.getFileHandle('Anne.json')).getFile()).text()).chapters[b.chapters[0].id].prog.pos; })()""")
