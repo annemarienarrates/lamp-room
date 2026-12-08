@@ -78,5 +78,11 @@ async def main():
     await pg.evaluate("Booth._test.bringLines(null,true)"); await pg.wait_for_timeout(500)
     look = await pg.evaluate("(Booth.state.look||{}).Tobin && Booth.state.look.Tobin.text || ''"); print("mis-stamped:", look)
     check("so taken" in look and await pg.evaluate("Booth._test.duetData().Tobin ? Booth._test.duetData().Tobin.lines.length : 0") == n, "a mis-stamped send whose words are this chapter's comes in")
+    # the Studio folder locked since Chrome restarted: said plainly, nothing half-done
+    await pg.evaluate("(()=>{ delete Booth._test.duetData().Tobin; window._ss=Store.studioStatus; Store.studioStatus=async()=>'needs-permission'; })()")
+    got2 = await pg.evaluate("Booth._test.bringLines(null,true)"); await pg.wait_for_timeout(300)
+    look = await pg.evaluate("(Booth.state.look||{}).Tobin && Booth.state.look.Tobin.text || ''"); print("studio locked:", look)
+    check(got2 == 0 and "Studio folder is locked" in look, "a locked Studio folder is reported instead of failing silently")
+    await pg.evaluate("(()=>{ Store.studioStatus=window._ss; })()")
     print("ERRORS:", errs); await b.close()
 asyncio.run(main()); srv.terminate()

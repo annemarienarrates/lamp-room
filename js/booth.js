@@ -2191,6 +2191,12 @@
   async function bringLines(picked, quiet, ask) {
     if (!picked && B.book.shared && !Store.sharedOpen[B.book.id]) await Store.sharedHandle(B.book, !quiet || !!ask).catch(() => null);
     const readers = [...new Set(theirRuns().map(x => x.r))]; let got = 0, fresh = 0; const resent = [];
+    // their lines are copied into your Studio folder: if Chrome has locked it since the last restart, reopen it (asked by hand),
+    // or say so (opening a chapter) instead of failing silently
+    if (readers.length && (await Store.studioStatus()) !== "ready") {
+      const ok = (!quiet || ask) ? await ensureStudio() : false;
+      if (!ok) { for (const r of readers) (B.look = B.look || {})[r] = { ci: B.ci, text: "your Studio folder is locked on this computer, so nothing can be brought in yet. Press Re-splice (or Bring in) and choose Reopen my Studio folder" }; renderSide(); return 0; }
+    }
     for (const r of readers) {
       let d = null, pack = null;
       if (picked) { pack = await readPack(picked); if (pack && pack.reader === r) d = picked; else { try { d = await picked.getDirectoryHandle(r); pack = await readPack(d); } catch (e) { d = null; } } }
