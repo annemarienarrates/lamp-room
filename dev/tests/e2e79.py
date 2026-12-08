@@ -45,10 +45,20 @@ async def main():
     await pg.evaluate("Booth.state.side=null; Booth.state.tab='duet'; Booth._test.act('tools')"); await pg.wait_for_timeout(500)
     chips = await pg.evaluate("(document.querySelector('.co-chips')||{}).innerText||''"); print("chips:", chips.replace(chr(10)," | "))
     if "cut at your ✂ marks" not in chips: ERR.append("the send should say how many were cut at the marks")
+    # a recording of the send still missing (syncing): hide one before Anne opens the chapter
+    hid = await pg.evaluate("(async()=>{ const d=await Store.duetDir(Booth.state.book, Booth.state.chap, 'Jack', false), p=JSON.parse(await (await (await d.getFileHandle('lines.json')).getFile()).text()), n=p.lines[0].file, b=await (await (await d.getFileHandle(n)).getFile()).arrayBuffer(); await d.removeEntry(n); return [n, Array.from(new Uint8Array(b))]; })()")
     # Anne brings them in and splices; Re-splice with nothing new says so
     await pg.evaluate("localStorage.setItem('lr-me','Anne')"); await pg.goto(U+"#/library"); await pg.wait_for_timeout(300)
     await pg.goto(U+f"#/booth/{bid}/0"); await pg.wait_for_selector("#booth-dock"); await pg.wait_for_timeout(1500)
+    # first, a send with a recording missing (still syncing): passed over, and Re-splice says where it looked and why
+    await pg.evaluate("(()=>{ const t=window.toast; window._toasts=[]; window.toast=(m,...a)=>{ window._toasts.push(String(m)); return t&&t(m,...a); }; })()")
+    await pg.evaluate("Booth._test.bringLines(null,true)"); await pg.wait_for_timeout(600)
+    part = await pg.evaluate("[Booth._test.duetData().Jack ? Booth._test.duetData().Jack.lines.length : 0, window._toasts.join(' || ')]"); print("with one recording missing:", part[0], "lines in |", part[1][:160])
+    if part[0] != n - 1 or "missing 1 recording" not in part[1]: ERR.append("a send missing a recording should bring the rest in and say which is missing")
+    await pg.evaluate("(async([n,b])=>{ const d=await Store.duetDir(Booth.state.book, Booth.state.chap, 'Jack', false), w=await (await d.getFileHandle(n,{create:true})).createWritable(); await w.write(new Uint8Array(b)); await w.close(); })", hid)
     await pg.evaluate("Booth._test.bringLines(null,true)"); await pg.wait_for_timeout(500)
+    full = await pg.evaluate("Booth._test.duetData().Jack.lines.length"); print("once it's there:", full)
+    if full != n: ERR.append("when the missing recording turns up, the next check should complete the set")
     await pg.evaluate("Store.settings.duet=Object.assign({},Store.settings.duet,{hear:false}); Booth.state.prerollSec=0"); await pg.keyboard.press("r"); await pg.wait_for_timeout(1500)
     await pg.keyboard.press("c"); await pg.wait_for_timeout(1500); await pg.keyboard.press("c"); await pg.wait_for_timeout(1500); await pg.keyboard.press("s"); await pg.wait_for_timeout(1000)
     files0 = await pg.evaluate("Booth.state.audio.tracks.flatMap(t=>t.clips).filter(c=>c.line).map(c=>c.file).sort().join(',')")

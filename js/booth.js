@@ -2138,11 +2138,19 @@
   // ---- the lead's side: bring their lines in (from the shared Library, or a folder you choose) ----
   // the newest send in a folder: lines.json, or a copy Drive made of it ("lines (1).json") when a send rewrote it while
   // the last one was still uploading. The newest whose recordings are all there wins.
-  async function readPack(d) {
-    const packs = [];
-    try { for await (const [n, h] of d.entries()) if (h.kind === "file" && /^lines(?: \(\d+\))?\.json$/.test(n)) { try { const p = JSON.parse(await (await h.getFile()).text()); if (p && Array.isArray(p.lines)) packs.push(p); } catch (e) {} } } catch (e) { return null; }
+  // log (optional): what was found and why a send was passed over, for the "nothing arrived" message
+  async function readPack(d, log) {
+    const packs = [], when = p => { try { return new Date(p.made).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); } catch (e) { return "?"; } };
+    try { for await (const [n, h] of d.entries()) if (h.kind === "file" && /^lines(?: \(\d+\))?\.json$/.test(n)) { try { const p = JSON.parse(await (await h.getFile()).text()); if (p && Array.isArray(p.lines)) { p._name = n; packs.push(p); } } catch (e) { if (log) log.push(n + " can't be read"); } } } catch (e) { if (log) log.push("the folder can't be read (" + e.message + ")"); return null; }
+    if (!packs.length && log) log.push("no send in it (no lines.json)");
     packs.sort((a, b) => String(b.made || "").localeCompare(String(a.made || "")));
-    for (const p of packs) { let ok = true; for (const l of p.lines) { try { await d.getFileHandle(l.file); } catch (e) { ok = false; break; } } if (ok) return p; }
+    for (const p of packs) {
+      let miss = 0; for (const l of p.lines) { try { await d.getFileHandle(l.file); } catch (e) { miss++; } }
+      if (!miss) { if (log) log.push(p._name + " from " + when(p) + ", " + p.lines.length + " lines"); delete p._name; return p; }
+      if (log) log.push(p._name + " from " + when(p) + " is missing " + miss + " of its " + p.lines.length + " recordings (still syncing, or cleared)");
+    }
+    // none complete: the newest, with what's there (the missing ones are tried again next time)
+    if (packs.length) { const p = packs[0], miss = new Set(); for (const l of p.lines) { try { await d.getFileHandle(l.file); } catch (e) { miss.add(l.file); } } if (miss.size < p.lines.length) { delete p._name; p._miss = miss; return p; } }
     return null;
   }
   async function bringLines(picked, quiet) {
@@ -2152,14 +2160,20 @@
       if (picked) { pack = await readPack(picked); if (pack && pack.reader === r) d = picked; else { try { d = await picked.getDirectoryHandle(r); pack = await readPack(d); } catch (e) { d = null; } } }
       else {
         // the shared folder's pack or the Library's, whichever is newer (a co-narrator in another Library only reaches the shared one)
-        for (const get of [() => Store.sharedLinesDir(B.book, B.chap, r, false), () => Store.duetDir(B.book, B.chap, r, false)]) {
-          try { const dd = await get(); const pk = dd && await readPack(dd); if (pk && (!pack || pk.made > pack.made)) { d = dd; pack = pk; } } catch (e) {}
+        const log = [];
+        for (const [label, get] of [["the shared folder", () => Store.sharedLinesDir(B.book, B.chap, r, false)], ["the Library", () => Store.duetDir(B.book, B.chap, r, false)]]) {
+          try { const dd = await get(); if (!dd) { if (label === "the Library") log.push("the Library: no folder for " + r + " in this chapter yet"); continue; } const sub = []; const pk = await readPack(dd, sub); log.push(label + ": " + sub.join("; ")); if (pk && (!pack || pk.made > pack.made)) { d = dd; pack = pk; } }
+          catch (e) { if (label === "the Library") log.push("the Library: no folder for " + r + " in this chapter yet"); }
         }
+        if (pack && pack.chapterId && pack.chapterId !== B.chap.id) log.push("that send is for another chapter (" + (pack.chapter || "?") + ")");
+        (B.look = B.look || {})[r] = { ci: B.ci, text: log.join(" · ") };
       }
       if (!d || !pack || (pack.chapterId && pack.chapterId !== B.chap.id && !picked)) continue;
-      const have = duetData()[r]; if (have && (have.made === pack.made || (have.next && have.next.made === pack.made) || have.done === pack.made) && !picked) { got += have.lines.length; continue; }
+      const have = duetData()[r]; if (have && !have.partial && !(have.next && have.next.partial) && (have.made === pack.made || (have.next && have.next.made === pack.made) || have.done === pack.made) && !picked) { got += have.lines.length; continue; }
+      const missing = pack._miss ? pack._miss.size : 0;
       const cd = await dir(), stamp = Date.now().toString(36), runs = theirRuns().filter(x => x.r === r), lines = [];
       for (const l of pack.lines) {
+        if (pack._miss && pack._miss.has(l.file)) continue;            // not here (yet): its old version stays
         // match to my text: same word positions if the manuscripts agree, otherwise find the words
         let x = runs.find(z => z.from === l.from && z.text === l.text) || runs.find(z => z.text === l.text) || runs.find(z => z.from === l.from);
         if (!x) continue;
@@ -2171,8 +2185,12 @@
       // A re-send while their lines are already in the chapter doesn't touch it: it waits in Collaborate, where you choose
       // to replace the list (your placed clips stay as they are) or re-splice the chapter with the new cuts.
       const placedAny = B.audio.tracks.some(t => t.clips.some(c => c.line && c.line.r === r));
-      if (have && placedAny && !picked) { have.next = { made: pack.made, got: new Date().toISOString(), lines }; resent.push(r); }
-      else { duetData()[r] = { made: pack.made, got: new Date().toISOString(), lines }; got += lines.length; fresh += lines.length; }
+      // lines missing from a partial send keep the version already here
+      if (missing && have) for (const l0 of have.lines) if (!lines.some(z => z.from === l0.from)) lines.push(l0);
+      const rec = { made: pack.made, got: new Date().toISOString(), lines, partial: missing || undefined };
+      if (missing) toast(nm(r) + "'s send is missing " + missing + " recording" + (missing === 1 ? "" : "s") + " (still syncing?). The rest are in; those lines keep their old version for now.");
+      if (have && placedAny && !picked) { have.next = rec; resent.push(r); }
+      else { duetData()[r] = rec; got += lines.length; fresh += lines.length; }
       B.peaks = B.peaks || {};
     }
     if (resent.length) { Store.saveBook(B.book); renderSide(); notice("🔁 " + resent.map(nm).join(", ") + " sent new cuts for " + B.chap.title + ". Tools ▸ 🤝 Collaborate: replace the list, or re-splice with the new cuts."); }
@@ -2210,9 +2228,11 @@
   function takeNewList(r) { const d = duetData()[r]; if (!d || !d.next) return; pushUndo(); duetData()[r] = d.next; edited(); renderSide(); toast("👥 " + nm(r) + "'s new cuts are the list now. Your placed clips are as you left them."); }
   // take every one of their clips out of the chapter (closing the room each made) and splice the new cuts in afresh
   async function resplice(r) {
-    if (B.rec || B.busy) return;
+    if (B.rec) return;
+    if (B.busy) { toast("Busy (" + B.busy + "): try again in a moment."); return; }
     await bringLines(null, true);                // their newest send first: re-splicing what's already in is pointless
-    if (!B) return; const d = duetData()[r]; if (!d) return;
+    if (!B) return; const d = duetData()[r];
+    if (!d) { const lk = B.look && B.look[r] && B.look[r].ci === B.ci ? B.look[r].text : ""; notice("🔁 No lines from " + nm(r) + " found for " + B.chap.title + ". " + (lk ? "Looked in " + lk + "." : "") + " If " + nm(r) + " sent from this computer, send once more and wait for “sent” before switching."); return; }
     if (!d.next && !recutOf(r).length) {
       notice("🔁 " + nm(r) + "'s clips in " + B.chap.title + " are already the cuts from their latest send (" + new Date(d.made).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + "). Nothing new to splice. When " + nm(r) + " sends again, you'll see “sent new cuts” here.");
       return;
@@ -2268,6 +2288,7 @@
     const miss = [...new Set(runs.map(x => x.r))].map(r => [r, runs.filter(x => x.r === r && ((duetData()[r] || {}).missing || []).includes(x.from) && !lineFor(x)).length]).filter(z => z[1]);
     return `${miss.map(([r, n]) => `<div class="bd-sec recut"><b>⚠ ${n} line${n === 1 ? "" : "s"} missing from ${esc(nm(r))}'s file</b><div class="stu-note">Their file had no take of ${n === 1 ? "this line" : "these lines"} (marked below). Mark them as pickups and they go on ${esc(r)}'s list${isNarrator(r) ? "" : " for you to send"}.</div><div class="fx-chips"><button class="stu-btn stu-rec" data-p="miss:${esc(r)}" ${dis}>🔁 Mark as pickups</button></div></div>`).join("")}${nexts.map(([r, n]) => `<div class="bd-sec recut"><b>🔁 ${esc(nm(r))} sent new cuts (${n} line${n === 1 ? "" : "s"})</b><div class="stu-note">Their lines are already in this chapter, so nothing has changed yet. <b>Replace the list</b> makes the new cuts the ones listed here and leaves your placed clips as they are. <b>Re-splice with new cuts</b> takes all of ${esc(nm(r))}'s clips out and splices the new ones in afresh (your moves to their clips go; Undo brings them back).</div><div class="fx-chips"><button class="stu-btn" data-p="newlist:${esc(r)}" ${dis}>Replace the list</button><button class="stu-btn stu-rec" data-p="resplice:${esc(r)}" ${dis}>Re-splice with new cuts</button><button class="stu-btn quiet" data-p="recutkeep:${esc(r)}" ${dis}>Keep mine</button></div></div>`).join("")}<div class="bd-sec"><b>${esc(who)}'s lines</b>
         <div class="co-chips"><span>${runs.length} in this chapter</span><span class="${arrived === runs.length ? "ok" : arrived ? "" : "warn"}">${arrived} arrived</span><span class="${placed ? "ok" : ""}">${placed} in</span>${slots ? `<span class="warn">${slots} slots waiting</span>` : ""}</div>
+        ${[...new Set(runs.map(x => x.r))].filter(r => !duetData()[r] && B.look && B.look[r] && B.look[r].ci === B.ci).map(r => `<div class="stu-note warn-note">Nothing from ${esc(nm(r))} yet. Looked in ${esc(B.look[r].text)}.</div>`).join("")}
         <label class="check"><input type="checkbox" data-duet="auto" ${duetOpt("auto") ? "checked" : ""}> <b>Auto-place while I record</b></label>
         <div class="stu-note">Read through. When you've finished the line before theirs and gone quiet, their line drops in on their track${duetOpt("hear") ? " and plays in your headphones" : ""}; wait for “Your turn”. If their audio isn't in yet, a slot is marked and it splices in later. <b>${esc(kl("click"))}</b> drops their next line in by hand.</div>
         <label class="check"><input type="checkbox" data-duet="hear" ${duetOpt("hear") ? "checked" : ""}> Play their line in my headphones</label>
