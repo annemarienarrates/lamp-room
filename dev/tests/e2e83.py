@@ -48,6 +48,18 @@ async def main():
     tail = [c for c in r["t1"] if c[0]=="n.wa" and c[1] > 5]
     check(len(tail)==1 and abs(tail[0][1]-(5+d)) < 0.02 and abs(tail[0][2]-7) < 0.02, "the rest of the narration follows straight after the new read")
     check(await pg.evaluate("Booth._test.keys().insert") == "Alt+R", "⌥R is the default key")
+    # where the manuscript starts: the clicked line; else the words skipped at the playhead; else the word at the playhead
+    w = await pg.evaluate("""(()=>{ const B=Booth.state, keep=B.audio.anchors; const r={};
+      B.picked=null; B.audio.anchors=[[1,2],[4.8,9],[5.3,30],[8,40]]; r.gap=Booth._test.insertWord(5);
+      B.picked={i:25,ci:B.ci,at:Date.now()}; r.clicked=Booth._test.insertWord(5);
+      B.picked={i:25,ci:B.ci+1,at:Date.now()}; r.otherChapter=Booth._test.insertWord(5);
+      B.picked=null; B.audio.anchors=[[1,2],[3,6],[5.5,10],[8,14]]; r.none=Booth._test.insertWord(5); r.wordAt=Booth._test.T ? null : null;
+      B.audio.anchors=keep; return r; })()""")
+    print("start words:", w)
+    check(w["gap"] == 10, "with no click, ⌥R starts at the words skipped right at the playhead")
+    check(w["clicked"] == 25, "a line clicked in the manuscript wins")
+    check(w["otherChapter"] == 10, "a click in another chapter doesn't count")
+    check(w["none"] not in (10, 25) and w["none"] is not None, "with no gap and no click, it's the word at the playhead, as before")
     # ---- (2) the Lead's card on a shared book ----
     await pg.evaluate("Booth.state.book.shared = Booth.state.book.shared || {name:'Insert Duet (shared)'}")
     check(await pg.evaluate("Booth._test.amLead()"), "Wren leads this chapter")

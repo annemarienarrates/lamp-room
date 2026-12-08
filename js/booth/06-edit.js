@@ -6,6 +6,7 @@
     if (B.rec) return;
     const t = T().timeOfWord(B.audio, i);
     B.f.set(i); prog().pos = B.f.pos; markPos(false);
+    B.picked = { i, ci: B.ci, at: Date.now() };          // ⌥R starts the manuscript here (until you next record)
     if (t != null) B.playhead = t;
     Store.saveBook(B.book);
     renderTransport();

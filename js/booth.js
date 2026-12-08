@@ -1029,11 +1029,22 @@
   }
   // ⌥R: a missed line. Room opens at the playhead, you read, and on Stop the chapter closes up to fit: everything after
   // (every track, markers, word timing) moves along by exactly the length of the new read. Put the playhead in a pause.
+  // where the manuscript starts for ⌥R: the line you clicked (since you last recorded); otherwise the words skipped right
+  // at the playhead (follow-along timed the words either side of it, close together in time but far apart in the text);
+  // otherwise the word at the playhead, as a punch does
+  function insertWord(t) {
+    const pk = B.picked; if (pk && pk.ci === B.ci && Date.now() - pk.at < 30 * 60000) return pk.i;
+    const an = B.audio.anchors || []; let a = null, b = null;
+    for (const p of an) { if (p[0] <= t) a = p; else { b = p; break; } }
+    if (a && b && b[1] - a[1] > 4 && (b[1] - a[1]) / Math.max(0.2, b[0] - a[0]) > 6) return a[1] + 1;
+    return T().wordAt(B.audio, t);
+  }
   async function insertAt(t) {
     if (B.rec) await stopRecording();
     if (!T().hasAudio(B.audio)) return recordToggle();
     t = Math.max(0, Math.min(len(), t));
-    const w = T().wordAt(B.audio, t); if (w != null) { B.f.set(w); prog().pos = B.f.pos; markPos(true); }
+    const w = insertWord(t); if (w != null) { B.f.set(w); prog().pos = B.f.pos; markPos(true); }
+    B.picked = null;
     const pre = snap();
     if (t < len() - 0.01) { T().insertGap(B.audio, t, 900); B.pendingGap = t + 900; }
     B.pendingMatch = false;
@@ -1121,7 +1132,7 @@
     B.audio.anchors = B.audio.anchors.filter(p => !(p[0] >= r.start && p[0] < end)).concat(r.anchors).sort((x, y) => x[0] - y[0]);
     if (r.gapEnd != null) { if (r.gapEnd > end + 0.01) T().deleteRange(B.audio, end, r.gapEnd); if (r.match) await matchLevel(r, end).catch(() => {}); }
     if (r.pickup) { const k = B.audio.markers.findIndex(x => x.id === r.pickup); if (k >= 0) B.audio.markers.splice(k, 1); }
-    B.lastRecEnd = { ci: B.ci, track: r.track, t: end };
+    B.lastRecEnd = { ci: B.ci, track: r.track, t: end }; B.picked = null;
     if (r.punch && end < len() - 0.05) B.playhead = end;     // Finished Hour: after a punch the playhead sits at the end of it
     if (r.clipFlags) toast("⚠️ That take clipped (" + r.clipFlags + " samples at full scale). The spots are flagged — consider lowering the gain and re-reading them.");
     stopListening();
@@ -1707,6 +1718,7 @@
     if (B.rec) return;
     const t = T().timeOfWord(B.audio, i);
     B.f.set(i); prog().pos = B.f.pos; markPos(false);
+    B.picked = { i, ci: B.ci, at: Date.now() };          // ⌥R starts the manuscript here (until you next record)
     if (t != null) B.playhead = t;
     Store.saveBook(B.book);
     renderTransport();
@@ -4157,5 +4169,5 @@
 
   window.Booth = { open, close, get state() { return B; }, ACTIONS, keyLabel: a => kl(a) };
   // Test hooks exist only in ?test mode, so the everyday app carries no back door.
-  if (/[?&]test\b/.test(location.search)) window.Booth._test = { dir: () => dir(), pkFromScript, pkLoadScript, pkDefaultName, pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, proofChapter, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, learnTone, addSpace, drawWave,  castDrop, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, gainSel, acxCheck, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, flub, punchAt, insertAt, leadStatus, openChapter, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
+  if (/[?&]test\b/.test(location.search)) window.Booth._test = { dir: () => dir(), pkFromScript, pkLoadScript, pkDefaultName, pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, proofChapter, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, learnTone, addSpace, drawWave,  castDrop, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, gainSel, acxCheck, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, flub, punchAt, insertAt, insertWord, leadStatus, openChapter, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
 })();
