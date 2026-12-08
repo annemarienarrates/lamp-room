@@ -196,6 +196,9 @@
     const runs = myRuns(), L = len();
     if (!runs.length) { toast("You have no lines in this chapter."); return; }
     if (!L) { toast("Record your lines first, then send them."); return; }
+    // a shared book: the lines must reach the shared folder, so unlock it now, while the click still counts (Chrome forgets the
+    // permission after a restart, and only asks with a click). If it won't unlock, the lines still go to your Library, and you're told.
+    const shOk = !B.book.shared || !!(await Store.sharedHandle(B.book, true));
     B.busy = "send"; renderSide();
     try {
       const render = await mix(), E = await envelope(render, L), A = B.audio.anchors || [];
@@ -272,8 +275,10 @@
         }
         for (const n of old) await dd.removeEntry(n).catch(() => {});
       }
-      B.sent = { ci: B.ci, n: lines.length, guessed: lines.filter(l => l.guess).length, missing: runs.length - lines.length, when: Date.now(), marks: cuts.length, byMarks, byTiming: lines.length - byMarks, retakes, splits, hows };
-      celebrateOrToast(lines.length + " LINES SENT", "to " + (Prep.readerOf("n", B.chap, B.book) || "the lead") + " · " + B.chap.title);
+      const where = sh ? "the shared folder ▸ Lines ▸ " + B.chap.title + " ▸ " + B.readingAs : B.book.shared ? "your Library only" : "the Library";
+      B.sent = { where, shOk: !B.book.shared || !!sh, ci: B.ci, n: lines.length, guessed: lines.filter(l => l.guess).length, missing: runs.length - lines.length, when: Date.now(), marks: cuts.length, byMarks, byTiming: lines.length - byMarks, retakes, splits, hows };
+      if (B.book.shared && !sh) notice("⚠️ Not in the shared folder: " + lines.length + " lines were saved in your Library only, so " + (Prep.readerOf("n", B.chap, B.book) || "the lead") + " can't get them. " + (shOk ? "The shared folder couldn't be written to." : "This computer hasn't unlocked the book's shared folder.") + " Open 📦 Shared, connect the folder, then press Send my lines again.");
+      else celebrateOrToast(lines.length + " LINES SENT", "to " + (Prep.readerOf("n", B.chap, B.book) || "the lead") + " · " + B.chap.title + " · in " + where);
     } catch (e) { console.error(e); toast("Sending failed: " + e.message); }
     if (B) { B.busy = null; busyNote(""); renderSide(); }
   }
@@ -297,7 +302,8 @@
     if (packs.length) { const p = packs[0], miss = new Set(); for (const l of p.lines) { try { await d.getFileHandle(l.file); } catch (e) { miss.add(l.file); } } if (miss.size < p.lines.length) { delete p._name; p._miss = miss; return p; } }
     return null;
   }
-  async function bringLines(picked, quiet) {
+  async function bringLines(picked, quiet, ask) {
+    if (!picked && B.book.shared && !Store.sharedOpen[B.book.id]) await Store.sharedHandle(B.book, !quiet || !!ask).catch(() => null);
     const readers = [...new Set(theirRuns().map(x => x.r))]; let got = 0, fresh = 0; const resent = [];
     for (const r of readers) {
       let d = null, pack = null;
@@ -306,7 +312,7 @@
         // the shared folder's pack or the Library's, whichever is newer (a co-narrator in another Library only reaches the shared one)
         const log = [];
         for (const [label, get] of [["the shared folder", () => Store.sharedLinesDir(B.book, B.chap, r, false)], ["the Library", () => Store.duetDir(B.book, B.chap, r, false)]]) {
-          try { const dd = await get(); if (!dd) { if (label === "the Library") log.push("the Library: no folder for " + r + " in this chapter yet"); continue; } const sub = []; const pk = await readPack(dd, sub); log.push(label + ": " + sub.join("; ")); if (pk && (!pack || pk.made > pack.made)) { d = dd; pack = pk; } }
+          try { const dd = await get(); if (!dd) { if (label === "the shared folder" && B.book.shared && !Store.sharedOpen[B.book.id]) log.push("the shared folder: locked on this computer (open 📦 Shared and connect it, or press Re-splice / Bring in to unlock it)"); if (label === "the Library") log.push("the Library: no folder for " + r + " in this chapter yet"); continue; } const sub = []; const pk = await readPack(dd, sub); log.push(label + ": " + sub.join("; ")); if (pk && (!pack || pk.made > pack.made)) { d = dd; pack = pk; } }
           catch (e) { if (label === "the Library") log.push("the Library: no folder for " + r + " in this chapter yet"); }
         }
         if (pack && pack.chapterId && pack.chapterId !== B.chap.id) log.push("that send is for another chapter (" + (pack.chapter || "?") + ")");
@@ -314,7 +320,6 @@
       }
       if (!d || !pack || (pack.chapterId && pack.chapterId !== B.chap.id && !picked)) continue;
       const have = duetData()[r]; if (have && !have.partial && !(have.next && have.next.partial) && (have.made === pack.made || (have.next && have.next.made === pack.made) || have.done === pack.made) && !picked) { got += have.lines.length; continue; }
-      const missing = pack._miss ? pack._miss.size : 0;
       const cd = await dir(), stamp = Date.now().toString(36), runs = theirRuns().filter(x => x.r === r), lines = [];
       for (const l of pack.lines) {
         if (pack._miss && pack._miss.has(l.file)) continue;            // not here (yet): its old version stays
@@ -322,17 +327,20 @@
         let x = runs.find(z => z.from === l.from && z.text === l.text) || runs.find(z => z.text === l.text) || runs.find(z => z.from === l.from);
         if (!x) continue;
         const name = "co-" + r.replace(/[^\w-]+/g, "") + "-" + stamp + "-" + String(l.n).padStart(3, "0") + ".wav";
-        const src = await (await d.getFileHandle(l.file)).getFile(), fh = await cd.getFileHandle(name, { create: true }), w = await fh.createWritable(); await w.write(src); await w.close();
+        let src; try { src = await (await d.getFileHandle(l.file)).getFile(); await src.slice(0, 16).arrayBuffer(); } catch (e) { pack._miss = pack._miss || new Set(); pack._miss.add(l.file); continue; }   // Drive hasn't downloaded it yet
+        const fh = await cd.getFileHandle(name, { create: true }), w = await fh.createWritable(); await w.write(src); await w.close();
         try { const ps = await (await d.getFileHandle(l.file.replace(/\.wav$/, ".peaks2"))).getFile(), ph = await cd.getFileHandle(name.replace(/\.wav$/, ".peaks2"), { create: true }), pw = await ph.createWritable(); await pw.write(ps); await pw.close(); } catch (e) {}
         lines.push({ n: l.n, file: name, from: x.from, to: x.to, text: x.text, dur: l.dur, hin: l.hin || 0, hout: l.hout || 0 });
       }
       // A re-send while their lines are already in the chapter doesn't touch it: it waits in Collaborate, where you choose
       // to replace the list (your placed clips stay as they are) or re-splice the chapter with the new cuts.
+      const missing = pack._miss ? pack._miss.size : 0;
+      if (missing === pack.lines.length) { (B.look = B.look || {})[r] = { ci: B.ci, text: "a send from " + new Date(pack.made).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + " is there, but none of its recordings could be read yet (Drive still downloading them to this computer?)" }; continue; }
       const placedAny = B.audio.tracks.some(t => t.clips.some(c => c.line && c.line.r === r));
       // lines missing from a partial send keep the version already here
       if (missing && have) for (const l0 of have.lines) if (!lines.some(z => z.from === l0.from)) lines.push(l0);
       const rec = { made: pack.made, got: new Date().toISOString(), lines, partial: missing || undefined };
-      if (missing) toast(nm(r) + "'s send is missing " + missing + " recording" + (missing === 1 ? "" : "s") + " (still syncing?). The rest are in; those lines keep their old version for now.");
+      if (missing) toast(nm(r) + "'s send is missing " + missing + " recording" + (missing === 1 ? "" : "s") + " (Drive still syncing or downloading them?). The rest are in; those lines keep their old version for now.");
       if (have && placedAny && !picked) { have.next = rec; resent.push(r); }
       else { duetData()[r] = rec; got += lines.length; fresh += lines.length; }
       B.peaks = B.peaks || {};
@@ -374,7 +382,7 @@
   async function resplice(r) {
     if (B.rec) return;
     if (B.busy) { toast("Busy (" + B.busy + "): try again in a moment."); return; }
-    await bringLines(null, true);                // their newest send first: re-splicing what's already in is pointless
+    await bringLines(null, true, true);          // their newest send first: re-splicing what's already in is pointless
     if (!B) return; const d = duetData()[r];
     if (!d) { const lk = B.look && B.look[r] && B.look[r].ci === B.ci ? B.look[r].text : ""; notice("🔁 No lines from " + nm(r) + " found for " + B.chap.title + ". " + (lk ? "Looked in " + lk + "." : "") + " If " + nm(r) + " sent from this computer, send once more and wait for “sent” before switching."); return; }
     if (!d.next && !recutOf(r).length) {
@@ -420,7 +428,7 @@
       return `<div class="bd-sec"><b>You're reading for ${esc(lead)}</b><div class="stu-note">${esc(lead)} narrates this chapter. Record your ${runs.length} line${runs.length === 1 ? "" : "s"} (${num(runs.reduce((a, x) => a + x.words, 0))} words) straight through, with a breath between lines. Then <b>Send</b>: each line is cut out by your word timing and the pauses around it, and lands in the shared Library where ${esc(lead)}'s Booth picks it up.</div>
           <div class="fx-chips"><button class="stu-btn stu-rec" data-p="send" ${dis} ${len() ? "" : "disabled"}>${B.busy === "send" ? "Sending…" : "📤 Send my lines"}</button></div>
           <details class="co-more"><summary>More…</summary><div class="fx-chips"><button class="stu-btn" data-p="sendcopy" ${dis} ${len() ? "" : "disabled"} title="Also save the lines in a folder you choose (to share another way)">Send + save a copy…</button></div><div class="stu-note">Only for a lead with their own Lamp Room on a book that isn't a shared project: the lines are also saved in a folder you choose, to send them another way. Otherwise Send is all it takes.</div></details>
-          ${s ? `<div class="co-chips"><span class="ok">${s.n} sent</span>${s.marks ? `<span class="ok">${s.byMarks} cut at your ✂ marks</span>${s.byTiming > 0 ? `<span class="warn" title="No ✂ mark after these lines: they were cut by word timing. Press C after each line (or add marks on the waveform) and send again.">${s.byTiming} by word timing</span>` : ""}${s.retakes && s.retakes.length ? `<span class="warn" title="Two or more takes between marks: the last one was used">Last take used on line${s.retakes.length === 1 ? "" : "s"} ${s.retakes.join(", ")}</span>` : ""}${s.splits && s.splits.length ? `<span class="warn" title="No ✂ mark between these lines: their piece was split at its longest pauses. Listen to them, or add a mark and send again.">Split at pauses (no mark between): line${s.splits.length === 1 ? "" : "s"} ${s.splits.join(", ")}</span>` : ""}` : ""}${s.guessed ? `<span class="warn">${s.guessed} placed by pauses (no word timing)</span>` : ""}${s.missing ? `<span class="warn">${s.missing} not found in the recording</span>` : ""}</div>` : ""}</div>
+          ${s ? `<div class="co-chips"><span class="${s.shOk === false ? "warn" : "ok"}" title="Where they went">${s.n} ${s.shOk === false ? "saved in your Library only, not the shared folder: connect 📦 Shared and send again" : "sent" + (s.where ? " · " + esc(s.where) : "")}</span>${s.marks ? `<span class="ok">${s.byMarks} cut at your ✂ marks</span>${s.byTiming > 0 ? `<span class="warn" title="No ✂ mark after these lines: they were cut by word timing. Press C after each line (or add marks on the waveform) and send again.">${s.byTiming} by word timing</span>` : ""}${s.retakes && s.retakes.length ? `<span class="warn" title="Two or more takes between marks: the last one was used">Last take used on line${s.retakes.length === 1 ? "" : "s"} ${s.retakes.join(", ")}</span>` : ""}${s.splits && s.splits.length ? `<span class="warn" title="No ✂ mark between these lines: their piece was split at its longest pauses. Listen to them, or add a mark and send again.">Split at pauses (no mark between): line${s.splits.length === 1 ? "" : "s"} ${s.splits.join(", ")}</span>` : ""}` : ""}${s.guessed ? `<span class="warn">${s.guessed} placed by pauses (no word timing)</span>` : ""}${s.missing ? `<span class="warn">${s.missing} not found in the recording</span>` : ""}</div>` : ""}</div>
         <div class="bd-sec"><b>Recorded somewhere else?</b><div class="stu-note">Bring in a file of your lines from Audition or anywhere: it's cut at the clicks, markers or pauses between lines, each piece matched to its line by the words, and laid on your track in order. Then it's yours to check and send like a Booth recording. Its words count toward your day; booth time doesn't.</div><div class="fx-chips"><button class="stu-btn" data-p="impmine" ${dis} ${runs.length ? "" : "disabled"}>${B.busy === "import" ? "Bringing in…" : "📥 Bring in my lines from a file…"}</button></div>
           <label class="check"><input type="checkbox" data-p2="castwords" ${Store.lsGet("lr-castwords") !== "0" ? "checked" : ""}> Match lines by their words (handles retakes, breaths and missed lines; the first time, it downloads its listening model)</label></div>
         <div class="bd-sec">${runs.length ? `<details class="co-list" data-colist ${coListOpen() ? "open" : ""}><summary><b>Your lines</b> <span class="muted">· ${runs.length}</span></summary>${runs.map((x, i) => `<div class="co-line"><span class="n">${i + 1}</span><span>${esc(qt(short(x.text, 18)))}</span><span></span></div>`).join("")}</details>` : `<b>Your lines</b><div class="stu-note">None in this chapter.</div>`}</div>`;

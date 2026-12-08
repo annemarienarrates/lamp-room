@@ -243,7 +243,7 @@
       $("[data-lexp]", ov).onclick = () => { ov.remove(); render(); B.exp = { fmt: xf(), dest: "folder" }; exportDialog(true); };
       $("[data-laup]", ov).onclick = () => { ov.remove(); render(); B.exp = { fmt: "auphonic", dest: "folder" }; exportDialog(true); };
       const sp = $("[data-lsplice]", ov); if (sp) sp.onclick = async () => { sp.disabled = true; sp.textContent = "Splicing…"; await spliceAll(); draw(); };
-      const lk = $("[data-llook]", ov); if (lk) lk.onclick = async () => { lk.disabled = true; lk.textContent = "Looking…"; await bringLines(null, true).catch(() => {}); draw(); };
+      const lk = $("[data-llook]", ov); if (lk) lk.onclick = async () => { lk.disabled = true; lk.textContent = "Looking…"; await bringLines(null, true, true).catch(() => {}); draw(); };
       const sh = $("[data-lshare]", ov); sh.onclick = async () => { sh.disabled = true; sh.textContent = "Sharing…"; sh.textContent = (await sendToShared(true)) ? "Shared ✓" : "Not shared"; };
     };
     draw();
