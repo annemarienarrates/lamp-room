@@ -86,6 +86,16 @@ async def main():
     await pg.goto(U+"#/goals"); await pg.wait_for_timeout(1500)
     print("goals rows:", await pg.evaluate("[...document.querySelectorAll('.gl-row')].map(r=>r.innerText.replace(/\\s+/g,' '))"))
     await pg.screenshot(path="shots/n-goals.png", full_page=True)
+    # what was carried in when moving to the Lamp Room counts in "This year" (both of you, that year only); no fields to edit it
+    YR = "(()=>{ const r=[...document.querySelectorAll('.gl-row')].find(r=>/This year/.test(r.innerText)); return +r.querySelector('.num').innerText.split('/')[0].replace(/[^0-9.]/g,''); })()"
+    y0 = await pg.evaluate(YR)
+    check = lambda ok, what: (print(("ok   " if ok else "FAIL ")+what), (_ for _ in ()).throw(AssertionError(what)) if not ok else None)
+    check(await pg.evaluate("!document.querySelector('[data-gcfg^=\"baseline\"]')"), "no Carried in fields on the Goals page")
+    await pg.evaluate("LL.saveCfg({baseline:{year:new Date().getFullYear(), fh:12.5, revenue:10000}})"); await pg.goto(U+"#/library"); await pg.goto(U+"#/goals"); await pg.wait_for_timeout(1200)
+    y1 = await pg.evaluate(YR); print("This year:", y0, "->", y1)
+    check(abs(y1 - y0 - 10000) < 1, "This year includes what was carried in")
+    await pg.evaluate("LL.saveCfg({baseline:{year:new Date().getFullYear()-1, fh:12.5, revenue:10000}})"); await pg.goto(U+"#/library"); await pg.goto(U+"#/goals"); await pg.wait_for_timeout(1200)
+    check(abs(await pg.evaluate(YR) - y0) < 1, "an earlier year's carried-in amount doesn't count this year")
     await pg.click("[data-who=Anne]"); await pg.wait_for_timeout(800)
     print("Anne goal:", await pg.evaluate("document.querySelector('#gl-goal').value"), "| catch-up:", await pg.evaluate("(document.querySelectorAll('.gl-four')[1]||{}).innerText"))
     await pg.goto(U+"#/library"); await pg.wait_for_timeout(800)

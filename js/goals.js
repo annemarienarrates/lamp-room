@@ -119,10 +119,12 @@
   async function view(main) {
     const P0 = people(); if (!st.who || (st.who !== "__both" && !P0.includes(st.who))) st.who = "__both";
     const P = st.who === "__both" ? P0 : [st.who], goal = goalOf(st.who), day = await load(P), C = compute(P, day, goal), recv = st.who === "__both" ? received(C.y) : {};
-    const today = (day[C.today] || {}), dTarget = C.dailyRemaining, flatD = C.flat;
+    const today = (day[C.today] || {}), flatD = C.flat;
     const wk = { target: C.flat * C.wdBetween(C.mon, C.sun), soFar: C.sum(C.mon, C.today, "value"), expect: C.flat * C.wdBetween(C.mon, addD(C.today, -1)) };
     const mo = { target: C.flat * C.wdBetween(C.m0, C.m1), soFar: C.sum(C.m0, C.today, "value"), expect: C.flat * C.wdBetween(C.m0, addD(C.today, -1)) };
-    const yr = { target: goal, soFar: C.earnedYear, expect: C.flat * C.elapsedWD };
+    // both of you: the year includes what was carried in when you moved to the Lamp Room (that year only)
+    const bl = st.who === "__both" && window.LL && LL.S && LL.S.cfg && LL.S.cfg.baseline, carried = bl && +bl.year === C.y ? +bl.revenue || 0 : 0;
+    const yr = { target: goal, soFar: C.earnedYear + carried, expect: C.flat * C.elapsedWD }, dTarget = Math.max(0, C.dailyRemaining - carried / C.remainingWD);
     const td = { target: work(C, C.today) ? dTarget : 0, soFar: today.value || 0 };
     const row = (label, o, sx) => { const pct = o.target ? Math.min(100, o.soFar / o.target * 100) : 0, ex = o.expect != null && o.target ? Math.min(100, o.expect / o.target * 100) : null;
       return `<div class="gl-row"><div class="gl-rl"><b>${label}</b><span class="num">${money(o.soFar)} <span class="muted">/ ${money(o.target)}</span></span></div>
@@ -131,7 +133,7 @@
     const tdSx = !td.target ? { cls: "", label: "Not a workday" } : td.soFar >= td.target ? { cls: "ok", label: "Done for today" } : { cls: "", label: money(td.target - td.soFar) + " to go" };
     // catch-up: what you'd need to average over the next N workdays to bring the year's average back to the goal's
     const N = Math.max(1, +st.catchDays || 30), needAvg = goal / C.totalWD, avgSoFar = C.elapsedWD ? C.beforeToday / C.elapsedWD : 0;
-    const catchD = Math.max(0, (needAvg * (C.elapsedWD + N) - C.beforeToday) / N);
+    const catchD = Math.max(0, (needAvg * (C.elapsedWD + N) - C.beforeToday - carried) / N);
     const per = (dollars, k) => k == null || !dollars ? null : dollars / k;
     const avgWords = C.elapsedWD ? C.sum(C.y0, addD(C.today, -1), "words") / C.elapsedWD : 0, avgBooth = C.elapsedWD ? C.sum(C.y0, addD(C.today, -1), "booth") / C.elapsedWD : 0, avgRec = C.elapsedWD ? C.sum(C.y0, addD(C.today, -1), "rec") / C.elapsedWD : 0;
     // trends
@@ -151,13 +153,11 @@
       </div>
       ${st.who === "__both" && window.LL && LL.S && LL.S.cfg ? (c => `<div class="gl-tiles gl-more">
         <div class="gl-tile"><label>Finished hours this year</label><input class="in" type="number" min="0" data-gcfg="goals.fh" value="${esc(c.goals.fh)}"></div>
-        <div class="gl-tile"><label>Carried in: FH already paid in ${esc(c.baseline.year)}</label><input class="in" type="number" step="0.01" min="0" data-gcfg="baseline.fh" value="${esc(c.baseline.fh)}"></div>
-        <div class="gl-tile"><label>Carried in: revenue already received</label><input class="in" type="number" min="0" data-gcfg="baseline.revenue" value="${esc(c.baseline.revenue)}"></div>
         <div class="gl-tile"><span class="muted small">Shared by both of you, with the planner. The year's reckoning is at the bottom of this page.</span></div></div>`)(LL.S.cfg) : ""}
       <div class="gl-grid2">
         <section class="card"><h3>Where you're at</h3>
           ${row("Today", td, tdSx)}${row("This week", wk, standing(wk.soFar, wk.expect, wk.target))}${row("This month", mo, standing(mo.soFar, mo.expect, mo.target))}${row("This year", yr, standing(yr.soFar, yr.expect, yr.target))}
-          <p class="small muted">The tick on each bar is where the goal expects you by the end of yesterday. ${money(goal - C.earnedYear)} left to reach ${money(goal)}, over ${C.remainingWD} workdays.</p></section>
+          <p class="small muted">The tick on each bar is where the goal expects you by the end of yesterday. ${money(Math.max(0, goal - C.earnedYear - carried))} left to reach ${money(goal)}, over ${C.remainingWD} workdays.</p></section>
         <section class="card"><h3>Today's target</h3>
           <div class="gl-seg small">${[["remaining", "Remaining workdays"], ["flat", "Same every day"]].map(([k, l]) => `<button data-mode="${k}" class="${(Store.settings.goalMode || "remaining") === k ? "on" : ""}">${l}</button>`).join("")}</div>
           ${(() => { const D = (Store.settings.goalMode || "remaining") === "flat" ? flatD : dTarget; return `<div class="gl-four">

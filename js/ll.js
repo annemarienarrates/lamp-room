@@ -34,7 +34,7 @@ const CAT={S:'Solo',A:'A · Both of us',B:'B · Outside partner, 50/50',C:'C · 
 const DEFAULTS={
   wordsPerFH:9300, clearDays:7, pickupDelay:5, editorDays:5, editorRate:50, headStart:2, editLag:2, tailIn:2, tailOut:4, weekEarly:5, comfortDays:2,
   goals:{fh:480,revenue:96000},
-  baseline:{year:2026,fh:156.51,revenue:31302},
+  baseline:{year:0,fh:0,revenue:0},   // carried in when moving to the Lamp Room: kept in your planner settings, not here
   skipHolidays:[],
   people:{
     anne:{hours:6,days:[1,2,3,4,5],wph:4035,editPerFH:1.5,pickupsPerFH:0.15,adminPerTitle:1,writeWph:1000},
