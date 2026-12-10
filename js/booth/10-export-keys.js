@@ -47,7 +47,7 @@
         <p class="small muted">{book} {chapter} {title} {n} {nn} {nnn}. ${B.audio.tracks.length > 1 && !(aup && st.multi) ? "All audible tracks are mixed down at their volumes. " : ""}${!aup && st.fmt !== "mp3" && B.audio.markers.some(m => m.note) ? "Named markers are written into the WAV." : ""}</p>
         ${aup ? aupPanel(st) : ""}
         <div class="xbefore"><div class="section-label">Before it exports</div>
-          <label class="check"><input type="checkbox" id="xproof" ${st.proof ? "checked" : ""}> 🔎 Proof the chapter: listen through it and flag anything misread first</label>
+          <label class="check"><input type="checkbox" id="xproof" ${st.proof ? "checked" : ""}> 🔎 Proof the chapter: listen through all of it (every voice, spliced lines too) and flag anything misread first</label>
           <label class="check"><input type="checkbox" id="xspace" ${st.space ? "checked" : ""}> ⏱ Even out pauses: ${pz().head} s head, ${pz().heading} s after the heading, ${pz().scene} s at scene breaks, ${pz().tail} s tail, long gaps down to ${pz().cap} s</label></div>
         <div id="xmsg"></div>
         <div class="row ${aup ? "hidden" : ""}" style="margin-top:6px"><label class="check"><input type="radio" name="xd" value="folder" ${st.dest === "folder" ? "checked" : ""}> Your exports folder for this book (Studio ▸ book ▸ exports ▸ ${esc(safeName(B.readingAs || Store.me() || "Me"))})</label><label class="check"><input type="radio" name="xd" value="choose" ${st.dest === "choose" ? "checked" : ""}> Choose where to save…</label></div>

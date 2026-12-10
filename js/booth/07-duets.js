@@ -89,7 +89,8 @@
     const clean = !st.warns.length && !st.missing && !st.waiting;
     return `<div class="bd-sec splice-check"><b>${clean ? "✓" : "⚠"} Splice check</b> <span class="muted">${esc(spliceSummary(st))}${st.quietDone ? "" : " · checking loudness…"}</span>
       ${st.warns.length ? st.warns.map(w => `<div class="co-line"><span class="n">${w.i + 1}</span><span>${esc(qt(short(w.x.text, 14)))}<br><i class="warn-t">${esc(w.why.join(" · "))}</i></span><span class="fx-chips"><button class="stu-btn" data-p="sphear:${w.i}" title="Play from just before this line, through the join">▶ Hear</button></span></div>`).join("")
-        : clean ? `<div class="stu-note">Every line is in, in order, and looks like its line. Still worth a listen where it matters, but nothing stands out.</div>` : ""}</div>`;
+        : clean ? `<div class="stu-note">Every line is in, in order, and looks like its line. Still worth a listen where it matters, but nothing stands out.</div>` : ""}
+      ${theirRuns().map((x, i) => [x, i]).filter(([x]) => !placedClip(x) && lineFor(x)).map(([x, i]) => `<div class="co-line"><span class="n">${i + 1}</span><span>${esc(qt(short(x.text, 14)))}<br><i>arrived, not spliced: put the playhead in the pause where it goes, then Place</i></span><span class="fx-chips"><button class="stu-btn" data-p="lin:${i}" ${B.rec || B.busy ? "disabled" : ""}>Place</button></span></div>`).join("")}</div>`;
   }
   const slotOf = x => B.audio.markers.find(m => m.slot && m.slot.r === x.r && m.slot.from === x.from);
   function coTrack(r) {

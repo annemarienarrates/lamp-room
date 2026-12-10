@@ -1632,21 +1632,32 @@
   function proofQueue(job) { B.proofQ = (B.proofQ || Promise.resolve()).then(job).catch(e => { console.warn("proof", e); if (!B.proofWarned) { B.proofWarned = 1; toast("The proofer couldn't run: " + e.message + ". It needs an internet connection the first time, to download."); } }); return B.proofQ; }
   if (window.LRProof) LRProof.onProgress = m => { if (!B) return; if (m.done) busyNote(""); else busyNote("Downloading the proofer (first time only)… " + Math.round(100 * m.loaded / m.total) + "%"); };
   // one stretch of audio x, from timeline time a: what words should it hold, what did the model hear, where do they differ
+  // Which words a stretch of audio holds is found from the words themselves: the heard words are matched against the
+  // text near where we expect to be, and only the matched span is compared. (Going by follow-along's timing alone put
+  // the wrong sentences side by side wherever it had drifted: whole correct sentences came back as "extra".)
   async function proofWindow(x, a, ctx, live) {
-    const b = a + x.length / LRAudio.RATE, an = ctx.anchors;
-    let wA = wordAtA(an, a), wB = wordAtA(an, b);
-    if (wA == null) wA = ctx.pos0; if (wB == null) wB = ctx.pos1 != null ? ctx.pos1 : wA + 80;
+    const b = a + x.length / LRAudio.RATE, an = ctx.anchors, mask = ctx.mask || ctx.mine;
+    let wA, wB;
+    if (ctx.seq) { wA = ctx.cur; wB = ctx.cur + 240; }                                    // the whole chapter: carry on from the last window
+    else { wA = wordAtA(an, a); wB = wordAtA(an, b); if (wA == null) wA = ctx.pos0; if (wB == null) wB = ctx.pos1 != null ? ctx.pos1 : wA + 80; wA -= 30; wB += 40; }
     const lo = Math.max(0, wA - 6), hi = Math.min(ctx.toks.length - 1, wB + 15), text = [];
-    for (let i = lo; i <= hi; i++) if (ctx.mine[i]) text.push({ w: ctx.toks[i].w, i });
+    for (let i = lo; i <= hi; i++) if (mask[i]) text.push({ w: ctx.toks[i].w, i });
     if (!text.length) return 0;
-    const heard = await LRProof.hear(x, proofKind(live));
-    const issues = LRProof.align(text, heard, proofIgnore(ctx.book));
+    const heard = await LRProof.hear(x, proofKind(live)), hw = LRProof.split(heard);
+    const m = LRProof.matches(text, hw);
+    if (m.length < Math.max(3, hw.length * 0.35)) return 0;                               // couldn't tell where this is: no guesses
+    const i0 = m[0].i, i1 = m[m.length - 1].i;
+    if (ctx.seq) ctx.cur = Math.max(ctx.cur, i1 - 12);
+    const issues = LRProof.align(text.filter(t => t.i >= i0 && t.i <= i1), heard, proofIgnore(ctx.book))
+      .filter(it => !(it.kind === "misread" && it.from !== it.to && it.text.split(" ").length > 6 && it.heard.split(" ").length > 6));   // a long mismatch is lost place, not a misread
     let n = 0;
     for (const it of issues) {
-      if (ctx.audio.markers.some(m => m.proof && m.proof.from <= it.to && m.proof.to >= it.from)) continue;
-      const t = (ctx.audio.anchors || []).find(p => p[1] >= it.from), ctxTxt = ctx.toks.slice(Math.max(0, it.from - 4), it.to + 4).map(z => z.w).join(" ");
-      const note = it.kind === "missed" ? "Proof: skipped “" + it.text + "”" : it.kind === "extra" ? "Proof: extra “" + it.heard + "”" : "Proof: heard “" + it.heard + "” for “" + it.text + "”";
-      ctx.audio.markers.push({ id: Prep.uid(), t: t ? t[0] : a, w: it.from, ctx: ctxTxt, note, proof: it, auto: true, done: false }); n++;
+      if (ctx.audio.markers.some(mk => mk.proof && mk.proof.from <= it.to && mk.proof.to >= it.from)) continue;
+      const near = m.find(z => z.i >= it.from) || m[m.length - 1], t = a + (b - a) * near.h / Math.max(1, hw.length);
+      const ctxTxt = ctx.toks.slice(Math.max(0, it.from - 4), it.to + 4).map(z => z.w).join(" ");
+      const who = ctx.whose ? ctx.whose(it.from) : "", pre = who ? "Proof (" + who + "'s line)" : "Proof";
+      const note = it.kind === "missed" ? pre + ": skipped “" + it.text + "”" : it.kind === "extra" ? pre + ": extra “" + it.heard + "”" : pre + ": heard “" + it.heard + "” for “" + it.text + "”";
+      ctx.audio.markers.push({ id: Prep.uid(), t, w: it.from, ctx: ctxTxt, note, proof: it, auto: true, done: false }); n++;
     }
     if (n) { ctx.audio.markers.sort((p, q) => p.t - q.t); Store.saveBook(ctx.book); if (B && B.audio === ctx.audio) { applyProofMarks(); renderSide(); renderTransport(); } }
     return n;
@@ -1679,14 +1690,17 @@
     if (open) notice("🔎 Proof: " + open + " spot" + (open === 1 ? "" : "s") + " to check in that take, underlined in the text. Tools ▸ Pickups lists them.");
     else if (n != null) notice("🔎 Proof: that take matches your text ✓");
   }
-  // the whole chapter, your own audio only (partner lines left out, so their words aren't "extra"); returns open flags
+  // the whole chapter as it will export: every track and every voice, against everyone's words. A flag on a co-narrator's
+  // line says whose it is. Returns the open flags.
   async function proofChapter(onP) {
     if (!(await ensureStudio())) return 0;
-    const clips = B.audio.tracks.flatMap(tr => tr.clips.filter(c => !c.line)), L = len(); if (!clips.length || !L) return 0;
-    const ctx = proofCtx(null), d = await dir(); ctx.pos0 = 0; ctx.pos1 = B.toks.length - 1;
+    const clips = B.audio.tracks.flatMap(tr => tr.clips), L = len(); if (!clips.length || !L) return 0;
+    const ctx = proofCtx(null), d = await dir();
+    ctx.seq = true; ctx.cur = 0; ctx.mask = B.toks.map(() => true);
+    ctx.whose = i => { const r = Prep.readerOf(B.toks[i].part, B.chap, B.book); return r && r !== B.readingAs ? nm(r) : ""; };
     for (let t = 0; t < L - 0.5; t += 28) { const n = Math.min(30, L - t); await proofWindow(await LRAudio.renderRange(d, clips, t, n), t, ctx, false); onP && onP(Math.min(1, (t + 30) / L)); }
     applyProofMarks(); renderSide(); renderTransport();
-    return B.audio.markers.filter(m => m.proof && !m.done).length;
+    return B.audio.markers.filter(mk => mk.proof && !mk.done).length;
   }
   function applyProofMarks() {
     const ms = $("#ms"); if (!ms) return; ms.querySelectorAll(".w.proof").forEach(e => e.classList.remove("proof")); ms.querySelectorAll(".w.pk").forEach(e => e.classList.remove("pk"));
@@ -1975,7 +1989,8 @@
     const clean = !st.warns.length && !st.missing && !st.waiting;
     return `<div class="bd-sec splice-check"><b>${clean ? "✓" : "⚠"} Splice check</b> <span class="muted">${esc(spliceSummary(st))}${st.quietDone ? "" : " · checking loudness…"}</span>
       ${st.warns.length ? st.warns.map(w => `<div class="co-line"><span class="n">${w.i + 1}</span><span>${esc(qt(short(w.x.text, 14)))}<br><i class="warn-t">${esc(w.why.join(" · "))}</i></span><span class="fx-chips"><button class="stu-btn" data-p="sphear:${w.i}" title="Play from just before this line, through the join">▶ Hear</button></span></div>`).join("")
-        : clean ? `<div class="stu-note">Every line is in, in order, and looks like its line. Still worth a listen where it matters, but nothing stands out.</div>` : ""}</div>`;
+        : clean ? `<div class="stu-note">Every line is in, in order, and looks like its line. Still worth a listen where it matters, but nothing stands out.</div>` : ""}
+      ${theirRuns().map((x, i) => [x, i]).filter(([x]) => !placedClip(x) && lineFor(x)).map(([x, i]) => `<div class="co-line"><span class="n">${i + 1}</span><span>${esc(qt(short(x.text, 14)))}<br><i>arrived, not spliced: put the playhead in the pause where it goes, then Place</i></span><span class="fx-chips"><button class="stu-btn" data-p="lin:${i}" ${B.rec || B.busy ? "disabled" : ""}>Place</button></span></div>`).join("")}</div>`;
   }
   const slotOf = x => B.audio.markers.find(m => m.slot && m.slot.r === x.r && m.slot.from === x.from);
   function coTrack(r) {
@@ -3011,7 +3026,7 @@
         <p class="small muted">{book} {chapter} {title} {n} {nn} {nnn}. ${B.audio.tracks.length > 1 && !(aup && st.multi) ? "All audible tracks are mixed down at their volumes. " : ""}${!aup && st.fmt !== "mp3" && B.audio.markers.some(m => m.note) ? "Named markers are written into the WAV." : ""}</p>
         ${aup ? aupPanel(st) : ""}
         <div class="xbefore"><div class="section-label">Before it exports</div>
-          <label class="check"><input type="checkbox" id="xproof" ${st.proof ? "checked" : ""}> 🔎 Proof the chapter: listen through it and flag anything misread first</label>
+          <label class="check"><input type="checkbox" id="xproof" ${st.proof ? "checked" : ""}> 🔎 Proof the chapter: listen through all of it (every voice, spliced lines too) and flag anything misread first</label>
           <label class="check"><input type="checkbox" id="xspace" ${st.space ? "checked" : ""}> ⏱ Even out pauses: ${pz().head} s head, ${pz().heading} s after the heading, ${pz().scene} s at scene breaks, ${pz().tail} s tail, long gaps down to ${pz().cap} s</label></div>
         <div id="xmsg"></div>
         <div class="row ${aup ? "hidden" : ""}" style="margin-top:6px"><label class="check"><input type="radio" name="xd" value="folder" ${st.dest === "folder" ? "checked" : ""}> Your exports folder for this book (Studio ▸ book ▸ exports ▸ ${esc(safeName(B.readingAs || Store.me() || "Me"))})</label><label class="check"><input type="radio" name="xd" value="choose" ${st.dest === "choose" ? "checked" : ""}> Choose where to save…</label></div>

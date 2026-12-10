@@ -6,7 +6,7 @@
   const waits = {};
   function w() {
     if (worker) return worker;
-    worker = new Worker("js/proof-worker.js?v=202612100039", { type: "module" });
+    worker = new Worker("js/proof-worker.js?v=202612100059", { type: "module" });
     worker.onmessage = e => {
       const m = e.data || {};
       if (m.type === "progress") { onProgress && onProgress(m); return; }
@@ -45,7 +45,7 @@
   // ---------------- lining up what was heard with the text ----------------
   const FILL = new Set(["um", "uh", "erm", "er", "hmm", "mm", "ah", "uhm"]);
   const FUNC = new Set(["a", "an", "the", "and", "of", "to", "in", "on", "at", "it", "is", "was", "that", "as", "for", "but", "or", "so", "i", "he", "she", "they", "we", "you", "his", "her", "its", "be", "by", "with", "from", "had", "have", "has"]);
-  const NUMW = new Set(["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety", "hundred", "thousand", "million", "first", "second", "third", "fourth", "fifth", "half"]);
+  const NUMW = new Set(["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety", "hundred", "thousand", "million", "first", "second", "third", "fourth", "fifth", "half", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth", "twentieth", "thirtieth", "fortieth", "fiftieth", "sixtieth", "seventieth", "eightieth", "ninetieth", "hundredth", "thousandth"]);
   function norm(s) { return String(s).toLowerCase().replace(/[’‘`]/g, "'").replace(/[^a-z0-9'%]+/g, "").replace(/^'+|'+$/g, ""); }
   const split = s => String(s).split(/[\s—–\-/]+|\.{3}|…/).map(norm).filter(Boolean);
   const bare = s => s.replace(/'/g, "");
