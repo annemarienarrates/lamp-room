@@ -33,40 +33,40 @@
     return null;
   }
   // ---- splice check: is every co-narrator line in, and does each one look like its line? (no listening needed) ----
-  // A piece far too short for its words is a sliver; far too long has swallowed its neighbours; mostly quiet is no reading;
-  // two lines on top of each other, or a line outside the narration either side of it, is in the wrong place.
+  // A line far too short for its words is a sliver; far too long has swallowed its neighbours; mostly quiet is no reading;
+  // two lines on top of each other, or out of the text's order, are in the wrong place. (Follow-along's word timing around a
+  // splice isn't steady enough to judge placement by, so that isn't used.)
   const spQuiet = {};      // file|off|dur → share of the piece that's voiced (worked out in the background)
   function spliceCheck() {
     const runs = theirRuns(), warns = [], A = B.audio; let ok = 0, missing = 0, waiting = 0;
-    const placed = runs.map((x, i) => { const p = placedClip(x); return p ? { x, i, c: A.tracks[p.ti].clips[p.ci], ti: p.ti } : null; }).filter(Boolean);
-    const lineClips = placed.map(z => z.c);
+    // a line can be in several pieces (split at its pauses, or parts of different takes): judge the line, not each piece
+    const all = []; A.tracks.forEach(t => t.clips.forEach(c => { if (c.line) all.push(c); }));
+    const groups = runs.map((x, i) => ({ x, i, cs: all.filter(c => c.line.r === x.r && c.line.from === x.from) })).filter(g => g.cs.length);
     for (const [i, x] of runs.entries()) {
-      const z = placed.find(q => q.x === x);
-      if (!z) { if (lineFor(x)) waiting++; else missing++; continue; }
-      const c = z.c, n = Math.max(1, x.to - x.from + 1), why = [];
-      if (n >= 3 && c.dur < 0.5 + 0.15 * n) why.push("sliver: " + c.dur.toFixed(1) + " s for " + n + " words");
-      if (c.dur > 3 + 1.0 * n) why.push("too long: " + c.dur.toFixed(1) + " s for " + n + " words (has it swallowed the next line?)");
-      const q = spQuiet[c.file + "|" + c.off + "|" + c.dur]; if (q != null && q < 0.15) why.push("mostly quiet (" + Math.round(q * 100) + "% voiced)");
-      if (lineClips.some(o => o !== c && o.at < c.at + c.dur - 0.3 && o.at + o.dur > c.at + 0.3)) why.push("on top of another line");
-      // the narration either side: the last timed word before the line and the first after it (nearby ones only)
-      let tb = null, ta = null; for (const [t, w] of A.anchors || []) { if (w < x.from && w >= x.from - 60) tb = t; if (w > x.to && w <= x.to + 60 && ta == null) ta = t; }
-      if (tb != null && tb > c.at + 0.5) why.push("sits before the words that lead into it");
-      else if (ta != null && ta < c.at + c.dur - 0.5) why.push("runs past the words that follow it");
-      if (why.length) warns.push({ i, x, at: c.at, why }); else ok++;
+      const g = groups.find(q => q.x === x);
+      if (!g) { if (lineFor(x)) waiting++; else missing++; continue; }
+      const n = Math.max(1, x.to - x.from + 1), dur = g.cs.reduce((s2, c) => s2 + c.dur, 0), why = [];
+      if (n >= 3 && dur < 0.5 + 0.15 * n) why.push("sliver: " + dur.toFixed(1) + " s for " + n + " words");
+      if (dur > 4.5 + 0.8 * n) why.push("too long: " + dur.toFixed(1) + " s for " + n + " word" + (n === 1 ? "" : "s") + " (has it swallowed the next line?)");
+      const qs = g.cs.map(c => spQuiet[c.file + "|" + c.off + "|" + c.dur]);
+      if (qs.every(q => q != null)) { const v = g.cs.reduce((s2, c, k) => s2 + qs[k] * c.dur, 0) / Math.max(0.01, dur); if (v < 0.15) why.push("mostly quiet (" + Math.round(v * 100) + "% voiced)"); }
+      if (groups.some(o => o !== g && o.cs.some(c => g.cs.some(k => c.at < k.at + k.dur - 0.3 && c.at + c.dur > k.at + 0.3)))) why.push("on top of another line");
+      if (why.length) warns.push({ i, x, at: Math.min(...g.cs.map(c => c.at)), why }); else ok++;
     }
     // out of order: their lines should come in the order of the text
-    const byT = placed.slice().sort((a, b) => a.c.at - b.c.at);
-    byT.forEach((z, k) => { if (k && z.x.from < byT[k - 1].x.from) { const w = warns.find(v => v.x === z.x); if (w) w.why.push("out of order"); else { warns.push({ i: z.i, x: z.x, at: z.c.at, why: ["out of order"] }); ok--; } } });
-    warns.sort((a, b) => a.i - b.i);
-    return { total: runs.length, ok, warns, missing, waiting, quietDone: placed.every(z => spQuiet[z.c.file + "|" + z.c.off + "|" + z.c.dur] != null) };
+    const first = g => Math.min(...g.cs.map(c => c.at)), byT = groups.slice().sort((p, q) => first(p) - first(q));
+    byT.forEach((g, k) => { if (k && g.x.from < byT[k - 1].x.from) { const w = warns.find(v => v.x === g.x); if (w) w.why.push("out of order"); else { warns.push({ i: g.i, x: g.x, at: first(g), why: ["out of order"] }); ok--; } } });
+    warns.sort((p, q) => p.i - q.i);
+    return { total: runs.length, ok, warns, missing, waiting, quietDone: all.every(c => spQuiet[c.file + "|" + c.off + "|" + c.dur] != null) };
   }
   let spBusy = false;
   async function spliceQuietFill() {
     if (spBusy || !B) return; spBusy = true; let any = false;
     try {
       const d = await dir().catch(() => null); if (!d) return;
-      for (const x of theirRuns()) {
-        const p = placedClip(x); if (!p) continue; const c = B.audio.tracks[p.ti].clips[p.ci], k = c.file + "|" + c.off + "|" + c.dur; if (spQuiet[k] != null) continue;
+      const pieces = []; B.audio.tracks.forEach(t => t.clips.forEach(c => { if (c.line) pieces.push(c); }));
+      for (const c of pieces) {
+        const k = c.file + "|" + c.off + "|" + c.dur; if (spQuiet[k] != null) continue;
         try {
           const f = await (await d.getFileHandle(c.file)).getFile(), h = await LRAudio.wavInfo(f), y = await LRAudio.readPCM(f, c.off || 0, c.dur);
           const win = Math.max(1, Math.round(h.rate / 100)); let v = 0, t = 0;

@@ -6,6 +6,7 @@
 (function () {
   "use strict";
   const NEWS = [
+    { id: "2026-12-09c", roles: ["team", "narrator"], title: "Splice check, far fewer false alarms", body: "A line spliced in several pieces is now judged as one line, not a row of slivers, and placement is no longer judged from follow-along's timing (not steady enough around a splice). On Monster Girls in Space 9 that's 15 lines flagged out of 453, down from about 380." },
     { id: "2026-12-09b", roles: ["team", "narrator"], title: "Splice check", body: "On a chapter you lead, 🤝 Collaborate now checks every co-narrator line without listening: not arrived, a sliver (far too short for its words), too long (swallowed the next line), mostly quiet, on top of another line, out of order, or outside the narration around it. Each one has ▶ Hear. The export dialog and the end-of-chapter card show the count." },
     { id: "2026-12-09a", roles: ["all"], title: "The Booth's Today numbers are this title's", body: "Words, Pages, FH, Booth and Earned Today in the Booth's bar now count this title only (your whole day is on the Dashboard). New: Book FH (the whole title's finished length, everyone's words) and My FH (your part), both at finished words per hour, not booth pace." },
     { id: "2026-12-08m", roles: ["team", "narrator"], title: "Lines and a locked Studio folder", body: "After Chrome restarts it can lock your Studio folder until you reopen it. Bringing in a co-narrator's lines then failed without a word. Now Re-splice and Bring in ask you to reopen it, and the Collaborate tab says so when it's locked." },

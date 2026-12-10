@@ -49,6 +49,7 @@ async def main():
       T.clips.push(L(rs[5], 70.5, sec(rs[5])));                                // …but this one sits on top of it
       T.clips.push(L(rs[6], 5, sec(rs[6])));                                   // out of order (before line 1)
       T.clips.push(L(rs[7], 90, 0.4));                                         // a sliver: 0.4 s for a six-word line
+      const n9=rs[9].to-rs[9].from+1; T.clips.push(L(rs[9], 100, 0.3+0.2*n9), L(rs[9], 100.3+0.2*n9, 0.3+0.2*n9));   // one line in two pieces: fine
       // line 1's narration: the word before it is timed AFTER the clip → it sits before the words that lead into it
       B.audio.anchors=[[14, rs[0].from-1]];
       B.audio.duet={}; Booth._test.edited(); })()""")
@@ -59,8 +60,8 @@ async def main():
     check("too long" in why.get(2, ""), "a line that swallowed its neighbour is caught")
     check("on top of another line" in why.get(5, "") and "on top of another line" in why.get(4, ""), "two lines on top of each other are caught")
     check("out of order" in why.get(6, "") or "out of order" in why.get(0, ""), "a line out of order is caught")
-    check("sits before the words that lead into it" in why.get(0, ""), "a line placed before the narration that leads into it is caught")
-    check(sc["missing"] == len(runs) - 8, "lines not placed and not arrived are counted (%d)" % sc["missing"])
+    check(9 not in why and runs[9]["n"] >= 3, "a line spliced in two pieces is judged as one line, not two slivers")
+    check(sc["missing"] == len(runs) - 9, "lines not placed and not arrived are counted (%d)" % sc["missing"])
     # the Collaborate tab: count, the list, loudness filled in the background
     await pg.evaluate("Booth.state.side=null; Booth.state.tab='duet'; Booth._test.act('tools')"); await pg.wait_for_timeout(2500)
     sc2 = await pg.evaluate("(()=>{ const s=Booth._test.spliceCheck(); return {q:s.quietDone, w:s.warns.map(w=>[w.i, w.why.join(' | ')])}; })()")
