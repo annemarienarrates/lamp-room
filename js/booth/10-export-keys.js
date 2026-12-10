@@ -37,7 +37,9 @@
     const ov = document.createElement("div"); ov.className = "overlay";
     const draw = () => {
       const base = LRExport.fileName(st.pat || pat, B.book, B.chap, B.ci), ext = st.fmt === "mp3" ? ".mp3" : ".wav", aup = st.fmt === "auphonic";
+      const spc = amLead() ? spliceCheck() : { total: 0 }, spBad = spc.total && (spc.warns.length || spc.missing || spc.waiting);
       ov.innerHTML = `<div class="card reader" style="max-width:600px"><h2>⤓ Export ${esc(B.chap.title)}</h2>
+        ${spc.total ? `<p class="small ${spBad ? "warn-t" : "muted"}" style="margin:0 0 8px">${spBad ? "⚠" : "✓"} ${esc(spliceSummary(spc))}${spBad ? " · see 🤝 Collaborate for which ones" : ""}</p>` : ""}
         <div class="xfmt">${[["wav", "WAV · 44.1 kHz, 16-bit", "ACX-ready delivery"], ["mp3", "MP3 · 192 kbps, 44.1 kHz", "ACX-ready delivery"], ["raw", "Raw WAV · 48 kHz, 24-bit", "Untouched, for Auphonic or your editor"], ["auphonic", "🎚 Master with Auphonic", "Your preset, back to Studio ▸ Mastered"]]
           .map(([k, l, s]) => `<button class="xopt ${st.fmt === k ? "on" : ""}" data-f="${k}"><b>${l}</b><span>${s}</span></button>`).join("")}</div>
         <label style="display:flex;margin-top:12px">File name<input id="xname" value="${esc(base)}"></label>
@@ -227,7 +229,8 @@
     const names = a => a.map(r => esc(nm(r))).join(", ").replace(/, ([^,]*)$/, " and $1");
     const draw = () => {
       const st = leadStatus(), complete = st.placed === st.total, busy = !!B.busy;
-      const lines = !st.total ? "" : complete ? `<p class="small" style="margin:4px 0 10px">✓ All ${st.total} co-narrator line${st.total === 1 ? " is" : "s are"} in.</p>`
+      const spc = complete && st.total ? spliceCheck() : null, spw = spc ? spc.warns.length : 0;
+      const lines = !st.total ? "" : complete ? `<p class="small" style="margin:4px 0 10px">✓ All ${st.total} co-narrator line${st.total === 1 ? " is" : "s are"} in.${spw ? ` <b class="warn-t">⚠ ${spw} look${spw === 1 ? "s" : ""} wrong (see 🤝 Collaborate ▸ Splice check).</b>` : " Splice check: nothing stands out."}</p>`
         : `<p class="small" style="margin:4px 0 10px"><b>Co-narrator lines:</b> ${st.placed} of ${st.total} in${st.ready ? ` · <b>${st.ready} arrived</b>, ready to splice` : ""}${st.waiting ? ` · waiting for ${names(st.who)} (${st.waiting})` : ""}.</p>`;
       const main = !complete && st.ready ? `<button class="btn primary" data-lsplice ${busy ? "disabled" : ""}>⤓ Splice all (${st.ready})</button>` : "";
       const out = `<button class="btn ${complete ? "primary" : ""}" data-lexp>⤓ Export</button><button class="btn ${complete ? "primary" : ""}" data-laup>🎚 Master with Auphonic</button>`;

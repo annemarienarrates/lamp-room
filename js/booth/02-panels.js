@@ -101,6 +101,7 @@
       case "newlist": return takeNewList(x);
       case "resplice": return resplice(x);
       case "lplay": { const l = lineFor(theirRuns()[+x]); if (l) toggleAud("l:" + x, () => playLine(l, null, "l:" + x)); return; }
+      case "sphear": { const p = placedClip(theirRuns()[+x]); if (p) { seek(Math.max(0, B.audio.tracks[p.ti].clips[p.ci].at - 1.5)); togglePlay(true); } return; }
       case "lgo": { const p = placedClip(theirRuns()[+x]); if (p) seek(B.audio.tracks[p.ti].clips[p.ci].at); return; }
       case "lout": return unplace(theirRuns()[+x]);
       case "lin": { const xr = theirRuns()[+x], l = lineFor(xr); if (!l || B.rec) return; pushUndo(); const t = await spliceAt(xr, l, B.playhead != null ? B.playhead : len(), true); B.playhead = t + l.dur + 0.3; edited(); renderSide(); return; }
@@ -475,14 +476,14 @@
     const bkLeft = Math.max(0, B.bookMine - B.bookDone), chLeft = Math.max(0, c.mine - c.done), pace = st.pace;
     const item = (l, v, t) => `<div class="sb-item" title="${esc(t || "")}"><span>${l}</span><b>${v}</b></div>`;
     el.innerHTML = `<div class="sb-grp">${item("Remaining", num(bkLeft), "Your words left in this book · " + num(chLeft) + " in this chapter")}${item("Pace", pace ? num(pace) : "—", st.paceSrc)}${item("Time Left", pace ? hm(bkLeft / pace * 3600) : "—", "Booth time to finish your part at this pace")}</div>
-      <div class="sb-grp">${item("Earned", money(st.earnedToday), "Earned today")}${item("Est. Value", money(st.bookValue), "Your share of this book")}${item("Next Goal", st.milestone ? num(st.milestone.left) : "—", st.milestone ? "Words to " + st.milestone.pct + "% of your part" : "")}</div>
-      <div class="sb-grp sb-small">${item("This Chapter Time", hm(prog().boothSec))}${item("This Book Time", hm(st.bookSec))}${item("Booth Today", hm(st.boothToday))}${item("Words Today", num(st.wordsToday))}${item("Pages Today", (st.wordsToday / (Store.settings.wordsPerPage || 300)).toFixed(1), "At " + num(Store.settings.wordsPerPage || 300) + " words a page (Settings ▸ Books & money ▸ Estimates)")}${item("FH Today", (st.wordsToday / (Store.settings.wpfh || 9300)).toFixed(2))}</div>
+      <div class="sb-grp">${item("Earned", money(st.earnedToday), "Earned on this title today")}${item("Est. Value", money(st.bookValue), "Your share of this book")}${item("Next Goal", st.milestone ? num(st.milestone.left) : "—", st.milestone ? "Words to " + st.milestone.pct + "% of your part" : "")}</div>
+      <div class="sb-grp sb-small">${item("This Chapter Time", hm(prog().boothSec))}${item("This Book Time", hm(st.bookSec))}${item("Booth Today", hm(st.boothToday), "On this title today")}${item("Words Today", num(st.wordsToday), "Your words on this title today")}${item("Pages Today", (st.wordsToday / (Store.settings.wordsPerPage || 300)).toFixed(1), "On this title today, at " + num(Store.settings.wordsPerPage || 300) + " words a page (Settings ▸ Books & money ▸ Estimates)")}${item("FH Today", (st.wordsToday / st.wpfh).toFixed(2), "Finished hours from your words today on this title, at " + num(Math.round(st.wpfh)) + " finished words an hour")}${item("Book FH", st.bookFH.toFixed(1), "The whole title's finished length, everyone's words, at " + num(Math.round(st.wpfh)) + " finished words an hour")}${item("My FH", (B.bookMine / st.wpfh).toFixed(1), "Your part's finished length")}</div>
       <span style="flex:1"></span><span class="sb-as">${assembled() ? `🧩 Built from everyone's shared takes` : B.assembling ? `🧩 Assembling on <b>${esc(B.readingAs)}</b>'s narration` : `Reading as <b>${esc(B.readingAs)}</b>`}</span>`;
   }
   function statsNow() {
     const today = Prep.ymd(new Date()), S = Store.settings;
     const past = B.sessions.filter(s => !B.session || s.id !== B.session.id);
-    const todays = past.filter(s => s.date === today), cur = B.session || { words: 0, boothSec: 0, value: 0 };
+    const todays = past.filter(s => s.date === today && s.titleId === B.book.id), cur = B.session || { words: 0, boothSec: 0, value: 0 };   // today, on this title (the whole day is on the Dashboard)
     const wordsToday = todays.reduce((a, s) => a + (s.words || 0), 0) + cur.words;
     const boothToday = todays.reduce((a, s) => a + (s.boothSec || 0), 0) + cur.boothSec;
     const earnedToday = todays.reduce((a, s) => a + (s.value || 0), 0) + (cur.value || 0);
@@ -499,7 +500,8 @@
     else if (set) { pace = set; paceSrc += " · from Settings until you've completed a chapter"; }
     let milestone = null;
     if (B.bookMine) { const pct = Math.min(100, (Math.floor(100 * B.bookDone / B.bookMine / 10) + 1) * 10); milestone = { pct, left: Math.ceil(B.bookMine * pct / 100) - B.bookDone }; }
-    return { wordsToday, boothToday, earnedToday, pace, paceSrc, bookValue: valueOfMyPart(), milestone, bookSec };
+    const wpfh = (window.LRPace && LRPace.wpfh()) || S.wpfh || 9300, bookFH = B.book.chapters.filter(c => c.included).reduce((a, c) => a + (c.words || 0), 0) / wpfh;
+    return { wordsToday, boothToday, earnedToday, pace, paceSrc, bookValue: valueOfMyPart(), milestone, bookSec, wpfh, bookFH };
   }
   function valueOfMyPart() {
     // on the schedule: the title's net, shared by the words each of you reads

@@ -32,6 +32,65 @@
     for (let ti = 0; ti < B.audio.tracks.length; ti++) { const ci = B.audio.tracks[ti].clips.findIndex(c => c.line && c.line.r === x.r && c.line.from === x.from); if (ci >= 0) return { ti, ci }; }
     return null;
   }
+  // ---- splice check: is every co-narrator line in, and does each one look like its line? (no listening needed) ----
+  // A piece far too short for its words is a sliver; far too long has swallowed its neighbours; mostly quiet is no reading;
+  // two lines on top of each other, or a line outside the narration either side of it, is in the wrong place.
+  const spQuiet = {};      // file|off|dur → share of the piece that's voiced (worked out in the background)
+  function spliceCheck() {
+    const runs = theirRuns(), warns = [], A = B.audio; let ok = 0, missing = 0, waiting = 0;
+    const placed = runs.map((x, i) => { const p = placedClip(x); return p ? { x, i, c: A.tracks[p.ti].clips[p.ci], ti: p.ti } : null; }).filter(Boolean);
+    const lineClips = placed.map(z => z.c);
+    for (const [i, x] of runs.entries()) {
+      const z = placed.find(q => q.x === x);
+      if (!z) { if (lineFor(x)) waiting++; else missing++; continue; }
+      const c = z.c, n = Math.max(1, x.to - x.from + 1), why = [];
+      if (n >= 3 && c.dur < 0.5 + 0.15 * n) why.push("sliver: " + c.dur.toFixed(1) + " s for " + n + " words");
+      if (c.dur > 3 + 1.0 * n) why.push("too long: " + c.dur.toFixed(1) + " s for " + n + " words (has it swallowed the next line?)");
+      const q = spQuiet[c.file + "|" + c.off + "|" + c.dur]; if (q != null && q < 0.15) why.push("mostly quiet (" + Math.round(q * 100) + "% voiced)");
+      if (lineClips.some(o => o !== c && o.at < c.at + c.dur - 0.3 && o.at + o.dur > c.at + 0.3)) why.push("on top of another line");
+      // the narration either side: the last timed word before the line and the first after it (nearby ones only)
+      let tb = null, ta = null; for (const [t, w] of A.anchors || []) { if (w < x.from && w >= x.from - 60) tb = t; if (w > x.to && w <= x.to + 60 && ta == null) ta = t; }
+      if (tb != null && tb > c.at + 0.5) why.push("sits before the words that lead into it");
+      else if (ta != null && ta < c.at + c.dur - 0.5) why.push("runs past the words that follow it");
+      if (why.length) warns.push({ i, x, at: c.at, why }); else ok++;
+    }
+    // out of order: their lines should come in the order of the text
+    const byT = placed.slice().sort((a, b) => a.c.at - b.c.at);
+    byT.forEach((z, k) => { if (k && z.x.from < byT[k - 1].x.from) { const w = warns.find(v => v.x === z.x); if (w) w.why.push("out of order"); else { warns.push({ i: z.i, x: z.x, at: z.c.at, why: ["out of order"] }); ok--; } } });
+    warns.sort((a, b) => a.i - b.i);
+    return { total: runs.length, ok, warns, missing, waiting, quietDone: placed.every(z => spQuiet[z.c.file + "|" + z.c.off + "|" + z.c.dur] != null) };
+  }
+  let spBusy = false;
+  async function spliceQuietFill() {
+    if (spBusy || !B) return; spBusy = true; let any = false;
+    try {
+      const d = await dir().catch(() => null); if (!d) return;
+      for (const x of theirRuns()) {
+        const p = placedClip(x); if (!p) continue; const c = B.audio.tracks[p.ti].clips[p.ci], k = c.file + "|" + c.off + "|" + c.dur; if (spQuiet[k] != null) continue;
+        try {
+          const f = await (await d.getFileHandle(c.file)).getFile(), h = await LRAudio.wavInfo(f), y = await LRAudio.readPCM(f, c.off || 0, c.dur);
+          const win = Math.max(1, Math.round(h.rate / 100)); let v = 0, t = 0;
+          for (let a = 0; a + win <= y.length; a += win) { let e = 0; for (let j = a; j < a + win; j++) e += y[j] * y[j]; t++; if (Math.sqrt(e / win) > 0.01) v++; }
+          spQuiet[k] = t ? v / t : 0; any = true;
+        } catch (e) { spQuiet[k] = 1; }
+        if (!B) return;
+      }
+    } finally { spBusy = false; }
+    if (any && B && B.tab === "duet") renderSide();
+  }
+  function spliceSummary(st) {
+    if (!st.total) return "";
+    const bits = [st.ok + " ✓"]; if (st.warns.length) bits.push(st.warns.length + " ⚠"); if (st.missing) bits.push(st.missing + " not arrived"); if (st.waiting) bits.push(st.waiting + " not spliced");
+    return "Splices: " + bits.join(" · ");
+  }
+  function spliceCheckHtml() {
+    const st = spliceCheck(); if (!st.total || !(st.ok + st.warns.length)) return "";
+    if (!st.quietDone) setTimeout(spliceQuietFill, 0);
+    const clean = !st.warns.length && !st.missing && !st.waiting;
+    return `<div class="bd-sec splice-check"><b>${clean ? "✓" : "⚠"} Splice check</b> <span class="muted">${esc(spliceSummary(st))}${st.quietDone ? "" : " · checking loudness…"}</span>
+      ${st.warns.length ? st.warns.map(w => `<div class="co-line"><span class="n">${w.i + 1}</span><span>${esc(qt(short(w.x.text, 14)))}<br><i class="warn-t">${esc(w.why.join(" · "))}</i></span><span class="fx-chips"><button class="stu-btn" data-p="sphear:${w.i}" title="Play from just before this line, through the join">▶ Hear</button></span></div>`).join("")
+        : clean ? `<div class="stu-note">Every line is in, in order, and looks like its line. Still worth a listen where it matters, but nothing stands out.</div>` : ""}</div>`;
+  }
   const slotOf = x => B.audio.markers.find(m => m.slot && m.slot.r === x.r && m.slot.from === x.from);
   function coTrack(r) {
     const ts = trackSet(); let i = ts.findIndex((t, k) => k > 0 && t.name === r);
@@ -452,6 +511,7 @@
     const miss = [...new Set(runs.map(x => x.r))].map(r => [r, runs.filter(x => x.r === r && ((duetData()[r] || {}).missing || []).includes(x.from) && !lineFor(x)).length]).filter(z => z[1]);
     return `${miss.map(([r, n]) => `<div class="bd-sec recut"><b>⚠ ${n} line${n === 1 ? "" : "s"} missing from ${esc(nm(r))}'s file</b><div class="stu-note">Their file had no take of ${n === 1 ? "this line" : "these lines"} (marked below). Mark them as pickups and they go on ${esc(r)}'s list${isNarrator(r) ? "" : " for you to send"}.</div><div class="fx-chips"><button class="stu-btn stu-rec" data-p="miss:${esc(r)}" ${dis}>🔁 Mark as pickups</button></div></div>`).join("")}${nexts.map(([r, n]) => `<div class="bd-sec recut"><b>🔁 ${esc(nm(r))} sent new cuts (${n} line${n === 1 ? "" : "s"})</b><div class="stu-note">Their lines are already in this chapter, so nothing has changed yet. <b>Replace the list</b> makes the new cuts the ones listed here and leaves your placed clips as they are. <b>Re-splice with new cuts</b> takes all of ${esc(nm(r))}'s clips out and splices the new ones in afresh (your moves to their clips go; Undo brings them back).</div><div class="fx-chips"><button class="stu-btn" data-p="newlist:${esc(r)}" ${dis}>Replace the list</button><button class="stu-btn stu-rec" data-p="resplice:${esc(r)}" ${dis}>Re-splice with new cuts</button><button class="stu-btn quiet" data-p="recutkeep:${esc(r)}" ${dis}>Keep mine</button></div></div>`).join("")}<div class="bd-sec"><b>${esc(who)}'s lines</b>
         <div class="co-chips"><span>${runs.length} in this chapter</span><span class="${arrived === runs.length ? "ok" : arrived ? "" : "warn"}">${arrived} arrived</span><span class="${placed ? "ok" : ""}">${placed} in</span>${slots ? `<span class="warn">${slots} slots waiting</span>` : ""}</div>
+        ${spliceCheckHtml()}
         ${[...new Set(runs.map(x => x.r))].filter(r => !duetData()[r] && B.look && B.look[r] && B.look[r].ci === B.ci).map(r => `<div class="stu-note warn-note">Nothing from ${esc(nm(r))} yet. Looked in ${esc(B.look[r].text)}.</div>`).join("")}
         <label class="check"><input type="checkbox" data-duet="auto" ${duetOpt("auto") ? "checked" : ""}> <b>Auto-place while I record</b></label>
         <div class="stu-note">Read through. When you've finished the line before theirs and gone quiet, their line drops in on their track${duetOpt("hear") ? " and plays in your headphones" : ""}; wait for “Your turn”. If their audio isn't in yet, a slot is marked and it splices in later. <b>${esc(kl("click"))}</b> drops their next line in by hand.</div>

@@ -471,6 +471,7 @@
       case "newlist": return takeNewList(x);
       case "resplice": return resplice(x);
       case "lplay": { const l = lineFor(theirRuns()[+x]); if (l) toggleAud("l:" + x, () => playLine(l, null, "l:" + x)); return; }
+      case "sphear": { const p = placedClip(theirRuns()[+x]); if (p) { seek(Math.max(0, B.audio.tracks[p.ti].clips[p.ci].at - 1.5)); togglePlay(true); } return; }
       case "lgo": { const p = placedClip(theirRuns()[+x]); if (p) seek(B.audio.tracks[p.ti].clips[p.ci].at); return; }
       case "lout": return unplace(theirRuns()[+x]);
       case "lin": { const xr = theirRuns()[+x], l = lineFor(xr); if (!l || B.rec) return; pushUndo(); const t = await spliceAt(xr, l, B.playhead != null ? B.playhead : len(), true); B.playhead = t + l.dur + 0.3; edited(); renderSide(); return; }
@@ -845,14 +846,14 @@
     const bkLeft = Math.max(0, B.bookMine - B.bookDone), chLeft = Math.max(0, c.mine - c.done), pace = st.pace;
     const item = (l, v, t) => `<div class="sb-item" title="${esc(t || "")}"><span>${l}</span><b>${v}</b></div>`;
     el.innerHTML = `<div class="sb-grp">${item("Remaining", num(bkLeft), "Your words left in this book · " + num(chLeft) + " in this chapter")}${item("Pace", pace ? num(pace) : "—", st.paceSrc)}${item("Time Left", pace ? hm(bkLeft / pace * 3600) : "—", "Booth time to finish your part at this pace")}</div>
-      <div class="sb-grp">${item("Earned", money(st.earnedToday), "Earned today")}${item("Est. Value", money(st.bookValue), "Your share of this book")}${item("Next Goal", st.milestone ? num(st.milestone.left) : "—", st.milestone ? "Words to " + st.milestone.pct + "% of your part" : "")}</div>
-      <div class="sb-grp sb-small">${item("This Chapter Time", hm(prog().boothSec))}${item("This Book Time", hm(st.bookSec))}${item("Booth Today", hm(st.boothToday))}${item("Words Today", num(st.wordsToday))}${item("Pages Today", (st.wordsToday / (Store.settings.wordsPerPage || 300)).toFixed(1), "At " + num(Store.settings.wordsPerPage || 300) + " words a page (Settings ▸ Books & money ▸ Estimates)")}${item("FH Today", (st.wordsToday / (Store.settings.wpfh || 9300)).toFixed(2))}</div>
+      <div class="sb-grp">${item("Earned", money(st.earnedToday), "Earned on this title today")}${item("Est. Value", money(st.bookValue), "Your share of this book")}${item("Next Goal", st.milestone ? num(st.milestone.left) : "—", st.milestone ? "Words to " + st.milestone.pct + "% of your part" : "")}</div>
+      <div class="sb-grp sb-small">${item("This Chapter Time", hm(prog().boothSec))}${item("This Book Time", hm(st.bookSec))}${item("Booth Today", hm(st.boothToday), "On this title today")}${item("Words Today", num(st.wordsToday), "Your words on this title today")}${item("Pages Today", (st.wordsToday / (Store.settings.wordsPerPage || 300)).toFixed(1), "On this title today, at " + num(Store.settings.wordsPerPage || 300) + " words a page (Settings ▸ Books & money ▸ Estimates)")}${item("FH Today", (st.wordsToday / st.wpfh).toFixed(2), "Finished hours from your words today on this title, at " + num(Math.round(st.wpfh)) + " finished words an hour")}${item("Book FH", st.bookFH.toFixed(1), "The whole title's finished length, everyone's words, at " + num(Math.round(st.wpfh)) + " finished words an hour")}${item("My FH", (B.bookMine / st.wpfh).toFixed(1), "Your part's finished length")}</div>
       <span style="flex:1"></span><span class="sb-as">${assembled() ? `🧩 Built from everyone's shared takes` : B.assembling ? `🧩 Assembling on <b>${esc(B.readingAs)}</b>'s narration` : `Reading as <b>${esc(B.readingAs)}</b>`}</span>`;
   }
   function statsNow() {
     const today = Prep.ymd(new Date()), S = Store.settings;
     const past = B.sessions.filter(s => !B.session || s.id !== B.session.id);
-    const todays = past.filter(s => s.date === today), cur = B.session || { words: 0, boothSec: 0, value: 0 };
+    const todays = past.filter(s => s.date === today && s.titleId === B.book.id), cur = B.session || { words: 0, boothSec: 0, value: 0 };   // today, on this title (the whole day is on the Dashboard)
     const wordsToday = todays.reduce((a, s) => a + (s.words || 0), 0) + cur.words;
     const boothToday = todays.reduce((a, s) => a + (s.boothSec || 0), 0) + cur.boothSec;
     const earnedToday = todays.reduce((a, s) => a + (s.value || 0), 0) + (cur.value || 0);
@@ -869,7 +870,8 @@
     else if (set) { pace = set; paceSrc += " · from Settings until you've completed a chapter"; }
     let milestone = null;
     if (B.bookMine) { const pct = Math.min(100, (Math.floor(100 * B.bookDone / B.bookMine / 10) + 1) * 10); milestone = { pct, left: Math.ceil(B.bookMine * pct / 100) - B.bookDone }; }
-    return { wordsToday, boothToday, earnedToday, pace, paceSrc, bookValue: valueOfMyPart(), milestone, bookSec };
+    const wpfh = (window.LRPace && LRPace.wpfh()) || S.wpfh || 9300, bookFH = B.book.chapters.filter(c => c.included).reduce((a, c) => a + (c.words || 0), 0) / wpfh;
+    return { wordsToday, boothToday, earnedToday, pace, paceSrc, bookValue: valueOfMyPart(), milestone, bookSec, wpfh, bookFH };
   }
   function valueOfMyPart() {
     // on the schedule: the title's net, shared by the words each of you reads
@@ -1916,6 +1918,65 @@
     for (let ti = 0; ti < B.audio.tracks.length; ti++) { const ci = B.audio.tracks[ti].clips.findIndex(c => c.line && c.line.r === x.r && c.line.from === x.from); if (ci >= 0) return { ti, ci }; }
     return null;
   }
+  // ---- splice check: is every co-narrator line in, and does each one look like its line? (no listening needed) ----
+  // A piece far too short for its words is a sliver; far too long has swallowed its neighbours; mostly quiet is no reading;
+  // two lines on top of each other, or a line outside the narration either side of it, is in the wrong place.
+  const spQuiet = {};      // file|off|dur → share of the piece that's voiced (worked out in the background)
+  function spliceCheck() {
+    const runs = theirRuns(), warns = [], A = B.audio; let ok = 0, missing = 0, waiting = 0;
+    const placed = runs.map((x, i) => { const p = placedClip(x); return p ? { x, i, c: A.tracks[p.ti].clips[p.ci], ti: p.ti } : null; }).filter(Boolean);
+    const lineClips = placed.map(z => z.c);
+    for (const [i, x] of runs.entries()) {
+      const z = placed.find(q => q.x === x);
+      if (!z) { if (lineFor(x)) waiting++; else missing++; continue; }
+      const c = z.c, n = Math.max(1, x.to - x.from + 1), why = [];
+      if (n >= 3 && c.dur < 0.5 + 0.15 * n) why.push("sliver: " + c.dur.toFixed(1) + " s for " + n + " words");
+      if (c.dur > 3 + 1.0 * n) why.push("too long: " + c.dur.toFixed(1) + " s for " + n + " words (has it swallowed the next line?)");
+      const q = spQuiet[c.file + "|" + c.off + "|" + c.dur]; if (q != null && q < 0.15) why.push("mostly quiet (" + Math.round(q * 100) + "% voiced)");
+      if (lineClips.some(o => o !== c && o.at < c.at + c.dur - 0.3 && o.at + o.dur > c.at + 0.3)) why.push("on top of another line");
+      // the narration either side: the last timed word before the line and the first after it (nearby ones only)
+      let tb = null, ta = null; for (const [t, w] of A.anchors || []) { if (w < x.from && w >= x.from - 60) tb = t; if (w > x.to && w <= x.to + 60 && ta == null) ta = t; }
+      if (tb != null && tb > c.at + 0.5) why.push("sits before the words that lead into it");
+      else if (ta != null && ta < c.at + c.dur - 0.5) why.push("runs past the words that follow it");
+      if (why.length) warns.push({ i, x, at: c.at, why }); else ok++;
+    }
+    // out of order: their lines should come in the order of the text
+    const byT = placed.slice().sort((a, b) => a.c.at - b.c.at);
+    byT.forEach((z, k) => { if (k && z.x.from < byT[k - 1].x.from) { const w = warns.find(v => v.x === z.x); if (w) w.why.push("out of order"); else { warns.push({ i: z.i, x: z.x, at: z.c.at, why: ["out of order"] }); ok--; } } });
+    warns.sort((a, b) => a.i - b.i);
+    return { total: runs.length, ok, warns, missing, waiting, quietDone: placed.every(z => spQuiet[z.c.file + "|" + z.c.off + "|" + z.c.dur] != null) };
+  }
+  let spBusy = false;
+  async function spliceQuietFill() {
+    if (spBusy || !B) return; spBusy = true; let any = false;
+    try {
+      const d = await dir().catch(() => null); if (!d) return;
+      for (const x of theirRuns()) {
+        const p = placedClip(x); if (!p) continue; const c = B.audio.tracks[p.ti].clips[p.ci], k = c.file + "|" + c.off + "|" + c.dur; if (spQuiet[k] != null) continue;
+        try {
+          const f = await (await d.getFileHandle(c.file)).getFile(), h = await LRAudio.wavInfo(f), y = await LRAudio.readPCM(f, c.off || 0, c.dur);
+          const win = Math.max(1, Math.round(h.rate / 100)); let v = 0, t = 0;
+          for (let a = 0; a + win <= y.length; a += win) { let e = 0; for (let j = a; j < a + win; j++) e += y[j] * y[j]; t++; if (Math.sqrt(e / win) > 0.01) v++; }
+          spQuiet[k] = t ? v / t : 0; any = true;
+        } catch (e) { spQuiet[k] = 1; }
+        if (!B) return;
+      }
+    } finally { spBusy = false; }
+    if (any && B && B.tab === "duet") renderSide();
+  }
+  function spliceSummary(st) {
+    if (!st.total) return "";
+    const bits = [st.ok + " ✓"]; if (st.warns.length) bits.push(st.warns.length + " ⚠"); if (st.missing) bits.push(st.missing + " not arrived"); if (st.waiting) bits.push(st.waiting + " not spliced");
+    return "Splices: " + bits.join(" · ");
+  }
+  function spliceCheckHtml() {
+    const st = spliceCheck(); if (!st.total || !(st.ok + st.warns.length)) return "";
+    if (!st.quietDone) setTimeout(spliceQuietFill, 0);
+    const clean = !st.warns.length && !st.missing && !st.waiting;
+    return `<div class="bd-sec splice-check"><b>${clean ? "✓" : "⚠"} Splice check</b> <span class="muted">${esc(spliceSummary(st))}${st.quietDone ? "" : " · checking loudness…"}</span>
+      ${st.warns.length ? st.warns.map(w => `<div class="co-line"><span class="n">${w.i + 1}</span><span>${esc(qt(short(w.x.text, 14)))}<br><i class="warn-t">${esc(w.why.join(" · "))}</i></span><span class="fx-chips"><button class="stu-btn" data-p="sphear:${w.i}" title="Play from just before this line, through the join">▶ Hear</button></span></div>`).join("")
+        : clean ? `<div class="stu-note">Every line is in, in order, and looks like its line. Still worth a listen where it matters, but nothing stands out.</div>` : ""}</div>`;
+  }
   const slotOf = x => B.audio.markers.find(m => m.slot && m.slot.r === x.r && m.slot.from === x.from);
   function coTrack(r) {
     const ts = trackSet(); let i = ts.findIndex((t, k) => k > 0 && t.name === r);
@@ -2336,6 +2397,7 @@
     const miss = [...new Set(runs.map(x => x.r))].map(r => [r, runs.filter(x => x.r === r && ((duetData()[r] || {}).missing || []).includes(x.from) && !lineFor(x)).length]).filter(z => z[1]);
     return `${miss.map(([r, n]) => `<div class="bd-sec recut"><b>⚠ ${n} line${n === 1 ? "" : "s"} missing from ${esc(nm(r))}'s file</b><div class="stu-note">Their file had no take of ${n === 1 ? "this line" : "these lines"} (marked below). Mark them as pickups and they go on ${esc(r)}'s list${isNarrator(r) ? "" : " for you to send"}.</div><div class="fx-chips"><button class="stu-btn stu-rec" data-p="miss:${esc(r)}" ${dis}>🔁 Mark as pickups</button></div></div>`).join("")}${nexts.map(([r, n]) => `<div class="bd-sec recut"><b>🔁 ${esc(nm(r))} sent new cuts (${n} line${n === 1 ? "" : "s"})</b><div class="stu-note">Their lines are already in this chapter, so nothing has changed yet. <b>Replace the list</b> makes the new cuts the ones listed here and leaves your placed clips as they are. <b>Re-splice with new cuts</b> takes all of ${esc(nm(r))}'s clips out and splices the new ones in afresh (your moves to their clips go; Undo brings them back).</div><div class="fx-chips"><button class="stu-btn" data-p="newlist:${esc(r)}" ${dis}>Replace the list</button><button class="stu-btn stu-rec" data-p="resplice:${esc(r)}" ${dis}>Re-splice with new cuts</button><button class="stu-btn quiet" data-p="recutkeep:${esc(r)}" ${dis}>Keep mine</button></div></div>`).join("")}<div class="bd-sec"><b>${esc(who)}'s lines</b>
         <div class="co-chips"><span>${runs.length} in this chapter</span><span class="${arrived === runs.length ? "ok" : arrived ? "" : "warn"}">${arrived} arrived</span><span class="${placed ? "ok" : ""}">${placed} in</span>${slots ? `<span class="warn">${slots} slots waiting</span>` : ""}</div>
+        ${spliceCheckHtml()}
         ${[...new Set(runs.map(x => x.r))].filter(r => !duetData()[r] && B.look && B.look[r] && B.look[r].ci === B.ci).map(r => `<div class="stu-note warn-note">Nothing from ${esc(nm(r))} yet. Looked in ${esc(B.look[r].text)}.</div>`).join("")}
         <label class="check"><input type="checkbox" data-duet="auto" ${duetOpt("auto") ? "checked" : ""}> <b>Auto-place while I record</b></label>
         <div class="stu-note">Read through. When you've finished the line before theirs and gone quiet, their line drops in on their track${duetOpt("hear") ? " and plays in your headphones" : ""}; wait for “Your turn”. If their audio isn't in yet, a slot is marked and it splices in later. <b>${esc(kl("click"))}</b> drops their next line in by hand.</div>
@@ -2939,7 +3001,9 @@
     const ov = document.createElement("div"); ov.className = "overlay";
     const draw = () => {
       const base = LRExport.fileName(st.pat || pat, B.book, B.chap, B.ci), ext = st.fmt === "mp3" ? ".mp3" : ".wav", aup = st.fmt === "auphonic";
+      const spc = amLead() ? spliceCheck() : { total: 0 }, spBad = spc.total && (spc.warns.length || spc.missing || spc.waiting);
       ov.innerHTML = `<div class="card reader" style="max-width:600px"><h2>⤓ Export ${esc(B.chap.title)}</h2>
+        ${spc.total ? `<p class="small ${spBad ? "warn-t" : "muted"}" style="margin:0 0 8px">${spBad ? "⚠" : "✓"} ${esc(spliceSummary(spc))}${spBad ? " · see 🤝 Collaborate for which ones" : ""}</p>` : ""}
         <div class="xfmt">${[["wav", "WAV · 44.1 kHz, 16-bit", "ACX-ready delivery"], ["mp3", "MP3 · 192 kbps, 44.1 kHz", "ACX-ready delivery"], ["raw", "Raw WAV · 48 kHz, 24-bit", "Untouched, for Auphonic or your editor"], ["auphonic", "🎚 Master with Auphonic", "Your preset, back to Studio ▸ Mastered"]]
           .map(([k, l, s]) => `<button class="xopt ${st.fmt === k ? "on" : ""}" data-f="${k}"><b>${l}</b><span>${s}</span></button>`).join("")}</div>
         <label style="display:flex;margin-top:12px">File name<input id="xname" value="${esc(base)}"></label>
@@ -3129,7 +3193,8 @@
     const names = a => a.map(r => esc(nm(r))).join(", ").replace(/, ([^,]*)$/, " and $1");
     const draw = () => {
       const st = leadStatus(), complete = st.placed === st.total, busy = !!B.busy;
-      const lines = !st.total ? "" : complete ? `<p class="small" style="margin:4px 0 10px">✓ All ${st.total} co-narrator line${st.total === 1 ? " is" : "s are"} in.</p>`
+      const spc = complete && st.total ? spliceCheck() : null, spw = spc ? spc.warns.length : 0;
+      const lines = !st.total ? "" : complete ? `<p class="small" style="margin:4px 0 10px">✓ All ${st.total} co-narrator line${st.total === 1 ? " is" : "s are"} in.${spw ? ` <b class="warn-t">⚠ ${spw} look${spw === 1 ? "s" : ""} wrong (see 🤝 Collaborate ▸ Splice check).</b>` : " Splice check: nothing stands out."}</p>`
         : `<p class="small" style="margin:4px 0 10px"><b>Co-narrator lines:</b> ${st.placed} of ${st.total} in${st.ready ? ` · <b>${st.ready} arrived</b>, ready to splice` : ""}${st.waiting ? ` · waiting for ${names(st.who)} (${st.waiting})` : ""}.</p>`;
       const main = !complete && st.ready ? `<button class="btn primary" data-lsplice ${busy ? "disabled" : ""}>⤓ Splice all (${st.ready})</button>` : "";
       const out = `<button class="btn ${complete ? "primary" : ""}" data-lexp>⤓ Export</button><button class="btn ${complete ? "primary" : ""}" data-laup>🎚 Master with Auphonic</button>`;
@@ -4175,5 +4240,5 @@
 
   window.Booth = { open, close, get state() { return B; }, ACTIONS, keyLabel: a => kl(a) };
   // Test hooks exist only in ?test mode, so the everyday app carries no back door.
-  if (/[?&]test\b/.test(location.search)) window.Booth._test = { dir: () => dir(), pkFromScript, pkLoadScript, pkDefaultName, pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, proofChapter, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, learnTone, addSpace, drawWave,  castDrop, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, gainSel, acxCheck, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, flub, punchAt, insertAt, insertWord, leadStatus, openChapter, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
+  if (/[?&]test\b/.test(location.search)) window.Booth._test = { dir: () => dir(), pkFromScript, pkLoadScript, pkDefaultName, pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, proofChapter, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, learnTone, addSpace, drawWave,  castDrop, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, gainSel, acxCheck, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, flub, punchAt, insertAt, insertWord, leadStatus, openChapter, spliceCheck, statsNow, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
 })();
