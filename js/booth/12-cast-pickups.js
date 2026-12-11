@@ -105,7 +105,8 @@
       for (let ci = B.ci; ci < B.book.chapters.length; ci++) { const c = B.book.chapters[ci]; if (!c.included) continue; if (ci !== B.ci && !spill) break; runsIn(c).filter(z => z.r === r).forEach(run => targets.push({ ci, c, run })); }
       if (!targets.length) { toast(r + " has no lines here."); return; }
       busyNote("Finding " + r + "'s lines…");
-      const { segs, mode, clicks } = cutTakes(x, targets.length), stamp = Date.now().toString(36), made = new Date().toISOString(), per = {};
+      let { segs, mode, clicks } = cutTakes(x, targets.length); const stamp = Date.now().toString(36), made = new Date().toISOString(), per = {};
+      segs = splitAtMarks(segs, await wavMarkers(file));                       // markers saved in the file (Audition) split there too
       // which stretch is which line: by the words in it (retakes and skipped lines sort themselves out), or in order if it can't listen
       let pairs = null, byWords = false;
       if (window.LRProof && Store.lsGet("lr-castwords") !== "0") {

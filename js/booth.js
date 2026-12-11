@@ -2694,6 +2694,9 @@
   function follow(W) {
     const v = view(), span = W / v.pps, h = head(), L = len();
     if (B.dragging) return;
+    // free look: you scrolled the waveform while stopped, so it stays put until the playhead moves or you play or record
+    if (B.freeLook != null && !B.rec && !B.player.playing && B.playhead === B.freeLook) return;
+    B.freeLook = null;
     if (h == null) { if (v.t0 > Math.max(0, L - span * 0.2)) v.t0 = Math.max(0, L - span * 0.8); return; }
     if (B.rec || B.player.playing) { if (h - v.t0 > span * 0.8 || h < v.t0) v.t0 = Math.max(0, h - span * 0.8); }
     else if (h < v.t0 || h > v.t0 + span) v.t0 = Math.max(0, h - span / 2);
@@ -2926,7 +2929,7 @@
       B.track = d.ti; renderEditBar(); renderTransport();
     };
     cv.ondblclick = e => { if (!B || B.rec) return; const p = pos(e), ci = T().clipAt(B.audio, p.ti, p.t); if (ci >= 0) { const c = B.audio.tracks[p.ti].clips[ci]; selectTake(p.ti, ci); B.sel = { a: c.at, b: c.at + c.dur }; renderTransport(); } };
-    cv.onwheel = e => { e.preventDefault(); if (e.ctrlKey || e.metaKey) { setZoom(e.deltaY < 0 ? 1.2 : 1 / 1.2); return; } const v = view(); v.t0 = Math.max(0, v.t0 + (e.deltaX || e.deltaY) / v.pps); B.dragging = null; drawWave(); };
+    cv.onwheel = e => { e.preventDefault(); if (e.ctrlKey || e.metaKey) { setZoom(e.deltaY < 0 ? 1.2 : 1 / 1.2); return; } const v = view(); v.t0 = Math.max(0, v.t0 + (e.deltaX || e.deltaY) / v.pps); B.dragging = null; if (!B.rec && !B.player.playing) B.freeLook = B.playhead; drawWave(); };
   }
   function animate() {
     if (!B) return;
@@ -3921,7 +3924,8 @@
       for (let ci = B.ci; ci < B.book.chapters.length; ci++) { const c = B.book.chapters[ci]; if (!c.included) continue; if (ci !== B.ci && !spill) break; runsIn(c).filter(z => z.r === r).forEach(run => targets.push({ ci, c, run })); }
       if (!targets.length) { toast(r + " has no lines here."); return; }
       busyNote("Finding " + r + "'s lines…");
-      const { segs, mode, clicks } = cutTakes(x, targets.length), stamp = Date.now().toString(36), made = new Date().toISOString(), per = {};
+      let { segs, mode, clicks } = cutTakes(x, targets.length); const stamp = Date.now().toString(36), made = new Date().toISOString(), per = {};
+      segs = splitAtMarks(segs, await wavMarkers(file));                       // markers saved in the file (Audition) split there too
       // which stretch is which line: by the words in it (retakes and skipped lines sort themselves out), or in order if it can't listen
       let pairs = null, byWords = false;
       if (window.LRProof && Store.lsGet("lr-castwords") !== "0") {
