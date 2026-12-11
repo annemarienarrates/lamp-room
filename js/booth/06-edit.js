@@ -167,6 +167,17 @@
     ps[name] = { armed: JSON.parse(JSON.stringify(st.armed || [])), chain: JSON.parse(JSON.stringify(LRFx.chainOf(st))) };
     Store.saveSettings(); renderSide(); notice("Saved the voice preset “" + name + "”.");
   }
+  // a saved voice's effects, run now on a clip that's already recorded (the selection, or the take at the playhead)
+  function applyPreset(name) {
+    const pr = (Store.settings.fxPresets || {})[name]; if (!pr) return;
+    const list = (pr.armed || []).map(e => ({ k: e.k, p: Object.assign({}, e.p) })).filter(e => LRFx.KINDS[e.k]);
+    if (!list.length) { toast("“" + name + "” is all track sound, no effects to run: click its name to put it on a track (it applies to everything there)."); return; }
+    let tgt = null; const ti = B.track;
+    if (B.sel || B.selTake) tgt = fxTarget(ti);
+    else { const ci = T().clipAt(B.audio, ti, B.playhead != null ? B.playhead : -1); if (ci >= 0) { const c = B.audio.tracks[ti].clips[ci]; tgt = { ti, a: c.at, b: c.at + c.dur }; } }
+    if (!tgt) { toast("Select a passage, or put the playhead on a take, then press ▶ Apply."); return; }
+    return applyFx(list, tgt);
+  }
   function loadPreset(name) {
     const pr = (Store.settings.fxPresets || {})[name]; if (!pr) return;
     const st = trackSet()[fxTi()]; st.armed = JSON.parse(JSON.stringify(pr.armed || [])); st.chain = JSON.parse(JSON.stringify(pr.chain || LRFx.CHAIN_DEFAULT()));

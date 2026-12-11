@@ -66,6 +66,7 @@
       case "chainpreset": { const st = trackSet()[B.fxTrack]; st.chain = x === "voice" ? LRFx.CHAIN_VOICE() : LRFx.CHAIN_DEFAULT(); Store.saveBook(B.book); chainChanged(); return renderSide(); }
       case "savepreset": return savePreset();
       case "loadpreset": return loadPreset(x);
+      case "applypreset": return applyPreset(x);
       case "delpreset": { const ps = Store.settings.fxPresets || {}; if (!confirm("Delete the preset “" + x + "”?")) return; delete ps[x]; Store.saveSettings(); return renderSide(); }
       case "altswap": return swapAlt(x);
       case "altdel": { pushUndo(); B.audio.alts = B.audio.alts.filter(a => a.id !== x); Store.saveBook(B.book); toast("That kept take is gone (Undo brings it back)."); return renderSide(); }
@@ -171,7 +172,7 @@
     let h = `<div class="bd-sec"><b>Effects on a track</b>${trackPicker()}
       <div class="stu-note"><b>Apply</b> changes audio already here (Undo brings the original back). <b>Arm</b> keeps an effect on the track so every new take recorded there gets it when you press Stop, in every chapter.</div>
       ${armed.length ? `<div class="fx-armed"><b>Armed:</b> ${armed.map(e => esc(LRFx.KINDS[e.k].name) + " <i>" + esc(LRFx.KINDS[e.k].sum(e.p)) + "</i>").join(" → ")}</div>` : ""}
-      <div class="stu-note">Preview and Apply act on <b>${target}</b>.${B.lastFx ? ` <b>${esc(kl("fxLast"))}</b> repeats ${esc(LRFx.KINDS[B.lastFx[0].k].name.toLowerCase())}.` : ""}</div></div>`;
+      <div class="stu-note">Preview and Apply act on <b>${target}</b>.${B.lastFx ? ` <b>${esc(kl("fxLast"))}</b> repeats ${esc(B.lastFx.map(e => LRFx.KINDS[e.k].name.toLowerCase()).join(" + "))}.` : ""}</div></div>`;
     h += Object.keys(LRFx.KINDS).map(k => {
       const K = LRFx.KINDS[k], p = B.fxp[k], o = B.fxOpen[k], on = armed.find(e => e.k === k);
       const ctl = K.ctl.map(c => typeof c[2] === "object"
@@ -185,7 +186,7 @@
     const ps = Store.settings.fxPresets || {};
     h += `<div class="bd-sec"><b>Voice presets</b><div class="stu-note">Save this track's armed effects and track sound as a named voice, then put it on any track or book.</div>
       <div class="fx-chips"><button class="stu-btn" data-p="bench" ${B.rec ? "disabled" : ""} title="Tools ▸ Effects bench: put this track's voice on loose clips (someone else's edit, say) and get them back as WAVs">🎛 Process clips…</button></div>
-      <div class="fx-chips">${Object.keys(ps).map(n => `<span class="fx-pre"><button class="stu-btn" data-p="loadpreset:${esc(n)}" title="Put this voice on the track">${esc(n)}</button><button class="stu-btn" data-p="delpreset:${esc(n)}" title="Delete">✕</button></span>`).join("")}<button class="stu-btn" data-p="savepreset">＋ Save as preset</button></div></div>`;
+      <div class="fx-chips">${Object.keys(ps).map(n => `<span class="fx-pre"><button class="stu-btn" data-p="loadpreset:${esc(n)}" title="Put this voice on the track">${esc(n)}</button><button class="stu-btn" data-p="applypreset:${esc(n)}" ${B.rec || B.busy ? "disabled" : ""} title="Run this voice's effects on the selection, or the take at the playhead, now (the clip keeps its own track's sound). Then E repeats it on the next one.">▶ Apply</button><button class="stu-btn" data-p="delpreset:${esc(n)}" title="Delete">✕</button></span>`).join("")}<button class="stu-btn" data-p="savepreset">＋ Save as preset</button></div></div>`;
     return h;
   }
   function chainTabHtml() {
