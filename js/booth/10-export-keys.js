@@ -130,7 +130,8 @@
         await LRExport.exportChapter(await mix(), len() + (B.audio.pad || 0), st.fmt, fh, B.audio.markers, p => { fill.style.width = Math.round(p * 100) + "%"; });
         B.chap.exportedAt = new Date().toISOString();
         const order = ["todo", "recorded", "edited", "mastered", "proofed", "delivered"];
-        if (order.indexOf(B.chap.status) < 2) B.chap.status = "edited";
+        // the chapter moves on only once everyone's part is recorded: exporting your part alone doesn't finish it
+        if (order.indexOf(B.chap.status) < 2 && everyoneDone()) B.chap.status = "edited";
         Store.saveBook(B.book, true);
         ov.remove(); if (onDone) setTimeout(onDone, 600); notice("Exported " + name + (toShared ? " to the shared Finished folder." : st.dest === "folder" ? " to your exports folder for this book (Studio ▸ " + B.book.folder + " ▸ exports ▸ " + safeName(B.readingAs || Store.me() || "Me") + ")." : "."));
       } catch (e) { toast("Export failed: " + e.message); $("#xgo", ov).disabled = false; $("#xgo", ov).textContent = "Try again"; }
@@ -178,14 +179,19 @@
     render();
     exportDialog(true, true, next >= 0 ? () => { if (B && B.ci === ci && !B.rec) { notice("📤 Sent and saved. On to " + B.book.chapters[next].title + "."); openChapter(next); } } : null);
   }
+  function everyoneDone() {
+    // the readers who record on this computer (hired cast record elsewhere: their lines come in by Collaborate)
+    const here = r => (Store.settings.narrators || []).some(x => x.name === r) || r === B.readingAs;
+    const readers = Object.keys(Prep.wordsByReader(B.chap, B.book)).filter(r => r !== "?" && here(r));
+    return !readers.length || readers.every(r => ((B.chap.prog || {})[r] || {}).done);
+  }
   async function chapterComplete(manual) {
     const p = prog();
     if (p.done && !manual) return;
     if (pz().onComplete && len() && !B.rec) await evenPauses(false);
     p.done = true; p.readTo = Math.max(p.readTo, B.toks.length);
     delete B.bRun[B.ci];                         // Finished Hour: marking the chapter complete stops its booth clock
-    const readers = Object.keys(Prep.wordsByReader(B.chap, B.book)).filter(r => r !== "?");
-    const allDone = !readers.length || readers.every(r => ((B.chap.prog || {})[r] || {}).done);
+    const allDone = everyoneDone();
     const order = ["todo", "recorded", "edited", "mastered", "proofed", "delivered"];
     if (allDone && order.indexOf(B.chap.status) < 1) B.chap.status = "recorded";
     Store.saveBook(B.book, true); bookCounts();

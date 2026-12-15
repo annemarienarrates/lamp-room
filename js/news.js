@@ -6,6 +6,7 @@
 (function () {
   "use strict";
   const NEWS = [
+    { id: "2026-12-14a", roles: ["all"], title: "True progress on shared books", body: "Book cards now count each reader's recorded lines, so one person exporting their part no longer makes the whole chapter count. Hover the percentage for each reader's own progress. A chapter counts as recorded once everyone's part is, and exporting your part no longer marks it edited for everyone. In the Booth, My Progress shows your own share of the title." },
     { id: "2026-12-10d", roles: ["all"], title: "Apply a saved voice to a recorded take", body: "Tools ▸ Effects ▸ Voice presets: ▶ Apply beside a preset runs all its effects, in order, on the selection or the take at the playhead. Then E repeats the whole recipe on the next take. Undo brings the original back." },
     { id: "2026-12-10c", roles: ["all"], title: "FX Guide: announcers", body: "A new page in the FX Guide (? ▸ 🎚 FX guide): a credits announcer, an arena or PA voice, a LitRPG System voice, and a radio broadcast in the scene." },
     { id: "2026-12-10b", roles: ["all"], title: "Scroll the waveform freely; markers split a cast file", body: "Scroll the waveform while stopped and it stays put, so you can look around. Clicking the waveform or a word, or pressing Play or Record, brings it back to the playhead. And Collaborate ▸ 🎧 their file… now also splits at markers saved in the WAV (Audition: save with markers and other metadata), so a co-narrator's whole chapter can be cut at your markers." },

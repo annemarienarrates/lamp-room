@@ -846,7 +846,7 @@
     const st = statsNow(), c = B.counts[B.ci] || { mine: 0, done: 0 };
     const bkLeft = Math.max(0, B.bookMine - B.bookDone), chLeft = Math.max(0, c.mine - c.done), pace = st.pace;
     const item = (l, v, t) => `<div class="sb-item" title="${esc(t || "")}"><span>${l}</span><b>${v}</b></div>`;
-    el.innerHTML = `<div class="sb-grp">${item("Remaining", num(bkLeft), "Your words left in this book · " + num(chLeft) + " in this chapter")}${item("Pace", pace ? num(pace) : "—", st.paceSrc)}${item("Time Left", pace ? hm(bkLeft / pace * 3600) : "—", "Booth time to finish your part at this pace")}</div>
+    el.innerHTML = `<div class="sb-grp">${item("My Progress", B.bookMine ? Math.floor(100 * B.bookDone / B.bookMine) + "%" : "—", "Your recorded words on this title: " + num(B.bookDone) + " of your " + num(B.bookMine))}${item("Remaining", num(bkLeft), "Your words left in this book · " + num(chLeft) + " in this chapter")}${item("Pace", pace ? num(pace) : "—", st.paceSrc)}${item("Time Left", pace ? hm(bkLeft / pace * 3600) : "—", "Booth time to finish your part at this pace")}</div>
       <div class="sb-grp">${item("Earned", money(st.earnedToday), "Earned on this title today")}${item("Est. Value", money(st.bookValue), "Your share of this book")}${item("Next Goal", st.milestone ? num(st.milestone.left) : "—", st.milestone ? "Words to " + st.milestone.pct + "% of your part" : "")}</div>
       <div class="sb-grp sb-small">${item("This Chapter Time", hm(prog().boothSec))}${item("This Book Time", hm(st.bookSec))}${item("Booth Today", hm(st.boothToday), "On this title today")}${item("Words Today", num(st.wordsToday), "Your words on this title today")}${item("Pages Today", (st.wordsToday / (Store.settings.wordsPerPage || 300)).toFixed(1), "On this title today, at " + num(Store.settings.wordsPerPage || 300) + " words a page (Settings ▸ Books & money ▸ Estimates)")}${item("FH Today", (st.wordsToday / st.wpfh).toFixed(2), "Finished hours from your words today on this title, at " + num(Math.round(st.wpfh)) + " finished words an hour")}${item("Book FH", st.bookFH.toFixed(1), "The whole title's finished length, everyone's words, at " + num(Math.round(st.wpfh)) + " finished words an hour")}${item("My FH", (B.bookMine / st.wpfh).toFixed(1), "Your part's finished length")}</div>
       <span style="flex:1"></span><span class="sb-as">${assembled() ? `🧩 Built from everyone's shared takes` : B.assembling ? `🧩 Assembling on <b>${esc(B.readingAs)}</b>'s narration` : `Reading as <b>${esc(B.readingAs)}</b>`}</span>`;
@@ -3124,7 +3124,8 @@
         await LRExport.exportChapter(await mix(), len() + (B.audio.pad || 0), st.fmt, fh, B.audio.markers, p => { fill.style.width = Math.round(p * 100) + "%"; });
         B.chap.exportedAt = new Date().toISOString();
         const order = ["todo", "recorded", "edited", "mastered", "proofed", "delivered"];
-        if (order.indexOf(B.chap.status) < 2) B.chap.status = "edited";
+        // the chapter moves on only once everyone's part is recorded: exporting your part alone doesn't finish it
+        if (order.indexOf(B.chap.status) < 2 && everyoneDone()) B.chap.status = "edited";
         Store.saveBook(B.book, true);
         ov.remove(); if (onDone) setTimeout(onDone, 600); notice("Exported " + name + (toShared ? " to the shared Finished folder." : st.dest === "folder" ? " to your exports folder for this book (Studio ▸ " + B.book.folder + " ▸ exports ▸ " + safeName(B.readingAs || Store.me() || "Me") + ")." : "."));
       } catch (e) { toast("Export failed: " + e.message); $("#xgo", ov).disabled = false; $("#xgo", ov).textContent = "Try again"; }
@@ -3172,14 +3173,19 @@
     render();
     exportDialog(true, true, next >= 0 ? () => { if (B && B.ci === ci && !B.rec) { notice("📤 Sent and saved. On to " + B.book.chapters[next].title + "."); openChapter(next); } } : null);
   }
+  function everyoneDone() {
+    // the readers who record on this computer (hired cast record elsewhere: their lines come in by Collaborate)
+    const here = r => (Store.settings.narrators || []).some(x => x.name === r) || r === B.readingAs;
+    const readers = Object.keys(Prep.wordsByReader(B.chap, B.book)).filter(r => r !== "?" && here(r));
+    return !readers.length || readers.every(r => ((B.chap.prog || {})[r] || {}).done);
+  }
   async function chapterComplete(manual) {
     const p = prog();
     if (p.done && !manual) return;
     if (pz().onComplete && len() && !B.rec) await evenPauses(false);
     p.done = true; p.readTo = Math.max(p.readTo, B.toks.length);
     delete B.bRun[B.ci];                         // Finished Hour: marking the chapter complete stops its booth clock
-    const readers = Object.keys(Prep.wordsByReader(B.chap, B.book)).filter(r => r !== "?");
-    const allDone = !readers.length || readers.every(r => ((B.chap.prog || {})[r] || {}).done);
+    const allDone = everyoneDone();
     const order = ["todo", "recorded", "edited", "mastered", "proofed", "delivered"];
     if (allDone && order.indexOf(B.chap.status) < 1) B.chap.status = "recorded";
     Store.saveBook(B.book, true); bookCounts();

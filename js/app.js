@@ -237,6 +237,15 @@
     const m = new Map(); book.chapters.forEach(c => { if (c.included) m.set(c, Prep.wordsByReader(c, book)); });
     chapCache.set(key, m); return m;
   }
+  // words each reader has recorded in a chapter: all their lines once they've finished it, else their lines up to where
+  // they've read. (A chapter's status alone can't say this: exporting your part doesn't mean everyone's is recorded.)
+  const doneCache = new Map();
+  function readerDone(book, c) {
+    const key = book.id + "|" + book.updated + "|" + c.id + "|" + JSON.stringify(c.prog || {}); let m = doneCache.get(key); if (m) return m;
+    m = {}; const toks = Prep.tokens(c), prog = c.prog || {};
+    toks.forEach((t, i) => { const r = Prep.readerOf(t.part, c, book) || "?", p = prog[r] || {}; if (p.done || i < (p.readTo || 0)) m[r] = (m[r] || 0) + 1; });
+    if (doneCache.size > 2000) doneCache.clear(); doneCache.set(key, m); return m;
+  }
   const linesOf = st => { const me = Store.me(), o = st.who.filter(n => n !== me); return st.who.includes(me) ? (o.length ? "Your & " + o.join(" & ") + "'s lines" : "Your lines") : st.who.join(" & ") + "'s lines"; };
   // estimates use measured pace (this book's series, else overall, else typed) and each person's planner hours a day
   function estSettings(book) { return Object.assign({}, Store.settings, { wpfh: LRPace.wpfh(), paceOf: n => LRPace.paceOf(Store.castName(book, n), book), hoursOf: n => LRPace.hoursPerDay(Store.castName(book, n)) }); }
@@ -250,11 +259,23 @@
     const only = rw => { if (!part) return rw; const o = {}; for (const k in rw) if (oursName(k)) o[k] = rw[k]; return o; };
     const words = inc.reduce((a, c) => a + cw(c), 0);
     const byStatus = {}; STATUSES.forEach(([k]) => byStatus[k] = 0);
-    inc.forEach(c => byStatus[c.status] = (byStatus[c.status] || 0) + cw(c));
+    // per chapter: who has recorded what. A chapter is fully recorded once every reader here has finished their part;
+    // its status (edited, mastered…) only counts then. A chapter nobody has recorded in the Lamp Room, or one past
+    // mastering, keeps going by its status (books recorded before, or chapters marked by hand).
+    const ORDER = STATUSES.map(([k]) => k), byReader = {}, leftBy = {}; let fullCh = 0;
+    inc.forEach(c => {
+      const rw = Prep.wordsByReader(c, book), rd = readerDone(book, c), ours = Object.keys(rw).filter(r => r !== "?" && (!part || oursName(r)));
+      const anyProg = ours.some(r => (c.prog || {})[r]) , trustStatus = !anyProg || ORDER.indexOf(c.status) >= ORDER.indexOf("mastered");
+      const all = ours.length ? ours.every(r => ((c.prog || {})[r] || {}).done) : c.status !== "todo";
+      for (const r of ours) { const d = trustStatus && c.status !== "todo" ? rw[r] : Math.min(rw[r], rd[r] || 0); (byReader[r] = byReader[r] || { words: 0, done: 0 }); byReader[r].words += rw[r]; byReader[r].done += d; leftBy[r] = (leftBy[r] || 0) + rw[r] - d; }
+      if (trustStatus || all) { byStatus[c.status === "todo" && all ? "recorded" : c.status] += cw(c); if (c.status !== "todo" || all) fullCh++; return; }
+      const got = Math.min(cw(c), ours.reduce((a, r) => a + Math.min(rw[r], rd[r] || 0), 0) + (part ? 0 : (all ? rw["?"] || 0 : 0)));
+      byStatus.recorded += got; byStatus.todo += cw(c) - got;
+    });
     const toRecord = byStatus.todo;
     const ES = estSettings(book);
     const est = Prep.estimate(words, castFromParts(book, only(readerWords(book))), ES);
-    const left = Prep.estimate(toRecord, castFromParts(book, only(readerWords(book, c => c.status === "todo"))), ES);
+    const left = Prep.estimate(toRecord, castFromParts(book, only(leftBy)), ES);
     const delivered = inc.length && inc.every(c => c.status === "delivered");
     let track = null;
     if (book.due && !delivered) {
@@ -266,7 +287,7 @@
       track.days = days; track.finish = finish; track.perDay = days ? toRecord / days : toRecord;
     }
     const whole = { words: total, fh: total / wpfh };
-    return { words, byStatus, toRecord, est, left, delivered, track, chapters: inc.length, part, whole, who: part ? names.filter(oursName) : [] };
+    return { words, byStatus, toRecord, est, left, delivered, track, chapters: inc.length, fullCh, byReader, part, whole, who: part ? names.filter(oursName) : [] };
   }
   function progressBar(st) {
     if (!st.words) return `<div class="bar"></div>`;
@@ -299,7 +320,6 @@
     const groupOf = x => { const g = x.t ? x.t.group : x.b && ls("lr-grp-b-" + x.b.id, ""); if (g === "ours" || g === "clients") return g; return x.t && (x.t.ownProject || royalty(x.t)) ? "ours" : "clients"; };
     const grpBtn = x => { const g = groupOf(x), key = x.t ? "t:" + x.t.id : "b:" + x.b.id; return `<button class="grp-move" data-grp="${esc(key)}" title="Move to ${g === "ours" ? "Clients" : "Ours"} (only how the dashboard groups it)">↔ ${g === "ours" ? "Clients" : "Ours"}</button>`; };
     const recW = st => st.words - st.byStatus.todo, pct = st => st.words ? Math.round(100 * recW(st) / st.words) : 0;
-    const doneCh = b => b.chapters.filter(c => c.included && c.status !== "todo").length;
     const schedStamp = t => {
       if (!t || t.status !== "active") return "";
       const o = sim.out[t.id] || {}; if (!o.finish) return "";
@@ -338,9 +358,9 @@
             <div class="project-meta" style="margin-top:3px">${esc([b.author, b.client].filter(Boolean).join(" · ")) || "&nbsp;"}</div></div>
           <div class="pc-icons">${b.status === "archived" ? `<button data-restore="${esc(b.id)}" title="Restore from the archive">↩</button>` : ""}<button data-coverpick="${esc(coverKey(b))}" title="${"Add or change the cover"}">🖼</button><button class="star" data-star="${esc(b.id)}" title="${cur ? "Unstar" : "Star: work this first, deadlines permitting"}">${cur ? "★" : "☆"}</button><a href="#/booth/${esc(b.id)}" data-booth title="Open in the Booth">🎙</a></div></div>
         ${progressBar(st)}
-        <div class="project-meta">${num(recW(st))} / ${num(st.words)} words (${p}%)${st.part ? ` <span class="muted" title="${esc(linesOf(st))} only">· your lines of ${num(st.whole.words)}</span>` : ""}</div>
+        <div class="project-meta">${num(recW(st))} / ${num(st.words)} words (<span title="${esc(Object.entries(st.byReader).map(([r, v]) => Store.castName(b, r) + " " + (v.words ? Math.round(100 * v.done / v.words) : 0) + "%").join(" · "))}">${p}%</span>)${st.part ? ` <span class="muted" title="${esc(linesOf(st))} only">· your lines of ${num(st.whole.words)}</span>` : ""}</div>
         ${st.toRecord && !st.delivered ? `<div class="project-meta">${num(st.toRecord)} words remaining · ${fh(st.left.fh)} FH</div>` : ""}
-        <div class="project-meta">${doneCh(b)} / ${st.chapters} chapters recorded</div>
+        <div class="project-meta" title="A chapter counts once everyone's part of it is recorded">${st.fullCh} / ${st.chapters} chapters recorded</div>
         ${t ? moneyLine(t) : st.est.mine ? `<div class="project-meta earn">${money(st.est.mine)} est.</div>` : ""}
         <div class="project-meta">${b.due ? "Due " + esc(prettyDate(b.due)) : "No due date"}${t ? schedStamp(t) : st.delivered ? `<span class="badge good">Delivered</span>` : st.track ? `<span class="badge ${st.track.cls}">${st.track.label}</span>` : ""}</div>
         ${!t && b.status !== "archived" ? `<div class="project-meta"><button class="btn small quiet" data-link="${esc(b.id)}">📅 Put on the schedule</button></div>` : ""}
@@ -350,7 +370,7 @@
     const row = x => {
       const { b, t, st } = x;
       if (!b) return `<div class="ptr" data-tid="${esc(t.id)}"><div class="ptr-title">${cover(t.id, t.color, (t.name || "?")[0], "mini")}${esc(t.name)}${t.kind !== "author" ? grpBtn(x) : ""}</div><div>${(t.stages || []).filter(s => s.done).length} / ${(t.stages || []).length} stages</div><div>—</div><div>${t.kind !== "author" ? money(LL.moneyOf(t).net) : "—"}</div><div>${t.due ? esc(prettyDate(t.due)) : "—"} ${schedStamp(t)}</div></div>`;
-      return `<div class="ptr ${st.delivered ? "completed" : ""}" data-id="${esc(b.id)}"><div class="ptr-title">${cover(coverKey(b), b.color, (b.title || "?")[0], "mini")}${(t ? t.starred : b.star) ? "★ " : ""}${esc(b.title)}${grpBtn(x)}${b.status === "archived" ? ` <button class="btn small quiet" data-restore="${esc(b.id)}">↩ Restore</button>` : ""}</div><div>${pct(st)}% · ${num(st.words)} w</div><div>${doneCh(b)} / ${st.chapters} ch</div><div>${t ? money(LL.moneyOf(t).net) : st.est.mine ? money(st.est.mine) : "—"}</div><div>${b.due ? esc(prettyDate(b.due)) : "—"} ${t ? schedStamp(t) : st.track ? `<span class="badge ${st.track.cls}">${st.track.label}</span>` : ""}</div></div>`;
+      return `<div class="ptr ${st.delivered ? "completed" : ""}" data-id="${esc(b.id)}"><div class="ptr-title">${cover(coverKey(b), b.color, (b.title || "?")[0], "mini")}${(t ? t.starred : b.star) ? "★ " : ""}${esc(b.title)}${grpBtn(x)}${b.status === "archived" ? ` <button class="btn small quiet" data-restore="${esc(b.id)}">↩ Restore</button>` : ""}</div><div>${pct(st)}% · ${num(st.words)} w</div><div>${st.fullCh} / ${st.chapters} ch</div><div>${t ? money(LL.moneyOf(t).net) : st.est.mine ? money(st.est.mine) : "—"}</div><div>${b.due ? esc(prettyDate(b.due)) : "—"} ${t ? schedStamp(t) : st.track ? `<span class="badge ${st.track.cls}">${st.track.label}</span>` : ""}</div></div>`;
     };
     const list = xs => mode === "list"
       ? `<div class="project-table"><div class="ptr head"><div>Title</div><div>Progress</div><div>Chapters</div><div>Net</div><div>Due · forecast</div></div>${xs.map(row).join("")}</div>`
