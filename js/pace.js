@@ -1,9 +1,10 @@
 /* The Lamp Room — pace, measured.
    One answer, everywhere (book page, Dashboard, Booth, estimates, planner): how many words an hour in the booth this
    person reads, here.
-     1. this series (or this book, if it isn't in one): once there's an hour of real reading on it;
-     2. else their overall pace: the last 60 days, once there are 3 hours;
-     3. else the pace typed in Settings ▸ Me ▸ People.
+     1. their finished chapters in this series (their own lines ÷ their booth time on those chapters), once an hour;
+     2. else all their finished chapters, once an hour;
+     3. else the booth session logs: this series, then the last 60 days;
+     4. else the pace typed in Settings ▸ Me ▸ People.
    "Real reading": booth sessions of 5 minutes or more with words read. Setup, testing and listening back don't count.
    Words per finished hour works the same way: measured from books whose chapters are all complete (once there's an
    hour of finished audio), else the planner's setting. */
@@ -37,7 +38,22 @@
         for (const s of real) { const b = bookOf(s); if (!b) continue; const k = seriesOf(b); add(series[k] = series[k] || { words: 0, hours: 0, sessions: 0, name: b.series || b.title }, s); }
         const fin = a => Object.assign(a, { pace: a.hours > 0 ? Math.round(a.words / a.hours) : 0, hours: Math.round(a.hours * 10) / 10 });
         fin(overall); Object.values(series).forEach(fin);
-        next[who] = { overall, series };
+        // finished chapters: your own lines in every chapter you've completed, over your booth time on it. A complete
+        // record of words and time (sessions only log words while follow-along is tracking you).
+        const chOverall = { words: 0, hours: 0, chapters: 0 }, chSeries = {};
+        for (const b of Store.books) {
+          const k = seriesOf(b);
+          for (const c of b.chapters) {
+            if (!c.included) continue;
+            const pk = Object.keys(c.prog || {}).find(n => Store.samePerson(n, who)), p = pk && c.prog[pk];
+            if (!p || !p.done || (+p.boothSec || 0) < MIN_SEC) continue;
+            const wb = Prep.wordsByReader(c, b), rk = Object.keys(wb).find(n => n !== "?" && Store.samePerson(Store.castName ? Store.castName(b, n) : n, who));
+            const w = rk ? wb[rk] : Object.keys(wb).every(n => n === "?") ? c.words || 0 : 0; if (!w) continue;
+            for (const acc of [chOverall, chSeries[k] = chSeries[k] || { words: 0, hours: 0, chapters: 0, name: b.series || b.title }]) { acc.words += w; acc.hours += p.boothSec / 3600; acc.chapters++; }
+          }
+        }
+        fin(chOverall); Object.values(chSeries).forEach(fin);
+        next[who] = { overall, series, chOverall, chSeries };
       }
       cache = next; wpfhCache = measureWpfh();
       document.dispatchEvent(new CustomEvent("lr-pace"));
@@ -49,6 +65,9 @@
   // { pace, from: "series" | "overall" | "typed" | "default", hours, name }
   function of(name, book) {
     const c = cache && cache[keyOf(name)];
+    // 1. finished chapters in this series, 2. all your finished chapters, then the session logs, then what's typed
+    if (c && book && c.chSeries) { const s = c.chSeries[seriesOf(book)]; if (s && s.hours >= SERIES_H && s.pace) return { pace: s.pace, from: "chapters-series", hours: s.hours, chapters: s.chapters, name: s.name }; }
+    if (c && c.chOverall && c.chOverall.hours >= SERIES_H && c.chOverall.pace) return { pace: c.chOverall.pace, from: "chapters", hours: c.chOverall.hours, chapters: c.chOverall.chapters };
     if (c && book) { const s = c.series[seriesOf(book)]; if (s && s.hours >= SERIES_H && s.pace) return { pace: s.pace, from: "series", hours: s.hours, name: s.name }; }
     if (c && c.overall.hours >= OVERALL_H && c.overall.pace) return { pace: c.overall.pace, from: "overall", hours: c.overall.hours };
     const typed = (window.LRPeople && LRPeople.paceOf(name)) || +(((Store.settings.narrators || []).find(n => Store.samePerson(n.name, name)) || {}).pace) || 0;
@@ -60,7 +79,9 @@
   function bySeries(name) { const c = cache && cache[keyOf(name)]; return c ? Object.values(c.series).filter(s => s.pace).sort((a, b) => b.hours - a.hours) : []; }
   function describe(name, book) {
     const r = of(name, book), n = Math.round(r.pace).toLocaleString();
-    return r.from === "series" ? n + " words an hour on " + r.name + " (from " + r.hours + " booth hours)"
+    return r.from === "chapters-series" ? n + " words an hour on " + r.name + " (your lines in " + r.chapters + " finished chapter" + (r.chapters === 1 ? "" : "s") + ", " + r.hours + " booth hours)"
+      : r.from === "chapters" ? n + " words an hour (your lines in " + r.chapters + " finished chapter" + (r.chapters === 1 ? "" : "s") + ", " + r.hours + " booth hours)"
+      : r.from === "series" ? n + " words an hour on " + r.name + " (from " + r.hours + " booth hours)"
       : r.from === "overall" ? n + " words an hour across your books (last 60 days, " + r.hours + " booth hours)"
       : r.from === "typed" ? n + " words an hour (typed in People, until there's booth time to measure)" : n + " words an hour (a starting guess)";
   }

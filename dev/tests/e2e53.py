@@ -39,5 +39,16 @@ async def main():
     await pg.goto(U+f"#/book/{ids['Saltwater Saga 1']}"); await pg.wait_for_timeout(900)
     tile = await pg.evaluate("[...document.querySelectorAll('.tile em')].map(e=>e.textContent).find(t=>/words \\/ hr/.test(t))"); print("book page:", tile)
     if not tile or "1,200 words / hr on this series" not in tile: ERR.append("book page doesn't show the series pace")
+    # finished chapters come first: your words in chapters you've completed over your booth time on them (sessions
+    # can miss words when follow-along loses you); a chapter under 5 minutes, or not finished, doesn't count
+    bid = ids['Saltwater Saga 1']
+    ch = await pg.evaluate(f"""(()=>{{ const b=Store.byId('{bid}'), inc=b.chapters.filter(c=>c.included); let w=0;
+      inc.forEach((c,i)=>{{ c.prog=c.prog||{{}}; c.prog.Anne = i===0 ? {{done:true,readTo:0,pos:0,boothSec:3600}} : i===1 ? {{done:true,boothSec:200}} : {{done:false,readTo:5,boothSec:9000}}; }});
+      w = inc[0].words; return {{w}}; }})()""")
+    await pg.evaluate("LRPace.refresh()"); await pg.wait_for_timeout(500)
+    cp = await pg.evaluate(f"LRPace.of('Anne', Store.byId('{bid}'))"); print("from chapters:", cp, "expected", ch["w"])
+    if cp["from"] != "chapters-series" or cp["pace"] != ch["w"]: ERR.append("finished chapters should set the pace (words in the 1-hour finished chapter)")
+    d = await pg.evaluate(f"LRPace.describe('Anne', Store.byId('{bid}'))"); print("describe:", d)
+    if "finished chapter" not in d: ERR.append("the description should say it's from finished chapters")
     print("ERR:", ERR); print("ERRORS:", errs); await br.close()
 asyncio.run(main()); srv.terminate()
