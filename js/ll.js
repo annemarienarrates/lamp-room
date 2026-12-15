@@ -81,7 +81,13 @@ let offSet=new Map();
 function rebuildOff(){offSet=new Map();for(const o of S.daysoff){const k=o.date+'|'+o.person;offSet.set(k,o);}}
 function dayOff(p,s){return offSet.get(s+'|'+p)||offSet.get(s+'|both')||null;}
 function isWorkday(p,s){return S.cfg.people[p].days.includes(dow(s))&&!holidayName(s)&&!dayOff(p,s);}
-function capacity(p,s){return isWorkday(p,s)?(+S.cfg.people[p].hours||0):0;}
+// Overtime: while a late title's push is on, each chosen person gets +1 hour on workdays and their normal hours on
+// Saturday and Sunday (holidays and days off stay off). plan() works out how long each push lasts: OTWIN.
+let OTWIN=[];
+const otOn=(p,s,win)=>win.some(w=>w.people.includes(p)&&s>=w.from&&s<=w.until);
+function capacity(p,s,win=OTWIN){const h=+S.cfg.people[p].hours||0;
+  if(isWorkday(p,s))return otOn(p,s,win)?h+1:h;
+  const wd=dow(s);return (wd===0||wd===6)&&!holidayName(s)&&!dayOff(p,s)&&otOn(p,s,win)?h:0;}
 function isBizDay(s){const w=dow(s);return w>0&&w<6&&!holidayName(s);}
 function addBD(s,n){let d=s,c=0;while(c<n){d=addDays(d,1);if(isBizDay(d))c++;}return d;}
 
@@ -167,7 +173,7 @@ function simulate(extra,opts={}){
   const titles=S.titles.filter(t=>t.status==='active');
   if(extra)titles.push(extra);
   const star=opts.noStar?null:(titles.find(t=>t.starred&&t.kind!=='author')||null);
-  const protect=opts.protect||{};
+  const protect=opts.protect||{};const win=opts.win||OTWIN;
   const st=[],byKey={};
   for(const t of titles){(t.stages||[]).forEach((s,i)=>{
     const o={t,s,i,k:t.id+'|'+s.id,cap:(s.owner==='anne'||s.owner==='jack')&&s.type!=='ext',rem:0,est:0,finish:null,start:null,workDone:null,pre:false};
@@ -225,7 +231,7 @@ function simulate(extra,opts={}){
     const cmpRest=(a,b)=>((a.t.kind==='author'?0:1)-(b.t.kind==='author'?0:1))||cmp(a,b);
     // One title in the booth per person per day. When that recording wraps early,
     // the rest of the day goes to writing first, then other non-booth work.
-    for(const p of PEOPLE){let cap=capacity(p,d);if(d===TODAY&&logged[p])cap=0;let g=0,booth=null,boothDone=false;
+    for(const p of PEOPLE){let cap=capacity(p,d,win);if(d===TODAY&&logged[p])cap=0;let g=0,booth=null,boothDone=false;
       while(cap>0.01&&g++<60){const r=st.filter(o=>o.cap&&!o.finish&&!o.workDone&&o.rem>0.001&&o.s.owner===p&&ready(o,d)&&!(o.s.type==='record'&&(boothDone||(booth&&booth!==o.t.id)))).sort(boothDone?cmpRest:cmp);if(!r.length)break;
         const o=r[0];let h=Math.min(cap,o.rem);if(isTandemEdit(o))h=Math.min(h,Math.max(0,editAvail(o,d)));if(h<=0.01)break;
         (alloc[d]=alloc[d]||[]).push({p,tid:o.t.id,sid:o.s.id,type:o.s.type,h});
@@ -243,14 +249,34 @@ function simulate(extra,opts={}){
     const hoursAfter=lim=>{let h=0;if(!lim)return 0;for(const [day,list] of Object.entries(alloc))if(day>lim)for(const a of list)if(a.tid===t.id&&a.type!=='pickups'&&a.type!=='market')h+=a.h;return h;};
     const late=!!(hardDue(t)&&finish&&finish>t.due), amber=!!(hardDue(t)&&finish&&!late&&finish>target);
     const invoice=t.invoiceDate||(del?.s.done?del.s.doneDate:null)||del?.finish||null;
-    out[t.id]={finish,target,late,amber,ot:hoursAfter(t.due),otTarget:hoursAfter(target),check:t.kind==='author'?null:(t.checkDate||(invoice?addBD(invoice,clearDaysFor(t.client)):null)),checkActual:!!t.checkDate,started:started[t.id]};
+    out[t.id]={finish,target,late,amber,recDone:t.kind==='author'?null:lastRec(t),ot:hoursAfter(t.due),otTarget:hoursAfter(target),check:t.kind==='author'?null:(t.checkDate||(invoice?addBD(invoice,clearDaysFor(t.client)):null)),checkActual:!!t.checkDate,started:started[t.id]};
   }
   return {alloc,byKey,out,st,star};
 }
 // The star gets every whole day it can use, except the days another title needs to hit its target.
+// Each overtime push runs from its start until the title is forecast on its due date: the shortest stretch that does it,
+// or until its recording is done if even that isn't enough.
+function otWindows(){
+  const win=[],info={};
+  for(const e of (S.cfg.overtime||[])){const t=tById(e.tid);const people=(e.people||[]).filter(p=>PEOPLE.includes(p));
+    if(!t||t.status!=='active'||!people.length)continue;
+    const from=e.from>TODAY?e.from:TODAY,w=k=>[...win,{tid:e.tid,people,from,until:k==null?'9999-12-31':addDays(from,k)}];
+    const full=simulate(null,{win:w(null)}).out[e.tid];
+    if(!full||!full.recDone){info[e.tid]={people,until:null,why:'nofinish'};continue;}
+    if(full.recDone<from){info[e.tid]={people,until:null,why:'done'};continue;}
+    const none=simulate(null,{win}).out[e.tid];
+    if(none&&!none.late){info[e.tid]={people,until:null,why:'ontime'};continue;}
+    const N=Math.round((D(full.recDone)-D(from))/864e5);let k=N,late=!!full.late;
+    if(!late){let L=0,H=N;while(L<H){const m=(L+H)>>1;if(simulate(null,{win:w(m)}).out[e.tid]?.late)L=m+1;else H=m;}k=L;}
+    const until=addDays(from,k);win.push({tid:e.tid,people,from,until});
+    let extra=0;for(let d=from;d<=until;d=addDays(d,1))for(const p of people)extra+=capacity(p,d,[{people,from,until}])-capacity(p,d,[]);
+    info[e.tid]={people,from,until,late,extra};}
+  return {win,info};
+}
 function plan(){
+  const ow=otWindows();OTWIN=ow.win;S.otInfo=ow.info;
   let res=simulate();
-  const star=res.star;res.protections=[];if(!star)return res;
+  const star=res.star;res.protections=[];res.otWin=OTWIN;res.otInfo=S.otInfo;if(!star)return res;
   const free=simulate(null,{noStar:true});
   let protect={};const goals={};
   for(let guard=0;guard<8;guard++){
@@ -266,7 +292,7 @@ function plan(){
     protect=best.p;res=best.r;
   }
   res.protections=Object.entries(protect).map(([tid,from])=>({tid,from,aim:goals[tid]===targetOf(tById(tid))}));
-  res.star=star;return res;
+  res.star=star;res.otWin=OTWIN;res.otInfo=S.otInfo;return res;
 }
 
 /* ============ data access ============ */
@@ -383,10 +409,11 @@ function waitingFor(p){
 function alertsHTML(){
   const items=[];const dis=S.cfg.dismissed||{};
   const add=(key,cls,html)=>{if(!dis[key])items.push(`<div class="alert ${cls}"><button class="x" data-act="dismiss" data-k="${esc(key)}" aria-label="Dismiss" title="Dismiss">×</button>${html}</div>`);};
+  for(const [tid,i] of Object.entries(S.otInfo||{})){const t=tById(tid);if(t)items.push(`<div class="alert info">${otLine(t,i)} <button class="lnk" data-act="ot-stop" data-id="${tid}">Turn off</button></div>`);}
   for(const t of S.titles.filter(t=>t.status==='active'&&t.kind!=='author')){const o=S.sim.out[t.id];if(!o)continue;
     if(o.late){const daysLeft=Math.round((D(t.due)-D(TODAY))/864e5);
       add(`late:${t.id}:${o.finish}`,'',`<b>${esc(t.name)}</b> forecasts ${fmtShort(o.finish)}, past its ${fmtShort(t.due)} due date. ${daysLeft>=0?`About <b>${hrs(o.ot)}</b> of overtime makes the due date; <b>${hrs(o.otTarget)}</b> gets it back to the ${fmtShort(o.target)} aim.`:`Past due by ${-daysLeft} days.`}
-      <div style="margin-top:4px"><button class="btn small" data-act="notice" data-id="${t.id}">Draft a client notice</button></div>`);}
+      <div class="row" style="margin-top:4px">${otBtn(t)}<button class="btn small" data-act="notice" data-id="${t.id}">Draft a client notice</button></div>`);}
     else if(o.amber)add(`amber:${t.id}:${o.finish}`,'amber',`<b>${esc(t.name)}</b> forecasts ${fmtShort(o.finish)}, past the ${fmtShort(o.target)} aim but still before its ${fmtShort(t.due)} due date. About <b>${hrs(o.otTarget)}</b> of overtime gets the week back.`);
     const ext=t.stages.find(s=>s.type==='ext'&&!s.done&&s.extDate&&s.extDate<TODAY);
     if(ext)add(`ext:${t.id}:${ext.extDate}`,'info',`${esc(t.partnerName||'Outside partner')}'s part of <b>${esc(shortOf(t))}</b> was expected ${fmtShort(ext.extDate)}.`);
@@ -404,6 +431,33 @@ function alertsHTML(){
     <div class="row" style="margin-top:4px"><button class="btn small" data-act="ot-ok" data-id="${l.id}">It was overtime</button><button class="btn small" data-act="log-edit" data-id="${l.id}">Let me fix it</button></div>`);}
   return items.length?`<div class="panel"><h3>Notices</h3>${items.join('')}</div>`:'';
 }
+const otWho=ps=>ps.map(p=>PNAME[p]).join(' and ');
+function otLine(t,i){const n=`<b>${esc(shortOf(t))}</b>`;
+  if(i.until)return `⏱ Overtime for ${n}: ${otWho(i.people)} +1 hour a day and weekends, through ${fmtShort(i.until)} (about ${hrs(i.extra)} extra)${i.late?'. Even so it still forecasts late':', which gets it to its due date'}. Then back to normal hours.`;
+  return `⏱ Overtime for ${n} isn't adding anything now: ${i.why==='ontime'?'it forecasts on time without it':i.why==='done'?'its recording is done':'its recording has no forecast yet'}.`;}
+const otBtn=t=>(S.cfg.overtime||[]).some(e=>e.tid===t.id)?'':`<button class="btn small" data-act="ot-pop" data-id="${t.id}">⏱ Work overtime</button>`;
+// Preview: the plan with this push added, then put everything back as it was.
+function otPreview(tid,people){
+  const keep={ot:S.cfg.overtime,win:OTWIN,info:S.otInfo};
+  S.cfg.overtime=[...(S.cfg.overtime||[]).filter(e=>e.tid!==tid),{tid,people,from:TODAY}];
+  let r;try{r=plan();}finally{S.cfg.overtime=keep.ot;OTWIN=keep.win;S.otInfo=keep.info;}
+  return r;}
+function otPreviewHTML(tid,people){
+  if(!people.length)return '<p class="muted">Pick who works the overtime.</p>';
+  const r=otPreview(tid,people),i=r.otInfo?.[tid]||{};
+  const rows=S.titles.filter(t=>t.status==='active'&&t.kind!=='author'&&hardDue(t)).map(t=>{const a=S.sim.out[t.id],b=r.out[t.id];if(!a||!b||(!a.late&&!a.amber&&a.finish===b.finish))return '';
+    const st=b.late?'<span class="stamp over">still late</span>':b.amber?'<span class="stamp amb">makes its due date</span>':'<span class="stamp ok">on aim</span>';
+    return `<tr><td>${esc(shortOf(t))}${t.id===tid?' ⏱':''}</td><td>${fmtShort(a.finish)}</td><td>→ ${fmtShort(b.finish)}</td><td>${st}</td></tr>`;}).join('');
+  return `${i.until?`<p>Overtime runs <b>through ${fmtShort(i.until)}</b>, about <b>${hrs(i.extra)}</b> extra, then stops by itself.${i.late?' Even with it, this title still forecasts late.':''}</p>`:`<p class="muted">${esc(shortOf(tById(tid)))} doesn't gain anything from overtime right now.</p>`}
+    ${rows?`<table class="money num"><tr><th></th><th>Now</th><th>With overtime</th><th></th></tr>${rows}</table>`:''}`;}
+function otModal(tid){const t=tById(tid);
+  const rec=[...new Set((t.stages||[]).filter(s=>s.type==='record'&&!s.done&&PEOPLE.includes(s.owner)).map(s=>s.owner))];
+  modal(`<h2>⏱ Work overtime · ${esc(shortOf(t))}</h2>
+    <p class="muted">+1 hour a day, and Saturdays and Sundays at your normal hours (holidays and days off stay off), until ${esc(shortOf(t))} forecasts on its due date.</p>
+    <div class="row">${PEOPLE.map(p=>`<label><input type="checkbox" data-otp="${p}" ${rec.includes(p)?'checked':''}> ${esc(PNAME[p])}</label>`).join(' ')}</div>
+    <div id="ot-prev" style="margin-top:8px">${otPreviewHTML(tid,rec)}</div>
+    <div class="foot"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="ot-start" data-id="${tid}">Start overtime</button></div>`);}
+const otPicked=()=>[...document.querySelectorAll('[data-otp]')].filter(x=>x.checked).map(x=>x.dataset.otp);
 function logFlag(l){
   const per={};for(const e of (l.entries||[])){per[e.person]=(per[e.person]||0)+(+e.hours||0);}
   for(const p of Object.keys(per)){const total=hoursOn(p,l.date)+0;const cap=capacity(p,l.date);if(total>cap+0.25)return {p,total,cap};}
@@ -1070,6 +1124,12 @@ function viewGuide(){
     <li><b>After delivery</b>, the tail is still planned but doesn't move the delivery date or the Late / Into the week badges: the <b>check</b> after the client's clearing days, and <b>pickups</b> starting ${c.pickupDelay} workdays after delivery.</li>
     <li><b>An outside partner's part</b> is planned to their "finish by" date until you press <b>[name]'s lines are in</b>.</li></ul>
     <div class="ex"><span class="lbl">Example: a duet</span>${PNAME.anne} (62k words, fewer) starts Mon Nov 23. ${PNAME.jack} (93k) starts ${c.headStart} workdays later. ${PNAME.jack}'s last booth day is Wed Dec 9, so the book is delivered ${c.tailIn} workdays later, Fri Dec 11. The check follows after the client's clearing days; pickups start ${c.pickupDelay} workdays after delivery.</div>`],
+  ['k-ot','Working overtime',`
+    <p>When a title forecasts past its due date, its notice and card have <b>⏱ Work overtime</b>. Pick who works it and you see the new dates before anything changes.</p>
+    <ul><li>While it's on, each of you picked gets <b>+1 hour a day</b>, and <b>Saturday and Sunday at your normal hours</b>. Holidays and days off stay off.</li>
+    <li>It runs only as long as it takes to bring that title to its due date, then stops by itself. If even that isn't enough, it runs until the title's recording is done.</li>
+    <li>The extra time goes to the planner's usual order (starred title first, then the nearest due dates), so other late titles can gain too. The Dashboard's Words goal rises on those days.</li>
+    <li><b>Turn off</b> in the notice ends it now. Your logs, pace and money don't change: overtime is a plan, what you log is what counts.</li></ul>`],
   ['k-est','Other stages, and how they learn',`
     <table class="led"><tr><th>Stage</th><th>Starting estimate</th><th>Now</th></tr>
     <tr><td>Edit (in-house)</td><td>hours per finished hour × FH</td><td>${PNAME.anne} ${A.editPerFH}, ${PNAME.jack} ${J.editPerFH}</td></tr>
@@ -1181,7 +1241,7 @@ function checkPopHTML(t){const m=moneyOf(t);const o=S.sim.out[t.id];
   ${!t.checkDate?`<div style="margin-top:6px"><button class="btn small" data-act="check-recv" data-id="${t.id}">Check received</button></div>`:''}`;}
 function titlePopHTML(t){const o=S.sim.out[t.id]||{};
   return `<b>${esc(t.name)}</b><div class="muted">${t.kind==='author'?'Author work':esc(t.client||'')}${t.due?' · due '+fmtShort(t.due):''}${hardDue(t)?' · aim '+fmtShort(targetOf(t)):''}${t.starred?' · ⭐ starred':''}</div>
-  <div style="margin:4px 0">${o.late?`<span class="stamp over">Overdue · ${fmtShort(o.finish)}</span> needs ~${hrs(o.ot)} overtime`:o.amber?`<span class="stamp amb">Into the week · ${fmtShort(o.finish)}</span> ~${hrs(o.otTarget)} overtime gets it back`:o.finish?`<span class="stamp ok">${t.kind==='author'?'Ready':'Delivers'} ${fmtShort(o.finish)}</span>`:''}</div>
+  <div style="margin:4px 0">${o.late?`<span class="stamp over">Overdue · ${fmtShort(o.finish)}</span> needs ~${hrs(o.ot)} overtime ${otBtn(t)}`:o.amber?`<span class="stamp amb">Into the week · ${fmtShort(o.finish)}</span> ~${hrs(o.otTarget)} overtime gets it back`:o.finish?`<span class="stamp ok">${t.kind==='author'?'Ready':'Delivers'} ${fmtShort(o.finish)}</span>`:''}</div>
   <div style="font-size:13px">${(t.stages||[]).map(s=>`${s.done?'✓':'·'} ${esc(stageLabel(s))}${s.done?'':' → '+fmtShort(S.sim.byKey[t.id+'|'+s.id]?.finish)}`).join('<br>')}</div>
   <div style="margin-top:6px"><button class="btn small" data-act="edit-title" data-id="${t.id}">Open card</button></div>`;}
 function billPopHTML(b,ym){const p=b.paid?.[ym],late=billLateDays(b,ym),due=billDue(b,ym),owed=!p&&late&&ym>=trackFrom(b);return `<b>${esc(b.name)} · ${monthName(ym)}</b><div class="num">${money(billAmount(b,ym))} · ${p?'paid '+fmt(p.date)+(late?` <span class="stamp over">${late} days late</span>`:''):owed?'was due '+fmt(due)+` <span class="stamp over">Late · ${late} days</span>`:'expected '+fmt(due)}</div>
@@ -1271,6 +1331,10 @@ document.addEventListener('click',async ev=>{
     case 'ent-x':{if(!a.classList.contains('sure')){a.classList.add('sure');a.textContent='remove?';break;}
       const l=S.logs.find(x=>x.id===id);if(!l)break;const entries=(l.entries||[]).filter((_,i)=>i!==+a.dataset.i);await patch('logs',id,{entries});toast('Entry removed.');break;}
     case 'ot-ok':await patch('logs',id,{ot:'confirmed'});break;
+    case 'ot-pop':closePop();otModal(id);break;
+    case 'ot-start':{const people=otPicked();if(!people.length){toast('Pick who works the overtime.');break;}closeModal();
+      await saveCfg({overtime:[...(S.cfgDoc?.overtime||[]).filter(e=>e.tid!==id&&tById(e.tid)?.status==='active'),{tid:id,people,from:TODAY}]});break;}
+    case 'ot-stop':await saveCfg({overtime:(S.cfgDoc?.overtime||[]).filter(e=>e.tid!==id&&tById(e.tid)?.status==='active')});break;
     case 'notice':{const t=tById(id);const txt=noticeDraft(t);modal(`<h2>Client notice · ${esc(t.name)}</h2><textarea id="nt" class="in" rows="12" style="width:100%">${esc(txt)}</textarea><div class="foot"><button class="btn" data-act="close">Close</button><button class="btn primary" data-act="copy-notice">Copy</button></div>`);break;}
     case 'copy-notice':try{await navigator.clipboard.writeText($('#nt').value);toast('Copied.');}catch(e){$('#nt').select();toast('Select all and copy.');}break;
     case 'fh-save':{const rows=PREV?.fhRows||[];closeModal();for(const r of rows)await put('fh','fh-'+r.date+'-'+r.person+'-'+(r.titleId||'x')+'-'+uid().slice(0,4),{date:r.date,person:PEOPLE.includes(r.person)?r.person:(S.me||'anne'),titleId:r.titleId||null,boothHours:+r.boothHours||0,words:+r.words||0});toast('Booth time filed.');break;}
@@ -1291,6 +1355,7 @@ document.addEventListener('change',async ev=>{
   const el=ev.target;if(!el.closest('.ll'))return;
   if(el.id==='tgl-partner'){S.showPartner=el.checked;try{localStorage.setItem('ll-partner',el.checked?'1':'0');}catch(e){}rerender();return;}
   if(el.id==='log-p'){logFilter.p=el.value;rerender();return;}
+  if(el.dataset.otp){const b=document.querySelector('[data-act="ot-start"]');const pv=$('#ot-prev');if(b&&pv)pv.innerHTML=otPreviewHTML(b.dataset.id,otPicked());return;}
   if(el.dataset.act==='rate-year'){rateYear=el.value;rerender();return;}
   if(el.closest('.modal')&&/^f-/.test(el.id||''))payHint();
   if(el.closest('#ent-rows')&&el.dataset.f==='titleId'){syncPrevFromForm();const i=+el.closest('.ent-row').dataset.i;PREV.entries[i].stageId=null;logPreview(PREV);return;}
@@ -1437,6 +1502,7 @@ window.LL = {
   init, show, compute, rerender, render, syncS, keyOf, nameOf, loadBoothFh, views: LLV,
   get S() { return S; }, PEOPLE, PNAME, STAGE_LABEL, CAT, INKS,
   tById, moneyOf, titleFH, partWords, checkDateOf, invoiceOf, ourCheck, netCheck, hardDue, targetOf, stageLabel, titleColor, shortOf,
+  otToday: p => otOn(p, TODAY, OTWIN) ? capacity(p, TODAY) : 0,
   nextAlloc, waitingFor, hoursOn, boothOn, unitsFor, alertsHTML, goalsHTML, saveCfg, estHours, remainingHours, wphOf, isWorkday, capacity, holidayName, dayOff, billDate, billAmount, billsOverdue, monthName,
   titleForm, cardHTML, settingsHTML: viewSettings, logPreview, handLog, monthEvents, put, patch, del, setStageDone, fmt, fmtShort, hrs, money, TODAY: () => TODAY, addDays, addBD, nextInk, uid
 };

@@ -382,7 +382,7 @@
     // ---- today ----
     const meName = Store.me ? Store.me() : "", me = LL.keyOf(meName) || "anne", other = me === "anne" ? "jack" : "anne", S = Store.settings;
     const nar = (S.narrators || []).find(n => n.name === meName) || (S.narrators || [])[0] || { pace: 4000 };
-    const hrsGoal = LRPace.hoursPerDay(meName), wordsGoal = Math.round(LRPace.paceOf(meName) * hrsGoal);
+    const hrsGoal = (LL.otToday && LL.otToday(me)) || LRPace.hoursPerDay(meName), wordsGoal = Math.round(LRPace.paceOf(meName) * hrsGoal);
     const plan = p => { const na = LL.nextAlloc(p); if (!na) return null; const g = {}; for (const a of na.l) { const k = a.tid + "|" + a.sid; g[k] = g[k] || { tid: a.tid, sid: a.sid, type: a.type, h: 0 }; g[k].h += a.h; } return { d: na.d, tasks: Object.values(g) }; };
     const verb = (s, p) => s.type === "record" ? "Record" : s.type === "ext" ? "Partner records" : LL.STAGE_LABEL[s.type] || s.type;
     const target = (task, p) => {
@@ -417,6 +417,7 @@
     // heads up: the planner's notices, money coming and going, and partner payouts
     const soon = LL.addDays(today, 10), heads = [];
     for (const t of (P.titles || []).filter(t => t.status === "active" && t.kind !== "author")) { const o = sim.out[t.id]; if (!o) continue;
+      const oi = (LL.S.otInfo || {})[t.id]; if (oi && oi.until) heads.push({ cls: "warn", html: `⏱ Overtime for <b>${esc(t.short || t.name)}</b>: ${esc(oi.people.map(p => LL.PNAME[p]).join(" and "))} +1 hr a day and weekends, through ${esc(LL.fmtShort(oi.until))}`, go: "#/almanac" });
       if (o.late) heads.push({ cls: "bad", html: `<b>${esc(t.short || t.name)}</b> forecasts ${esc(LL.fmtShort(o.finish))}, past its ${esc(LL.fmtShort(t.due))} due date · ~${LL.hrs(o.ot)} overtime makes it`, go: "#/almanac" });
       else if (o.amber) heads.push({ cls: "warn", html: `<b>${esc(t.short || t.name)}</b> is into the week: forecast ${esc(LL.fmtShort(o.finish))}, aim ${esc(LL.fmtShort(o.target))}`, go: "#/almanac" });
       const ext = (t.stages || []).find(s => s.type === "ext" && !s.done && s.extDate && s.extDate < today); if (ext) heads.push({ cls: "warn", html: `${esc(t.partnerName || "The partner")}'s lines for <b>${esc(t.short || t.name)}</b> were expected ${esc(LL.fmtShort(ext.extDate))}`, go: "#/titles" });
