@@ -188,6 +188,12 @@ function simulate(extra,opts={}){
   const lastRec=t=>{const T=tand[t.id];if(!T||!T.recs.length)return TODAY;if(T.recs.some(o=>!o.finish))return null;return maxDate(T.recs.map(o=>o.finish));};
   const secondStart=t=>{const m=tand[t.id]?.main;if(!m)return '0000-00-00';if(m.pre)return '0000-00-00';return m.start;};
   const isTandemEdit=o=>o.s.type==='edit'&&o.t.kind!=='author'&&!!tand[o.t.id];
+  // Audio titles: in-house edits happen as you record (the booth pace from finished chapters already holds that time),
+  // so they're a short window after the last recording day, not a block of hours waiting for free time. Delivery is
+  // the day the edits finish: its admin hour sits on that day. Pickups and the check follow delivery, as before.
+  for(const o of st){if(o.finish||o.t.kind==='author')continue;
+    if(isTandemEdit(o)&&o.cap){o.cap=false;o.inHouse=true;}
+    else if(o.s.type==='deliver'&&o.cap){o.cap=false;o.onDay=true;}}
   const editAvail=(o,d)=>{const lr=lastRec(o.t);if(lr&&lr<=d)return o.rem;return o.est*recFrac(o.t)-(o.est-o.rem);};
   const started={};titles.forEach(t=>started[t.id]=isStarted(t));
   const tier=(t,d)=>protect[t.id]&&d>=protect[t.id]?-2:(star&&t.id===star.id?-1:(t.kind==='author'?2:(t.ownProject?1:0)));
@@ -209,8 +215,10 @@ function simulate(extra,opts={}){
     curD=d;
     let ch=true;while(ch){ch=false;for(const o of st){if(o.finish)continue;
       if(o.cap){if(o.workDone&&isTandemEdit(o)){const lr=lastRec(o.t);if(lr){o.finish=maxDate([o.workDone,addBD(lr,+cfg.tailIn||2)]);ch=true;}}continue;}
-      if(isTandemEdit(o)){const lr=lastRec(o.t);if(!lr)continue;let f=addBD(lr,+cfg.tailOut||4);if(f<TODAY)f=TODAY;o.finish=f;ch=true;continue;}
+      if(isTandemEdit(o)){const lr=lastRec(o.t);if(!lr)continue;let f=addBD(lr,o.inHouse?(cfg.tailIn===''||cfg.tailIn==null?2:+cfg.tailIn):(+cfg.tailOut||4));if(f<TODAY)f=TODAY;o.start=o.start||lr;o.finish=f;ch=true;continue;}
       const ds=deps(o);if(ds.some(x=>!x.finish))continue;
+      if(o.onDay){let f=ds.length?maxDate(ds.map(x=>x.finish)):TODAY;if(f<TODAY)f=TODAY;o.start=f;o.finish=f;
+        if(o.rem>0.01)(alloc[f]=alloc[f]||[]).push({p:o.s.owner,tid:o.t.id,sid:o.s.id,type:o.s.type,h:o.rem});ch=true;continue;}
       let f;if(o.s.type==='ext'){f=o.s.extDate||addBD(TODAY,10);}else{const sd=ds.length?maxDate(ds.map(x=>x.finish)):TODAY;o.start=sd;f=addBD(sd,+o.s.turnaround||cfg.editorDays);}
       if(f<TODAY)f=TODAY;o.finish=f;ch=true;}}
     const cmp=cmpFor(d);
@@ -1058,11 +1066,10 @@ function viewGuide(){
   ['k-tandem','Working in tandem',`
     <p>A duet runs in parallel, not in sequence.</p>
     <ul><li><b>The narrator with fewer words starts first.</b> The main narrator starts ${c.headStart} workdays later, so the earlier lines are ready to drop in. Change it per project with <b>Head start</b>; 0 means start together.</li>
-    <li><b>If the editor also narrates</b>, edits start the day their own recording ends and keep pace with what's been recorded.</li>
-    <li><b>If the editor doesn't narrate</b> (or is outsourced), editing starts ${c.editLag} workdays after the second narrator starts.</li>
-    <li><b>Editing finishes</b> ${c.tailIn} workdays after the last recording day in-house, ${c.tailOut} if outsourced.</li>
+    <li><b>In-house edits happen as you record</b> (your booth pace, from finished chapters, already includes that time), so they're planned as a short window: <b>delivery is ${c.tailIn} workdays after the last recording day</b>, ${c.tailOut} if the edit is outsourced. The delivery hour sits on that day.</li>
+    <li><b>After delivery</b>, the tail is still planned but doesn't move the delivery date or the Late / Into the week badges: the <b>check</b> after the client's clearing days, and <b>pickups</b> starting ${c.pickupDelay} workdays after delivery.</li>
     <li><b>An outside partner's part</b> is planned to their "finish by" date until you press <b>[name]'s lines are in</b>.</li></ul>
-    <div class="ex"><span class="lbl">Example: a duet</span>${PNAME.anne} (62k words, fewer) starts Mon Nov 23. ${PNAME.jack} (93k) starts ${c.headStart} workdays later. ${PNAME.anne} starts editing the day her recording ends and follows along as ${PNAME.jack} records. ${PNAME.jack}'s last booth day is Wed Dec 9, so edits are done Fri Dec 11, ${c.tailIn} workdays later. Delivery and invoice follow.</div>`],
+    <div class="ex"><span class="lbl">Example: a duet</span>${PNAME.anne} (62k words, fewer) starts Mon Nov 23. ${PNAME.jack} (93k) starts ${c.headStart} workdays later. ${PNAME.jack}'s last booth day is Wed Dec 9, so the book is delivered ${c.tailIn} workdays later, Fri Dec 11. The check follows after the client's clearing days; pickups start ${c.pickupDelay} workdays after delivery.</div>`],
   ['k-est','Other stages, and how they learn',`
     <table class="led"><tr><th>Stage</th><th>Starting estimate</th><th>Now</th></tr>
     <tr><td>Edit (in-house)</td><td>hours per finished hour × FH</td><td>${PNAME.anne} ${A.editPerFH}, ${PNAME.jack} ${J.editPerFH}</td></tr>
