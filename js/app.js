@@ -264,12 +264,15 @@
     // mastering, keeps going by its status (books recorded before, or chapters marked by hand).
     const ORDER = STATUSES.map(([k]) => k), byReader = {}, leftBy = {}; let fullCh = 0;
     inc.forEach(c => {
-      const rw = Prep.wordsByReader(c, book), rd = readerDone(book, c), ours = Object.keys(rw).filter(r => r !== "?" && (!part || oursName(r)));
+      const rw = Prep.wordsByReader(c, book), ours = Object.keys(rw).filter(r => r !== "?" && (!part || oursName(r)));
       const anyProg = ours.some(r => (c.prog || {})[r]) , trustStatus = !anyProg || ORDER.indexOf(c.status) >= ORDER.indexOf("mastered");
       const all = ours.length ? ours.every(r => ((c.prog || {})[r] || {}).done) : c.status !== "todo";
-      for (const r of ours) { const d = trustStatus && c.status !== "todo" ? rw[r] : Math.min(rw[r], rd[r] || 0); (byReader[r] = byReader[r] || { words: 0, done: 0 }); byReader[r].words += rw[r]; byReader[r].done += d; leftBy[r] = (leftBy[r] || 0) + rw[r] - d; }
+      // splitting the text into words is only needed where someone is part way through (a handful of chapters)
+      const prog = c.prog || {}, partway = !trustStatus && ours.some(r => prog[r] && !prog[r].done && prog[r].readTo > 0), rd = partway ? readerDone(book, c) : {};
+      const doneOf = r => trustStatus ? (c.status !== "todo" ? rw[r] : 0) : (prog[r] || {}).done ? rw[r] : Math.min(rw[r], rd[r] || 0);
+      for (const r of ours) { const d = doneOf(r); (byReader[r] = byReader[r] || { words: 0, done: 0 }); byReader[r].words += rw[r]; byReader[r].done += d; leftBy[r] = (leftBy[r] || 0) + rw[r] - d; }
       if (trustStatus || all) { byStatus[c.status === "todo" && all ? "recorded" : c.status] += cw(c); if (c.status !== "todo" || all) fullCh++; return; }
-      const got = Math.min(cw(c), ours.reduce((a, r) => a + Math.min(rw[r], rd[r] || 0), 0) + (part ? 0 : (all ? rw["?"] || 0 : 0)));
+      const got = Math.min(cw(c), ours.reduce((a, r) => a + doneOf(r), 0));
       byStatus.recorded += got; byStatus.todo += cw(c) - got;
     });
     const toRecord = byStatus.todo;
