@@ -1,5 +1,7 @@
 # Google Drive's "(1)" copies (made-up book): a copy that matches the file in use (book.json apart from its save time)
 # is cleared away and never mentioned again; a copy that differs stays where it is, untouched, and the notice names it.
+# A copy under another name ("Jack 2.json", saying it's Jack's, with older progress) is never read as Jack's: his own
+# progress stays, the stray file is left untouched, and a notice names it once.
 from _env import *
 import asyncio, subprocess, sys
 from playwright.async_api import async_playwright
@@ -20,6 +22,7 @@ async def main():
       await cp(bd,'book.json','book (1).json', t => { const j=JSON.parse(t); j.updated='2026-01-01T00:00:00.000Z'; return JSON.stringify(j); });
       await cp(pd,'Anne.json','Anne (1).json');
       await cp(pd,'Jack.json','Jack (1).json', t => { const j=JSON.parse(t); j.chapters=j.chapters||{}; j.chapters.extra={prog:{pos:99}}; return JSON.stringify(j); });
+      await cp(pd,'Jack.json','Jack 2.json', t => { const j=JSON.parse(t); j.chapters[b.chapters[0].id].prog={pos:0}; return JSON.stringify(j); });
       await new Promise(r=>setTimeout(r,1200));
       // the proper names are written again last, so they're the newest
       const touch = async (d,n) => { const t = await (await (await d.getFileHandle(n)).getFile()).text(); const w = await (await d.getFileHandle(n)).createWritable(); await w.write(t); await w.close(); };
@@ -33,7 +36,11 @@ async def main():
     await pg.evaluate("(async()=>{ await Store.load(); Store.watch(); })()"); await pg.wait_for_timeout(4500)
     after = await pg.evaluate("""(async()=>{ const b=Store.books[0]; const bd=await (await Store.root.getDirectoryHandle('Books')).getDirectoryHandle(b.folder), pd=await bd.getDirectoryHandle('people');
       const ls = async d => { const o=[]; for await (const [n] of d.entries()) o.push(n); return o.sort(); }; return [await ls(bd), await ls(pd)]; })()""")
-    print("after:", after); notes = [m for m in msgs if "copy" in m]; print("notice:", notes)
+    print("after:", after); notes = [m for m in msgs if "older copy" in m]; strays = [m for m in msgs if "Not used" in m]; print("notice:", notes, strays)
+    jpos = await pg.evaluate("Store.books[0].chapters[0].prog.Jack.pos")
+    if jpos != 1: ERR.append(f"Jack 2.json must never be read as Jack's: his progress should stay at 1 (got {jpos})")
+    if "Jack 2.json" not in after[1]: ERR.append("the stray copy is left where it is, untouched")
+    if len(strays) != 1 or "Jack 2.json" not in strays[0]: ERR.append("a notice names the stray copy once")
     if "book (1).json" in after[0]: ERR.append("a book copy differing only in its save time should be cleared")
     if "Anne (1).json" in after[1]: ERR.append("an exact copy should be cleared")
     if "Jack (1).json" not in after[1]: ERR.append("a copy that differs must stay")
@@ -41,6 +48,8 @@ async def main():
     # next launch: nothing new to say about the same copy
     msgs.clear(); await pg.evaluate("(async()=>{ await Store.load(); })()"); await pg.wait_for_timeout(3500)
     if [m for m in msgs if "copy" in m]: ERR.append("the same copy shouldn't be announced twice in a session")
+    jpos = await pg.evaluate("Store.books[0].chapters[0].prog.Jack.pos")
+    if jpos != 1: ERR.append("after another load Jack's progress is still his own")
     print("ERRORS:", errs + ERR)
     await br.close()
 try: asyncio.run(main())

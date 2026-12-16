@@ -112,7 +112,7 @@
     },
     // Google Drive renames a file to "name (1).json" when two writes collide. Read whichever copy is newest,
     // and make sure the next save writes the proper name again.
-    conflicts: [],
+    conflicts: [], strays: [],
     // of Drive's copies, the one holding exactly what this computer last wrote comes first (Drive can put an older
     // version back under the proper name, with a fresh date); otherwise the newest
     async mineFirst(copies, path) {
@@ -158,10 +158,13 @@
         for (const base in groups) {
           const copiesP = await this.newestOf(pd, base.replace(/\.json$/, ""), ".json"); if (!copiesP.length) continue;
           await this.mineFirst(copiesP, folder + "/people/" + base);
-          const pk = copiesP[0], pt = await pk.f.text(), path = folder + "/people/" + base;
+          const pk = copiesP[0], pt = await pk.f.text(), path = folder + "/people/" + base, p = JSON.parse(pt);
+          // a person's work is read only from their own file: a copy under another name ("Jack 2.json" that says it's
+          // Jack's) is never merged in, or its old progress would replace theirs. It's left alone, untouched, and named.
+          if (p.person && safeFolder(p.person) + ".json" !== base) { this.strays.push(folder + " ▸ people/" + base); continue; }
           if (pk.n === base) { this._written[path] = pt; this._seen[path] = pk.f.lastModified; } else { delete this._written[path]; b._repair = true; }
           if (copiesP.length > 1 || pk.n !== base) this.conflicts.push({ folder, file: "people/" + base, used: pk.n, others: await this.tidyCopies(pd, pk, pt, copiesP.slice(1), false) });
-          const p = JSON.parse(pt), who = p.person || base.replace(/\.json$/, "");
+          const who = p.person || base.replace(/\.json$/, "");
           if (p.trackSet) { b.trackSet = b.trackSet || {}; b.trackSet[who] = p.trackSet; }
           if (p.asks && p.asks.length) { b.asks = b.asks || {}; b.asks[who] = p.asks; }
           for (const c of b.chapters || []) { const x = (p.chapters || {})[c.id]; if (!x) continue;
@@ -630,7 +633,10 @@
       if (this._watching) return; this._watching = true;
       // tell the person once when Drive had made a second copy of a file
       setInterval(() => {
-        if (!this.conflicts.length || !window.toast) return;
+        if (!window.toast) return;
+        const told = this._toldStrays = this._toldStrays || new Set(), strays = (this.strays || []).filter(x => !told.has(x)); this.strays = [];
+        if (strays.length) { strays.forEach(x => told.add(x)); toast("Not used: " + strays.join("; ") + ". It's a copy of someone's file under another name, so it's left alone, untouched (their own file is the one in use). Move it to Backups if you don't need it."); }
+        if (!this.conflicts.length) return;
         // copies that matched were cleared quietly; only a copy that differs is worth a word (it stays in place, untouched)
         const seen = this._toldConflicts = this._toldConflicts || new Set(), fresh = this.conflicts.filter(c => c.others.length && !seen.has(c.folder + "/" + c.file + ">" + c.others.join("|")));
         this.conflicts = []; if (!fresh.length) return; fresh.forEach(c => seen.add(c.folder + "/" + c.file + ">" + c.others.join("|")));
