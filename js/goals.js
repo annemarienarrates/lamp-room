@@ -45,6 +45,15 @@
     return out;
   }
 
+  // royalties this year: deposits by day, and the forecast for the months still to come (estimates + other royalties)
+  function royalties(year) {
+    if (!window.LL || !LL.S || !LL._roy) return null;
+    const got = {}, y0 = year + "-01-01", y1 = year + "-12-31";
+    for (const dp of LL.S.deposits || []) if (dp.kind === "royalty" && dp.date && dp.date >= y0 && dp.date <= y1) got[dp.date] = (got[dp.date] || 0) + (+dp.amount || 0);
+    const fc = {}; for (const f of LL._roy.forecasts(y0, y1)) fc[f.date] = (fc[f.date] || 0) + f.amount;
+    const goal = +((LL.S.cfg.goals || {}).royalty) || 0;
+    return { got, fc, goal, sum: o => Object.values(o).reduce((a, c) => a + c, 0) };
+  }
   function compute(P, day, goal) {
     const today = ymd(new Date()), y = +today.slice(0, 4), y0 = y + "-01-01", y1 = y + "-12-31";
     const days = []; for (let s = y0; s <= y1; s = addD(s, 1)) days.push(s);
@@ -77,20 +86,23 @@
     root.addEventListener("pointerleave", () => { tipEl().style.display = "none"; });
   }
   // the year: earned so far (accent), the goal's pace (dashed), received (muted, for both of us)
-  function yearChart(C, day, recv) {
+  function yearChart(C, day, recv, roy) {
     const W = 760, H = 230, L = 52, R = 12, T = 14, B = 26, iw = W - L - R, ih = H - T - B, n = C.days.length;
-    let cum = 0, pace = 0, rc = 0; const e = [], p = [], r = [];
-    C.days.forEach((s, i) => { if (C.work.has(s)) pace += C.flat; p.push(pace); if (s <= C.today) { cum += (day[s] || {}).value || 0; e.push(cum); rc += recv[s] || 0; r.push(rc); } });
-    const max = Math.max(C.goal, cum, rc, 1) * 1.05, X = i => L + iw * i / (n - 1), Y = v => T + ih - ih * v / max;
+    let cum = 0, pace = 0, rc = 0, ry = 0; const e = [], p = [], r = [], ro = [], rf = [];
+    C.days.forEach((s, i) => { if (C.work.has(s)) pace += C.flat; p.push(pace); if (s <= C.today) { cum += (day[s] || {}).value || 0; e.push(cum); rc += recv[s] || 0; r.push(rc); }
+      if (roy) { if (s <= C.today) { ry += roy.got[s] || 0; ro.push(ry); if (s === C.today) rf.push(ry); else rf.push(null); } else { ry += roy.fc[s] || 0; rf.push(ry); } } });
+    const showRoy = roy && (roy.sum(roy.got) > 0 || roy.sum(roy.fc) > 0), ryEnd = ry;
+    const max = Math.max(C.goal, cum, rc, showRoy ? ryEnd : 0, 1) * 1.05, X = i => L + iw * i / (n - 1), Y = v => T + ih - ih * v / max;
     const path = arr => arr.map((v, i) => (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(v).toFixed(1)).join("");
     const ticks = [0, .25, .5, .75, 1].map(f => max / 1.05 * f), mo = [...Array(12)].map((_, m) => C.days.findIndex(s => +s.slice(5, 7) === m + 1));
-    const ti = C.days.indexOf(C.today), hits = C.days.map((s, i) => i <= ti || i % 3 === 0 ? `<rect x="${(X(i) - iw / n / 2).toFixed(1)}" y="${T}" width="${(iw / n + 0.5).toFixed(1)}" height="${ih}" fill="transparent" data-tip="<b>${parse(s).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</b><br>Goal pace ${money(p[i])}${i <= ti ? "<br>Earned " + money(e[i]) + (recv && Object.keys(recv).length ? "<br>Received " + money(r[i]) : "") + "<br>" + (e[i] >= p[i] ? "Ahead " + money(e[i] - p[i]) : "Behind " + money(p[i] - e[i])) : ""}"/>` : "").join("");
+    const ti = C.days.indexOf(C.today), hits = C.days.map((s, i) => i <= ti || i % 3 === 0 ? `<rect x="${(X(i) - iw / n / 2).toFixed(1)}" y="${T}" width="${(iw / n + 0.5).toFixed(1)}" height="${ih}" fill="transparent" data-tip="<b>${parse(s).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</b><br>Goal pace ${money(p[i])}${i <= ti ? "<br>Earned " + money(e[i]) + (recv && Object.keys(recv).length ? "<br>Received " + money(r[i]) : "") + (showRoy ? "<br>Royalties " + money(ro[i]) : "") + "<br>" + (e[i] >= p[i] ? "Ahead " + money(e[i] - p[i]) : "Behind " + money(p[i] - e[i])) : (showRoy ? "<br>Royalties ~" + money(rf[i]) + " (forecast)" : "")}"/>` : "").join("");
+    const fpath = arr => { let d = "", on = false; arr.forEach((v, i) => { if (v == null) return; d += (on ? "L" : "M") + X(i).toFixed(1) + " " + Y(v).toFixed(1); on = true; }); return d; };
     return `<svg class="gl-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Earned this year against the goal's pace">
       ${ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" class="gl-grid"/><text x="${L - 6}" y="${Y(v) + 4}" class="gl-ax" text-anchor="end">${v >= 1000 ? "$" + Math.round(v / 1000) + "k" : "$" + Math.round(v)}</text>`).join("")}
       ${mo.map((i, m) => i >= 0 ? `<text x="${X(i)}" y="${H - 8}" class="gl-ax">${parse(C.days[i]).toLocaleDateString(undefined, { month: "short" })}</text>` : "").join("")}
-      <path d="${path(p)}" class="gl-pace"/>${Object.keys(recv).length ? `<path d="${path(r)}" class="gl-recv"/>` : ""}<path d="${path(e)}" class="gl-earn"/>
+      <path d="${path(p)}" class="gl-pace"/>${Object.keys(recv).length ? `<path d="${path(r)}" class="gl-recv"/>` : ""}${showRoy ? `<path d="${fpath(rf)}" class="gl-royf"/><path d="${path(ro)}" class="gl-roy"/>` : ""}<path d="${path(e)}" class="gl-earn"/>
       ${ti >= 0 ? `<circle cx="${X(ti)}" cy="${Y(cum)}" r="4.5" class="gl-dot"/>` : ""}${hits}</svg>
-      <div class="gl-legend"><span><i class="gl-k earn"></i>Earned</span><span><i class="gl-k pace"></i>Goal pace</span>${Object.keys(recv).length ? `<span><i class="gl-k recv"></i>Received</span>` : ""}</div>`;
+      <div class="gl-legend"><span><i class="gl-k earn"></i>Earned</span><span><i class="gl-k pace"></i>Goal pace</span>${Object.keys(recv).length ? `<span><i class="gl-k recv"></i>Received</span>` : ""}${showRoy ? `<span><i class="gl-k roy"></i>Royalties</span><span><i class="gl-k royf"></i>Royalties forecast (~${money(ryEnd)} by Dec 31)</span>` : ""}</div>`;
   }
   function barChart(vals, labels, fmt, target, aria, partialLast) {
     const W = 360, H = 150, L = 40, R = 8, T = 10, B = 22, iw = W - L - R, ih = H - T - B, n = vals.length, max = Math.max(1e-9, ...vals, target || 0) * 1.1, bw = iw / n;
@@ -115,11 +127,43 @@
       <div class="gl-legend">Less <i class="gl-cell-k l1"></i><i class="gl-cell-k l2"></i><i class="gl-cell-k l3"></i><i class="gl-cell-k l4"></i> More</div>`;
   }
 
+  // ---------------- royalties card (both of us) ----------------
+  function royCard(C, roy) {
+    const ym = C.today.slice(0, 7), g = roy.goal, gm = g / 12, monthsDone = +C.today.slice(5, 7) - 1;
+    const inM = (o, m) => Object.entries(o).filter(([d]) => d.slice(0, 7) === m).reduce((a, [, v]) => a + v, 0);
+    const yGot = roy.sum(roy.got), yFc = roy.sum(roy.fc), mGot = inM(roy.got, ym), mFc = inM(roy.fc, ym);
+    const bar = (label, got, target, expect, sx) => { const pct = target ? Math.min(100, got / target * 100) : 0, ex = expect != null && target ? Math.min(100, expect / target * 100) : null;
+      return `<div class="gl-row"><div class="gl-rl"><b>${label}</b><span class="num">${money(got)} <span class="muted">/ ${money(target)}</span></span></div>
+        <div class="gl-track"><i style="width:${pct}%"></i>${ex != null ? `<u style="left:${ex}%" title="Where the goal expects you by the end of last month"></u>` : ""}</div><span class="badge ${sx.cls}">${esc(sx.label)}</span></div>`; };
+    const mSx = !g ? { cls: "", label: "Set a goal" } : mGot >= gm ? { cls: "ok", label: "Month's goal reached" } : mFc ? { cls: "", label: "~" + money(mFc) + " still expected" } : { cls: "", label: money(gm - mGot) + " to go" };
+    const ySx = !g ? { cls: "", label: "Set a goal" } : standing(yGot, gm * monthsDone, g);
+    const outl = yGot + yFc;
+    // the last 12 months received, then forecast months to fill the row out to 12 ahead of the oldest
+    const months = [...Array(12)].map((_, i) => { const d = parse(C.today); d.setDate(1); d.setMonth(d.getMonth() - 8 + i); return ymd(d).slice(0, 7); });
+    const allGot = {}; for (const dp of LL.S.deposits || []) if (dp.kind === "royalty" && dp.date) allGot[dp.date.slice(0, 7)] = (allGot[dp.date.slice(0, 7)] || 0) + (+dp.amount || 0);
+    const fcAll = {}; for (const f of LL._roy.forecasts(months[0] + "-01", months[11] + "-31")) fcAll[f.date.slice(0, 7)] = (fcAll[f.date.slice(0, 7)] || 0) + f.amount;
+    const vals = months.map(m => (allGot[m] || 0) || (m >= ym ? fcAll[m] || 0 : 0)), fcm = months.map(m => !(allGot[m] > 0) && m >= ym && (fcAll[m] || 0) > 0);
+    const lbl = months.map(m => parse(m + "-01").toLocaleDateString(undefined, { month: "short", year: "2-digit" }));
+    const W = 360, H = 150, L = 40, R = 8, T = 10, B = 22, iw = W - L - R, ih = H - T - B, n = 12, max = Math.max(1e-9, ...vals, gm) * 1.1, bw = iw / n, Y = v => T + ih - ih * v / max;
+    const chart = `<svg class="gl-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Royalties by month">
+      <line x1="${L}" x2="${W - R}" y1="${T + ih}" y2="${T + ih}" class="gl-grid"/><text x="${L - 5}" y="${T + 9}" class="gl-ax" text-anchor="end">${money(max / 1.1)}</text>
+      ${vals.map((v, i) => { const h = Math.max(0, ih * v / max), x = L + i * bw + bw * 0.12, w = bw * 0.76; return `<rect x="${x.toFixed(1)}" y="${(T + ih - h).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="3" class="gl-rbar ${fcm[i] ? "fc" : ""}"/><rect x="${(L + i * bw).toFixed(1)}" y="${T}" width="${bw.toFixed(1)}" height="${ih}" fill="transparent" data-tip="<b>${esc(lbl[i])}</b><br>${fcm[i] ? "~" + money(v) + " forecast" : money(v) + " received"}"/>`; }).join("")}
+      ${gm ? `<line x1="${L}" x2="${W - R}" y1="${Y(gm)}" y2="${Y(gm)}" class="gl-target"/><text x="${W - R}" y="${Y(gm) - 4}" class="gl-ax" text-anchor="end">goal ${money(gm)} / mo</text>` : ""}
+      ${[0, 6, 11].map(i => `<text x="${L + i * bw + bw / 2}" y="${H - 6}" class="gl-ax" text-anchor="middle">${esc(lbl[i])}</text>`).join("")}</svg>`;
+    const nx = (() => { const d = parse(C.today); d.setDate(1); d.setMonth(d.getMonth() + 1); return ymd(d).slice(0, 7); })(), est = LL._roy.month(nx), dr = LL._roy.drift(), mdl = LL._roy.model();
+    return `<section class="card"><h3>👑 Royalties</h3><div class="gl-grid2" style="margin:0">
+      <div>${bar("This month", mGot, gm, null, mSx)}${bar("This year", yGot, g, gm * monthsDone, ySx)}
+        <p class="num" style="margin:10px 0 4px">Received <b>${money(yGot)}</b> + ~<b>${money(yFc)}</b> forecast = <b>~${money(outl)}</b> by Dec 31${g ? ` · goal ${money(g)}${outl >= g ? " ✓" : ` (${money(g - outl)} short)`}` : ""}</p>
+        <p class="small muted">${est ? `Title estimates ~${money(est)} a month` : "No title estimates yet: add them on the title cards"}${mdl ? ` · last 3 months averaged ${money(mdl.amount)}` : ""}${dr ? ` · <b>${dr.act > dr.est ? "above" : "below"} the estimates by ${Math.round(Math.abs(dr.act - dr.est) / dr.est * 100)}%: adjust them?</b>` : ""}</p></div>
+      <div><div class="gl-cap">Royalties by month</div>${chart}<div class="gl-legend"><span><i class="gl-cell-k" style="background:var(--current)"></i>Received</span><span><i class="gl-cell-k" style="background:var(--current);opacity:.35"></i>Forecast</span></div></div></div>
+      <p class="small muted">Royalties land once a month, so the year's tick is where the goal expects you by the end of last month. Royalties have their own goal and aren't counted in the yearly goal above.</p></section>`;
+  }
+
   // ---------------- the page ----------------
   async function view(main) {
     const P0 = people(); if (!st.who || (st.who !== "__both" && !P0.includes(st.who))) st.who = "__both";
     const P = st.who === "__both" ? P0 : [st.who], goal = goalOf(st.who), day = await load(P), C = compute(P, day, goal), recv = st.who === "__both" ? received(C.y) : {};
-    const today = (day[C.today] || {}), flatD = C.flat;
+    const today = (day[C.today] || {}), flatD = C.flat, roy = st.who === "__both" ? royalties(C.y) : null;
     const wk = { target: C.flat * C.wdBetween(C.mon, C.sun), soFar: C.sum(C.mon, C.today, "value"), expect: C.flat * C.wdBetween(C.mon, addD(C.today, -1)) };
     const mo = { target: C.flat * C.wdBetween(C.m0, C.m1), soFar: C.sum(C.m0, C.today, "value"), expect: C.flat * C.wdBetween(C.m0, addD(C.today, -1)) };
     // both of you: the year includes what was carried in when you moved to the Lamp Room (that year only)
@@ -153,6 +197,7 @@
       </div>
       ${st.who === "__both" && window.LL && LL.S && LL.S.cfg ? (c => `<div class="gl-tiles gl-more">
         <div class="gl-tile"><label>Finished hours this year</label><input class="in" type="number" min="0" data-gcfg="goals.fh" value="${esc(c.goals.fh)}"></div>
+        <div class="gl-tile"><label>Royalties this year</label><input class="in" type="number" step="100" min="0" data-gcfg="goals.royalty" value="${esc(c.goals.royalty || 0)}"></div>
         <div class="gl-tile"><span class="muted small">Shared by both of you, with the planner. The year's reckoning is at the bottom of this page.</span></div></div>`)(LL.S.cfg) : ""}
       <div class="gl-grid2">
         <section class="card"><h3>Where you're at</h3>
@@ -164,7 +209,8 @@
             <div><label>$ / workday</label><b>${money(D)}</b></div><div><label>Booth hours</label><b>${hrs(per(D, C.perBooth))}</b></div><div><label>Finished hours</label><b>${hrs(per(D, C.perFH))}</b></div><div><label>Words</label><b>${num(per(D, C.perWord))}</b></div></div>
             <p class="small muted">${(Store.settings.goalMode || "remaining") === "flat" ? "Your goal spread evenly over every workday of the year." : "What's left of your goal spread over the workdays left: it rises if you fall behind and eases off when you're ahead."} Hours and words come from what a booth hour, a finished hour and a word have actually earned you this year.</p>`; })()}</section>
       </div>
-      <section class="card"><h3>The year</h3>${yearChart(C, day, recv)}</section>
+      ${roy ? royCard(C, roy) : ""}
+      <section class="card"><h3>The year</h3>${yearChart(C, day, recv, roy)}</section>
       <section class="card"><h3>Catch-up plan</h3>
         <div class="row">Bring my average up within <input class="in" type="number" min="1" max="250" id="gl-catch" value="${N}" style="width:70px"> workdays</div>
         ${C.elapsedWD ? `<div class="gl-four">

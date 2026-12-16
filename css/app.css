@@ -592,6 +592,10 @@ h3 .gl-seg { margin-left: 10px; }
 .gl-k { display: inline-block; width: 18px; height: 0; border-top: 2.5px solid var(--accent); }
 .gl-k.pace { border-top: 1.5px dashed var(--muted); }
 .gl-k.recv { border-top: 1.5px solid var(--ink); opacity: .45; }
+.gl-roy { fill: none; stroke: var(--current); stroke-width: 2.5; stroke-linejoin: round; }
+.gl-royf { fill: none; stroke: var(--current); stroke-width: 2; stroke-dasharray: 5 4; opacity: .7; }
+.gl-rbar { fill: var(--current); } .gl-rbar.fc { opacity: .35; }
+.gl-k.roy { border-top: 2.5px solid var(--current); } .gl-k.royf { border-top: 2px dashed var(--current); opacity: .7; }
 .gl-cell-k { display: inline-block; width: 11px; height: 11px; border-radius: 2px; }
 .gl-cell-k.l1 { background: color-mix(in srgb, var(--accent) 28%, var(--panel2)); } .gl-cell-k.l2 { background: color-mix(in srgb, var(--accent) 52%, var(--panel2)); }
 .gl-cell-k.l3 { background: color-mix(in srgb, var(--accent) 76%, var(--panel2)); } .gl-cell-k.l4 { background: var(--accent); }

@@ -33,7 +33,7 @@ const CAT={S:'Solo',A:'A · Both of us',B:'B · Outside partner, 50/50',C:'C · 
 
 const DEFAULTS={
   wordsPerFH:9300, clearDays:7, pickupDelay:5, editorDays:5, editorRate:50, headStart:2, editLag:2, tailIn:2, tailOut:4, weekEarly:5, comfortDays:2,
-  goals:{fh:480,revenue:96000},
+  goals:{fh:480,revenue:96000,royalty:0},
   baseline:{year:0,fh:0,revenue:0},   // carried in when moving to the Lamp Room: kept in your planner settings, not here
   skipHolidays:[],
   people:{
@@ -567,6 +567,8 @@ function royMonthEst(ym){let sum=0;for(const t of S.titles){const r=royOf(t);if(
   return sum;}
 // The first 12 months of a title's estimate, for net and per hour (marked est. wherever it shows).
 const roy12=t=>{const r=royOf(t);return r?r.mid*12:0;};
+// The title card's royalty figure: the next 12 months, like the check's net row.
+function roy12Row(t){const r=royOf(t);return `<table class="money num"><tr class="tot"><td>👑 Next 12 months (est.) · ${royText(r)}${royFrom(t,r)>TODAY?' from '+fmtShort(royFrom(t,r)):''}</td><td>${r.hi>r.lo?`${money(r.lo*12)}–${money(r.hi*12)} (~${money(r.mid*12)})`:money(r.mid*12)}</td></tr></table>`;}
 const royText=r=>(r.hi>r.lo?`${money(r.lo)}–${money(r.hi)}`:'~'+money(r.mid))+' a month';
 function royDrift(){const m=royaltyModel();if(!m||m.l3.length<3)return null;const ests=m.l3.map(royMonthEst);if(ests.some(x=>!(x>0)))return null;
   const est=ests.reduce((a,c)=>a+c,0)/3;return Math.abs(m.amount-est)>est*0.25?{est,act:m.amount}:null;}
@@ -754,12 +756,12 @@ function cardHTML(t){
   <div class="meta">${t.kind==='author'?(t.series?esc(t.series)+(t.seriesNo!=null?' #'+t.seriesNo:'')+' · ':'')+'Author work · '+(t.publisher&&t.publisher!==t.writer?`${PNAME[t.writer]} writes, ${PNAME[t.publisher]} publishes`:esc(PNAME[t.writer]||'')):esc(t.client||'')+' · '+esc(CAT[t.category]||'')}${t.due?` · ${hardDue(t)?'due':'target'} <span style="font-family:var(--f-type)">${fmtShort(t.due)}</span>${hardDue(t)?` · aim <span style="font-family:var(--f-type)">${fmtShort(targetOf(t))}</span>`:''}`:''}</div>
   <div class="stages">${stg}</div>
   ${t.kind==='author'?`<div class="muted" style="font-size:14px">${t.targetWords?Number(t.targetWords).toLocaleString()+' words target · ':''}${hrs(r.hours)} logged</div>`:
-  (m.gross<=0&&!t.checkDate)?`<div class="muted" style="font-size:14px">No check: paid in royalties${royOf(t)?`, <b>${royText(royOf(t))}</b> est. from ${fmtShort(royFrom(t,royOf(t)))}`:' (estimate not set)'}.${m.software||m.editor?` Costs ${money(m.software+m.editor)}.`:''}</div><div class="muted" style="font-size:13px;margin-top:4px">Logged: ${PNAME.anne} ${hrs(r.anne)}, ${PNAME.jack} ${hrs(r.jack)}</div>`:
+  (m.gross<=0&&!t.checkDate)?`${royOf(t)?roy12Row(t):''}<div class="muted" style="font-size:14px">${royOf(t)?'No check: paid in royalties':'No check: paid in royalties (estimate not set)'}.${m.software||m.editor?` Costs ${money(m.software+m.editor)}.`:''}</div><div class="muted" style="font-size:13px;margin-top:4px">Logged: ${PNAME.anne} ${hrs(r.anne)}, ${PNAME.jack} ${hrs(r.jack)}</div>`:
   `<table class="money num"><tr><td>Check (${t.rateModel==='per2k'?money(t.rate)+' / 2k words':money(t.rate)+'/FH × '+titleFH(t).toFixed(2)+' FH'})</td><td>${money(m.gross)}</td></tr>
   ${m.partner?`<tr><td>${esc(t.partnerName||'Partner')}'s share${t.partnerPaidByClient?' (client pays them)':' (passed on)'}</td><td>−${money(m.partner)}</td></tr>`:''}
   ${m.software?`<tr><td>Software</td><td>−${money(m.software)}</td></tr>`:''}${m.editor?`<tr><td>Editor</td><td>−${money(m.editor)}</td></tr>`:''}
   <tr class="tot"><td>Net · 💰 ${t.checkDate?'received '+fmtShort(t.checkDate):'expected '+fmtShort(checkDateOf(t))}</td><td>${money(m.net)}</td></tr></table>
-  ${royOf(t)?`<div class="muted" style="font-size:14px;margin-top:4px">👑 Royalties ${royText(royOf(t))} est. from ${fmtShort(royFrom(t,royOf(t)))}</div>`:''}
+  ${royOf(t)?roy12Row(t):''}
   <div class="muted" style="font-size:13px;margin-top:4px">Logged: ${PNAME.anne} ${hrs(r.anne)}, ${PNAME.jack} ${hrs(r.jack)}${r.prior?` (incl. ${hrs(r.prior)} before tracking)`:''}${r.ratio?` · running ${r.ratio.toFixed(1)}:1`:''}</div>`}
   <div class="row" style="margin-top:8px"><button class="btn small" data-act="edit-title" data-id="${t.id}">Edit</button>
   ${(()=>{const x=(t.stages||[]).find(s=>s.type==='ext'&&!s.done);return x?`<button class="btn small" data-act="stage" data-id="${t.id}" data-sid="${x.id}">${esc(t.partnerName||'Partner')}'s lines are in</button>`:'';})()}
@@ -1205,7 +1207,8 @@ function viewGuide(){
     <li><b>Royalty estimates</b> live on each title's card: low (and optional high), per day or per month, and when they start (blank = the delivery date). Per day counts as 30.4 a month; a range plans at its middle.</li>
     <li>The monthly <b>forecast</b> (in italics until it arrives) is the estimates running that month, plus <b>other royalties</b>: whatever your last three months of deposits averaged above the estimates for those months. Nothing is counted twice.</li>
     <li>If three months of deposits run more than 25% above or below the estimates, a notice asks whether to adjust them.</li>
-    <li><b>Net and per hour</b> for a royalty title include 12 months of its estimate, marked <i>est.</i> The year report and "This year" stay real money only.</li></ul>
+    <li><b>Net and per hour</b> for a royalty title include 12 months of its estimate, marked <i>est.</i> Its card shows the same figure: <b>Next 12 months (est.)</b>. The year report and "This year" stay real money only.</li>
+    <li><b>Goals</b> (Both of us) has a <b>royalty goal</b> and a Royalties card: this month and this year against it, received + forecast by Dec 31, and royalties by month. "The year" draws royalties as their own line, dashed where it's forecast. Royalties don't count toward the main yearly goal.</li></ul>
     <div class="ex"><span class="lbl">Example</span>Electric paid $290 on Sep 11 and $340 on Oct 9. November's bill is expected around the 10th at <b>~$315</b>.</div>
     <p>The Ledger's running balance turns red when a bill lands before the check that covers it.</p>`],
   ['k-goals','Goals and the year report',`
@@ -1539,7 +1542,7 @@ window.LL = {
   init, show, compute, rerender, render, syncS, keyOf, nameOf, loadBoothFh, views: LLV,
   get S() { return S; }, PEOPLE, PNAME, STAGE_LABEL, CAT, INKS,
   tById, moneyOf, titleFH, partWords, checkDateOf, invoiceOf, ourCheck, netCheck, hardDue, targetOf, stageLabel, titleColor, shortOf,
-  _roy: { month: royMonthEst, forecasts: royaltyForecasts, drift: royDrift, real: id => titleReal(tById(id)) },
+  _roy: { month: royMonthEst, forecasts: royaltyForecasts, drift: royDrift, model: royaltyModel, real: id => titleReal(tById(id)) },
   otToday: p => otOn(p, TODAY, OTWIN) ? capacity(p, TODAY) : 0,
   nextAlloc, waitingFor, hoursOn, boothOn, unitsFor, alertsHTML, goalsHTML, saveCfg, estHours, remainingHours, wphOf, isWorkday, capacity, holidayName, dayOff, billDate, billAmount, billsOverdue, monthName,
   titleForm, cardHTML, settingsHTML: viewSettings, logPreview, handLog, monthEvents, put, patch, del, setStageDone, fmt, fmtShort, hrs, money, TODAY: () => TODAY, addDays, addBD, nextInk, uid

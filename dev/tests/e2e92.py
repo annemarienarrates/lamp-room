@@ -55,5 +55,18 @@ async def main():
     await pg.evaluate("LL.patch('titles','t-salt',{status:'active'})"); await pg.wait_for_timeout(600)
     await pg.goto(U+"#/library"); await pg.wait_for_timeout(300); await pg.goto(U+"#/titles"); await pg.wait_for_timeout(1200)
     check("$25–$60 a month" in await pg.inner_text("body"), "the card shows the range")
+    body = await pg.inner_text("body")
+    check("Next 12 months (est.)" in body and "$300–$720 (~$510)" in body, "the card shows the next 12 months like a check (range $300–$720, ~$510)")
+    await pg.evaluate("LL.saveCfg({goals:Object.assign({},LL.S.cfg.goals,{royalty:3600})})"); await pg.wait_for_timeout(800)
+    await pg.goto(U+"#/goals"); await pg.wait_for_timeout(1800)
+    g = await pg.evaluate("""(()=>({txt:document.body.innerText, roy:!!document.querySelector('.gl-roy'), royf:!!document.querySelector('.gl-royf'), bars:document.querySelectorAll('.gl-rbar').length, goal:document.querySelector('[data-gcfg="goals.royalty"]')?.value}))()""")
+    i=g["txt"].lower().find("👑 royalties"); print(g["txt"][i:i+400])
+    check(g["goal"] == "3600", "Goals has a royalty goal tile")
+    check("👑 royalties" in g["txt"].lower() and "by Dec 31" in g["txt"] and "$300" in g["txt"], "the Royalties card shows received this year and the year-end outlook")
+    check(g["roy"] and g["royf"] and g["bars"] == 12, "The year has a royalties line and its forecast; the card has 12 months of bars")
+    import os
+    if os.environ.get("SHOT"):
+      el = pg.locator("section.card", has_text="Royalties by month").first; await el.screenshot(path="/tmp/roycard.png")
+      el = pg.locator("section.card:has(svg[aria-label^=\"Earned this year\"])").first; await el.screenshot(path="/tmp/royyear.png")
     print("ERRORS:", errs); check(not errs, "no page errors"); await br.close()
 asyncio.run(main()); srv.terminate()
