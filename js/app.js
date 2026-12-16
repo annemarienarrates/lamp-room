@@ -332,8 +332,10 @@
     };
     const moneyLine = t => {
       if (!t || t.kind === "author") return "";
-      const m = LL.moneyOf(t); if (!(m.gross > 0) && !t.checkDate) return "";
-      return `<div class="project-meta earn">${money(m.net)} net · ${t.checkDate ? "💰 received " + esc(LL.fmtShort(t.checkDate)) : "check ~" + esc(LL.fmtShort(LL.checkDateOf(t)))}</div>`;
+      const m = LL.moneyOf(t), r12 = LL.roy12 ? LL.roy12(t) : 0;
+      const roy = r12 ? `<div class="project-meta earn">👑 Next 12 months (est.) · ${money(r12)}</div>` : "";
+      if (!(m.gross > 0) && !t.checkDate) return roy;
+      return `<div class="project-meta earn">${money(m.net)} net · ${t.checkDate ? "💰 received " + esc(LL.fmtShort(t.checkDate)) : "check ~" + esc(LL.fmtShort(LL.checkDateOf(t)))}</div>` + roy;
     };
     const cover = (key, color, letter, cls) => `<div class="pc-cover ${cls || ""}" data-cover="${esc(key)}" style="--c:${esc(color || "#888")}"><span>${esc(letter)}</span></div>`;
 

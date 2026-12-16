@@ -573,8 +573,9 @@ const royText=r=>(r.hi>r.lo?`${money(r.lo)}–${money(r.hi)}`:'~'+money(r.mid))+
 function royDrift(){const m=royaltyModel();if(!m||m.l3.length<3)return null;const ests=m.l3.map(royMonthEst);if(ests.some(x=>!(x>0)))return null;
   const est=ests.reduce((a,c)=>a+c,0)/3;return Math.abs(m.amount-est)>est*0.25?{est,act:m.amount}:null;}
 function royaltyModel(){
-  // needs 3 deposits; amount = average of the last 3 months with royalties, day = average day of the last 3 deposits
-  const ds=S.deposits.filter(d=>d.kind==='royalty'&&+d.amount>0&&d.date).sort((a,b)=>a.date.localeCompare(b.date));
+  // complete months only (this month isn't over: weekly checks are still coming); needs 3 deposits.
+  // amount = average of the last 3 months with royalties, day = average day of the last 3 deposits
+  const m0=TODAY.slice(0,7)+'-01',ds=S.deposits.filter(d=>d.kind==='royalty'&&+d.amount>0&&d.date&&d.date<m0).sort((a,b)=>a.date.localeCompare(b.date));
   if(ds.length<3)return null;
   const byM={};ds.forEach(d=>{const m=d.date.slice(0,7);byM[m]=(byM[m]||0)+(+d.amount);});
   const months=Object.keys(byM).sort();const l3=months.slice(-3);
@@ -582,13 +583,16 @@ function royaltyModel(){
   return {amount:Math.round(l3.reduce((a,m)=>a+byM[m],0)/l3.length),day:Math.round(days.reduce((a,c)=>a+c,0)/days.length),lastYm:months.at(-1),l3};
 }
 function royOther(m){if(!m)return 0;const est=m.l3.reduce((a,ym)=>a+royMonthEst(ym),0)/m.l3.length;return Math.max(0,m.amount-est);}
+// one forecast a month, from this month on. This month: what's still expected, less what has already come in (checks
+// can come weekly), on the usual day or, if that's passed, the next day of the month.
 function royaltyForecasts(start,end){
-  const m=royaltyModel();const out=[];const other=royOther(m);
-  const lastYm=m?m.lastYm:(S.deposits.filter(d=>d.kind==='royalty'&&d.date).map(d=>d.date.slice(0,7)).sort().at(-1)||''),day=m?m.day:15;
-  let ym=start.slice(0,7);const endYm=end.slice(0,7);const cap=iso(new Date(+TODAY.slice(0,4),+TODAY.slice(5,7)+11,1,12)).slice(0,7);
-  while(ym<=endYm&&ym<=cap){if(ym>lastYm){const [y,mo]=ym.split('-').map(Number);const d=`${ym}-${pad(Math.min(day,new Date(y,mo,0).getDate()))}`;
-    const est=royMonthEst(ym),amount=Math.round(est+other);
-    if(amount>0&&d>=TODAY&&d>=start&&d<=end)out.push({date:d,amount,est:Math.round(est),other:Math.round(other)});}
+  const m=royaltyModel(),out=[],other=royOther(m),day=m?m.day:15,cur=TODAY.slice(0,7);
+  const gotNow=S.deposits.filter(d=>d.kind==='royalty'&&d.date&&d.date.slice(0,7)===cur).reduce((a,d)=>a+(+d.amount||0),0);
+  let ym=start.slice(0,7)<cur?cur:start.slice(0,7);const endYm=end.slice(0,7);const cap=iso(new Date(+TODAY.slice(0,4),+TODAY.slice(5,7)+11,1,12)).slice(0,7);
+  while(ym<=endYm&&ym<=cap){const n=ymDays(ym);let d=`${ym}-${pad(Math.min(day,n))}`;
+    const est=royMonthEst(ym);let amount=Math.round(est+other);
+    if(ym===cur){amount=Math.round(est+other-gotNow);if(d<TODAY)d=TODAY<`${ym}-${pad(n)}`?addDays(TODAY,1):TODAY;}
+    if(amount>0&&d>=start&&d<=end)out.push({date:d,amount,est:Math.round(est),other:Math.round(other),got:ym===cur?Math.round(gotNow):0});
     const [y,mo]=ym.split('-').map(Number);ym=iso(new Date(y,mo,1,12)).slice(0,7);}
   return out;
 }
@@ -1321,7 +1325,7 @@ document.addEventListener('click',async ev=>{
     case 'roy-pop':{const dp=S.deposits.find(x=>x.id===id);const m=royaltyModel();
       pop(dp?`<b>Royalties received</b><div class="num">${money(dp.amount)} · ${fmt(dp.date)}</div>${dp.note?`<div class="muted">${esc(dp.note)}</div>`:''}<div style="margin-top:6px"><button class="btn small" data-act="roy-del" data-id="${dp.id}">Remove</button></div>`
         :(()=>{const f=royaltyForecasts(a.dataset.date||TODAY,a.dataset.date||TODAY)[0]||{amount:0,est:0,other:0};
-          return `<b>Royalties, forecast</b><div class="num">~${money(f.amount)}</div><div class="muted">${f.est?`${money(f.est)} from the titles' royalty estimates`:''}${f.est&&f.other?' + ':''}${f.other?`${money(f.other)} other royalties (what your last three months ran above the estimates)`:''}${m?`, landing around the ${ord(m.day)}`:''}.</div>`;})(),a);break;}
+          return `<b>Royalties, forecast</b><div class="num">~${money(f.amount)}</div><div class="muted">${f.est?`${money(f.est)} from the titles' royalty estimates`:''}${f.est&&f.other?' + ':''}${f.other?`${money(f.other)} other royalties (what your last three months ran above the estimates)`:''}${f.got?`, less ${money(f.got)} already in this month`:''}${m?`, landing around the ${ord(m.day)}`:''}.</div>`;})(),a);break;}
     case 'roy-add':{const amt=+val('roy-amt');if(!amt){toast('Enter an amount.');break;}await put('deposits','dep-'+uid(),{date:val('roy-date')||TODAY,amount:amt,kind:'royalty',note:'',by:S.me||''});toast('Royalties recorded.');break;}
     case 'roy-del':{if(a.dataset.confirm!=='1'){a.dataset.confirm='1';a.textContent='click again';break;}closePop();await del('deposits',id);break;}
     case 'bill-del':closeModal();await del('bills',id);break;
@@ -1543,6 +1547,7 @@ window.LL = {
   get S() { return S; }, PEOPLE, PNAME, STAGE_LABEL, CAT, INKS,
   tById, moneyOf, titleFH, partWords, checkDateOf, invoiceOf, ourCheck, netCheck, hardDue, targetOf, stageLabel, titleColor, shortOf,
   _roy: { month: royMonthEst, forecasts: royaltyForecasts, drift: royDrift, model: royaltyModel, real: id => titleReal(tById(id)) },
+  roy12: t => { const r = royOf(t); return r ? r.mid * 12 : 0; },
   otToday: p => otOn(p, TODAY, OTWIN) ? capacity(p, TODAY) : 0,
   nextAlloc, waitingFor, hoursOn, boothOn, unitsFor, alertsHTML, goalsHTML, saveCfg, estHours, remainingHours, wphOf, isWorkday, capacity, holidayName, dayOff, billDate, billAmount, billsOverdue, monthName,
   titleForm, cardHTML, settingsHTML: viewSettings, logPreview, handLog, monthEvents, put, patch, del, setStageDone, fmt, fmtShort, hrs, money, TODAY: () => TODAY, addDays, addBD, nextInk, uid

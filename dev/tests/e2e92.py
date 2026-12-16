@@ -5,6 +5,8 @@ import asyncio, subprocess, sys
 from playwright.async_api import async_playwright
 srv = subprocess.Popen([sys.executable,"-m","http.server","8692","-d",ROOT],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
 U="http://localhost:8692/index.html?test"
+def LL_now_ok(w, now):
+  return now not in (w.get('l3') or [])
 def check(ok, what):
   print(("ok   " if ok else "FAIL ") + what)
   if not ok: raise AssertionError(what)
@@ -40,6 +42,17 @@ async def main():
     await pg.wait_for_timeout(500); r = await pg.evaluate(q)
     check(not r["drift"], "within 25% there's no flag")
     for m in ("a","b","c"): await pg.evaluate(f"LL.patch('deposits','dep-{m}',{{amount:100}})")
+    # weekly checks this month: each adds (none replaces another), this month's forecast is what's still to come, and the
+    # unfinished month stays out of the average
+    now = await pg.evaluate("LL.TODAY().slice(0,7)")
+    await pg.evaluate(f"LL.put('deposits','dep-w1',{{date:'{now}-01',amount:94,kind:'royalty',note:'',by:'Anne'}})")
+    await pg.evaluate(f"LL.put('deposits','dep-w2',{{date:'{now}-01',amount:50,kind:'royalty',note:'',by:'Anne'}})"); await pg.wait_for_timeout(500)
+    w = await pg.evaluate("""(()=>{LL.compute();const S=LL.S,got=S.deposits.filter(d=>d.date.slice(0,7)===LL.TODAY().slice(0,7)).reduce((a,d)=>a+d.amount,0),f=LL._roy.forecasts(LL.TODAY(),LL.addDays(LL.TODAY(),60)),m=LL._roy.model();
+      return {got, first:f[0], avg:m&&m.amount, l3:m&&m.l3};})()"""); print(w)
+    check(w["got"] == 144, "two checks in the same week add up ($94 + $50 = $144)")
+    check(w["avg"] == 100 and LL_now_ok(w, now), "the unfinished month stays out of the three-month average")
+    check(w["first"]["date"][:7] == now and w["first"]["amount"] == 281 - 144 and w["first"]["got"] == 144, "this month's forecast is what's still expected ($281 − $144 = $137)")
+    for k in ("w1","w2"): await pg.evaluate(f"LL.del('deposits','dep-{k}')")
     await pg.goto(U+"#/library"); await pg.wait_for_timeout(300); await pg.goto(U+"#/almanac"); await pg.wait_for_timeout(1200)
     body = await pg.inner_text("body")
     check("Royalties are running" in body, "the drift notice shows in the planner")
@@ -55,6 +68,10 @@ async def main():
     await pg.evaluate("LL.patch('titles','t-salt',{status:'active'})"); await pg.wait_for_timeout(600)
     await pg.goto(U+"#/library"); await pg.wait_for_timeout(300); await pg.goto(U+"#/titles"); await pg.wait_for_timeout(1200)
     check("$25–$60 a month" in await pg.inner_text("body"), "the card shows the range")
+    await pg.goto(U+"#/library"); await pg.wait_for_timeout(1500)
+    dtx = await pg.inner_text("body")
+    check("👑 Next 12 months (est.) · $510" in dtx, "the Dashboard card shows the next 12 months ($42.50 a month × 12 = $510)")
+    await pg.goto(U+"#/titles"); await pg.wait_for_timeout(1200)
     body = await pg.inner_text("body")
     check("Next 12 months (est.)" in body and "$300–$720 (~$510)" in body, "the card shows the next 12 months like a check (range $300–$720, ~$510)")
     await pg.evaluate("LL.saveCfg({goals:Object.assign({},LL.S.cfg.goals,{royalty:3600})})"); await pg.wait_for_timeout(800)
