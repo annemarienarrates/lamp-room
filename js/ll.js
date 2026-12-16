@@ -420,6 +420,7 @@ function alertsHTML(){
   }
   for(const pr of (S.sim.protections||[])){const v=tById(pr.tid),st=S.sim.star;if(!v||!st)continue;
     add(`prot:${pr.tid}:${pr.from}`,'info',pr.aim?`⭐ <b>${esc(shortOf(st))}</b> is starred. <b>${esc(shortOf(v))}</b> gets whole days from ${fmtShort(pr.from)} so it still makes its ${fmtShort(targetOf(v))} aim.`:`⭐ <b>${esc(shortOf(st))}</b> is starred. <b>${esc(shortOf(v))}</b> gets whole days from ${fmtShort(pr.from)} so the star doesn't make it any later.`);}
+  {const dr=royDrift();if(dr)add(`roydrift:${royaltyModel().lastYm}`,'amber',`👑 Royalties are running ~${money(dr.act)} a month against ~${money(dr.est)} estimated. Adjust the estimates? Titles with one: ${S.titles.filter(t=>royOf(t)).map(t=>`<button class="lnk" data-act="edit-title" data-id="${t.id}">${esc(shortOf(t))}</button>`).join(', ')}.`);}
   for(const o of billsOverdue())add(`billlate:${o.b.id}:${o.ym}:${TODAY}`,'',`🧾 <b>${esc(o.b.name)}</b> for ${monthName(o.ym)} is <b>${o.days} days late</b> (${money(o.amt)}, due ${fmtShort(o.due)}). <button class="lnk" data-act="bill-pop" data-id="${o.b.id}" data-ym="${o.ym}">Mark paid</button>`);
   if(S.me){
     let d=addDays(TODAY,-1),n=0;while(!isWorkday(S.me,d)&&n++<7)d=addDays(d,-1);
@@ -505,7 +506,7 @@ function monthEvents(start,end){
     if(cd&&cd>=start&&cd<=end){push(cd,{k:'check',t,amt:netCheck(t),actual:!!t.checkDate});
       if(m.partner>0&&!t.partnerPaidByClient)push(t.partnerPaidDate||cd,{k:'payout',t,amt:m.partner,actual:!!t.partnerPaidDate});}}
   for(const dp of S.deposits)if(dp.date>=start&&dp.date<=end)push(dp.date,{k:'roy',dp,amt:+dp.amount||0,actual:true});
-  for(const f of royaltyForecasts(start,end))push(f.date,{k:'roy',amt:f.amount,actual:false});
+  for(const f of royaltyForecasts(start,end))push(f.date,{k:'roy',amt:f.amount,actual:false,est:f.est,other:f.other,d:f.date});
   for(const b of S.bills){if(b.active===false)continue;
     for(let ym=ymAdd(start.slice(0,7),-6);ym<=end.slice(0,7);ym=ymAdd(ym,1)){const p=b.paid?.[ym],due=billDue(b,ym),amt=billAmount(b,ym);
       if(p){const late=billLateDays(b,ym);if(p.date>=start&&p.date<=end)push(p.date,{k:'bill',b,ym,amt,paid:true,late});
@@ -553,6 +554,22 @@ function ourCheck(t){
 }
 function netCheck(t){const m=moneyOf(t);return ourCheck(t)-m.software-m.editor;}
 function checkDateOf(t){if(t.kind==='author')return null;if(!t.checkDate&&moneyOf(t).gross<=0)return null;if(t.checkDate)return t.checkDate;const inv=invoiceOf(t);if(inv)return addBD(inv,clearDaysFor(t.client));return S.sim?.out?.[t.id]?.check||null;}
+/* Royalty estimates: a title can say what it's likely to earn (t.royalty = {low, high, per:'day'|'month', from}).
+   Deposits stay one pot. The forecast is the estimates running that month plus "other royalties": whatever the last
+   three months of deposits averaged above the estimates for those months. Per day is 30.4 a month; a range plans at its middle. */
+const ROY_MONTH=30.4;
+function royOf(t){const r=t&&t.royalty;if(!r||!(+r.low>0)||t.status==='pipeline')return null;const lo=+r.low,hi=+r.high>lo?+r.high:lo,k=r.per==='day'?ROY_MONTH:1;
+  return {lo:lo*k,hi:hi*k,mid:(lo+hi)/2*k,from:r.from||t.invoiceDate||null,per:r.per==='day'?'day':'month'};}
+const royFrom=(t,r)=>r.from||S.sim?.out?.[t.id]?.finish||TODAY;
+const ymDays=ym=>{const [y,m]=ym.split('-').map(Number);return new Date(y,m,0).getDate();};
+function royMonthEst(ym){let sum=0;for(const t of S.titles){const r=royOf(t);if(!r)continue;const f=royFrom(t,r),fy=f.slice(0,7);
+    if(fy<ym)sum+=r.mid;else if(fy===ym){const n=ymDays(ym);sum+=r.mid*(n-+f.slice(8,10)+1)/n;}}
+  return sum;}
+// The first 12 months of a title's estimate, for net and per hour (marked est. wherever it shows).
+const roy12=t=>{const r=royOf(t);return r?r.mid*12:0;};
+const royText=r=>(r.hi>r.lo?`${money(r.lo)}–${money(r.hi)}`:'~'+money(r.mid))+' a month';
+function royDrift(){const m=royaltyModel();if(!m||m.l3.length<3)return null;const ests=m.l3.map(royMonthEst);if(ests.some(x=>!(x>0)))return null;
+  const est=ests.reduce((a,c)=>a+c,0)/3;return Math.abs(m.amount-est)>est*0.25?{est,act:m.amount}:null;}
 function royaltyModel(){
   // needs 3 deposits; amount = average of the last 3 months with royalties, day = average day of the last 3 deposits
   const ds=S.deposits.filter(d=>d.kind==='royalty'&&+d.amount>0&&d.date).sort((a,b)=>a.date.localeCompare(b.date));
@@ -560,13 +577,16 @@ function royaltyModel(){
   const byM={};ds.forEach(d=>{const m=d.date.slice(0,7);byM[m]=(byM[m]||0)+(+d.amount);});
   const months=Object.keys(byM).sort();const l3=months.slice(-3);
   const days=ds.slice(-3).map(d=>+d.date.slice(8,10));
-  return {amount:Math.round(l3.reduce((a,m)=>a+byM[m],0)/l3.length),day:Math.round(days.reduce((a,c)=>a+c,0)/days.length),lastYm:months.at(-1)};
+  return {amount:Math.round(l3.reduce((a,m)=>a+byM[m],0)/l3.length),day:Math.round(days.reduce((a,c)=>a+c,0)/days.length),lastYm:months.at(-1),l3};
 }
+function royOther(m){if(!m)return 0;const est=m.l3.reduce((a,ym)=>a+royMonthEst(ym),0)/m.l3.length;return Math.max(0,m.amount-est);}
 function royaltyForecasts(start,end){
-  const m=royaltyModel();if(!m)return [];const out=[];
+  const m=royaltyModel();const out=[];const other=royOther(m);
+  const lastYm=m?m.lastYm:(S.deposits.filter(d=>d.kind==='royalty'&&d.date).map(d=>d.date.slice(0,7)).sort().at(-1)||''),day=m?m.day:15;
   let ym=start.slice(0,7);const endYm=end.slice(0,7);const cap=iso(new Date(+TODAY.slice(0,4),+TODAY.slice(5,7)+11,1,12)).slice(0,7);
-  while(ym<=endYm&&ym<=cap){if(ym>m.lastYm){const [y,mo]=ym.split('-').map(Number);const d=`${ym}-${pad(Math.min(m.day,new Date(y,mo,0).getDate()))}`;
-    if(d>=TODAY&&d>=start&&d<=end)out.push({date:d,amount:m.amount});}
+  while(ym<=endYm&&ym<=cap){if(ym>lastYm){const [y,mo]=ym.split('-').map(Number);const d=`${ym}-${pad(Math.min(day,new Date(y,mo,0).getDate()))}`;
+    const est=royMonthEst(ym),amount=Math.round(est+other);
+    if(amount>0&&d>=TODAY&&d>=start&&d<=end)out.push({date:d,amount,est:Math.round(est),other:Math.round(other)});}
     const [y,mo]=ym.split('-').map(Number);ym=iso(new Date(y,mo,1,12)).slice(0,7);}
   return out;
 }
@@ -630,7 +650,7 @@ function calendarHTML(){
         if(x.k==='target')return `<button class="mk tgt" data-act="title-pop" data-id="${x.t.id}" title="Aim to deliver by here, a week before it's due">◇ ${esc(shortOf(x.t))} aim</button>`;
         if(x.k==='due')return `<button class="mk due" data-act="title-pop" data-id="${x.t.id}" style="color:${S.sim.out[x.t.id]?.late?'var(--overdue)':titleColor(x.t)}">⚑ ${esc(shortOf(x.t))} ${hardDue(x.t)?'due':'target'}</button>`;
         if(x.k==='check')return `<button class="mk num ${x.actual?'paid':''}" data-act="check-pop" data-id="${x.t.id}" title="Net: the check minus partner share, software and editor. Click for the breakdown.">💰 <span class="amt">${money(x.amt)}</span>${x.actual?' <span class="pstamp">In</span>':''}</button>`;
-        if(x.k==='roy')return x.actual?`<button class="mk num paid" data-act="roy-pop" data-id="${x.dp.id}">💰 <span class="amt">${money(x.amt)}</span> <span class="pstamp">R</span></button>`:`<button class="mk num" data-act="roy-pop" style="font-style:italic;opacity:.8" title="Forecast from recent royalties">💰 ~${money(x.amt)} royalties</button>`;
+        if(x.k==='roy')return x.actual?`<button class="mk num paid" data-act="roy-pop" data-id="${x.dp.id}">💰 <span class="amt">${money(x.amt)}</span> <span class="pstamp">R</span></button>`:`<button class="mk num" data-act="roy-pop" data-date="${x.d}" style="font-style:italic;opacity:.8" title="Forecast: ${x.est?money(x.est)+' from title estimates':''}${x.est&&x.other?' + ':''}${x.other?money(x.other)+' other royalties':''}">💰 ~${money(x.amt)} royalties</button>`;
         if(x.k==='payout')return `<button class="mk num ${x.actual?'paid':''}" data-act="check-pop" data-id="${x.t.id}" style="opacity:.7;font-style:italic" title="Partner's share passes through; not counted in totals">↪ <span class="amt">${esc(x.t.partnerName||'Partner')} ${money(x.amt)}</span>${x.actual?' <span class="pstamp">Paid</span>':''}</button>`;
         if(x.k==='bill'){const lbl=x.owed||x.late?' <span class="muted">('+monthName(x.ym)+')</span>':'';return `<button class="mk num ${x.paid?'paid':''} ${x.owed?'billlate':''}" data-act="bill-pop" data-id="${x.b.id}" data-ym="${x.ym}" title="${x.owed?monthName(x.ym)+"'s bill, "+x.late+' days late. Click to mark paid.':x.paid?(x.late?'Paid '+x.late+' days late. ':'Paid. ')+'Click to undo.':'Click to mark paid'}">🧾 <span class="amt">${esc(x.b.name)}${lbl} ${money(x.amt)}</span>${x.owed?' <span class="pstamp late">Late</span>':x.paid?` <span class="pstamp">${x.late?'Paid late':'Paid'}</span>`:''}</button>`;}
         if(x.k==='billghost')return `<button class="mk ghost" data-act="bill-pop" data-id="${x.b.id}" data-ym="${x.ym}" title="${x.paidOn?'Paid late, on '+fmt(x.paidOn):'Not paid yet: '+x.late+' days late'}">🧾 ${esc(x.b.name)} ${x.paidOn?'→ paid '+fmtShort(x.paidOn):'<span class="late">late</span>'}</button>`;
@@ -653,7 +673,7 @@ function viewTitles(){
     return `<h3 class="kind-h">🎙 Audio projects <span>${au.length}</span></h3><div class="cards">${au.map(cardHTML).join('')||'<p class="muted">None in progress.</p>'}</div>`+
       (wr.length?`<h3 class="kind-h" style="margin-top:26px">✒ Writing projects <span>${wr.length}</span></h3><div class="cards">${wr.map(cardHTML).join('')}</div>`:'');})()}
   ${done.length?`<h3 style="margin-top:24px">Finished titles</h3><table class="led"><thead><tr><th>Title</th><th>Delivered</th><th class="r">FH</th><th class="r">Hours</th><th class="r">Real ratio</th><th class="r">Net</th><th class="r">Per hour</th><th>Check</th></tr></thead><tbody>
-  ${done.map(t=>{const r=titleReal(t);return `<tr><td><span class="swatch" style="background:${titleColor(t)}"></span> ${esc(t.name)}</td><td>${fmtShort(t.invoiceDate)}</td><td class="r num">${titleFH(t).toFixed(2)}</td><td class="r num">${hrs(r.hours)}</td><td class="r num">${r.ratio?r.ratio.toFixed(1)+':1':'—'}</td><td class="r num">${money(r.net)}</td><td class="r num">${r.hourly?money2(r.hourly):'—'}</td><td style="white-space:nowrap">${t.kind!=='author'?(t.checkDate?'<span class="pstamp">In</span> ':`<button class="lnk" data-act="check-pop" data-id="${t.id}">💰 ${fmtShort(checkDateOf(t))}</button> `):''}<button class="lnk" data-act="edit-title" data-id="${t.id}">open</button> · <button class="lnk" data-act="reopen" data-id="${t.id}">reopen</button></td></tr>`;}).join('')}</tbody></table>`:''}`;
+  ${done.map(t=>{const r=titleReal(t);return `<tr><td><span class="swatch" style="background:${titleColor(t)}"></span> ${esc(t.name)}</td><td>${fmtShort(t.invoiceDate)}</td><td class="r num">${titleFH(t).toFixed(2)}</td><td class="r num">${hrs(r.hours)}</td><td class="r num">${r.ratio?r.ratio.toFixed(1)+':1':'—'}</td><td class="r num">${money(r.netEst)}${estMark(r)}</td><td class="r num">${r.hourlyEst?money2(r.hourlyEst):'—'}${estMark(r)}</td><td style="white-space:nowrap">${t.kind!=='author'?(t.checkDate?'<span class="pstamp">In</span> ':`<button class="lnk" data-act="check-pop" data-id="${t.id}">💰 ${fmtShort(checkDateOf(t))}</button> `):''}<button class="lnk" data-act="edit-title" data-id="${t.id}">open</button> · <button class="lnk" data-act="reopen" data-id="${t.id}">reopen</button></td></tr>`;}).join('')}</tbody></table>`:''}`;
 }
 /* True hours on a title: recording is the larger of the booth's own clock and what was logged for it that day
    (the two describe the same time, so they're never added); everything else comes from the logs. */
@@ -675,7 +695,9 @@ function titleTime(t,inYear){
 function titleReal(t){const T=titleTime(t);
   const pa=+t.priorHours?.anne||0,pj=+t.priorHours?.jack||0;
   const hours=T.hours;const fh=titleFH(t);const net=t.kind==='author'?0:(t.checkDate||moneyOf(t).gross>0?netCheck(t):0);
-  return {anne:T.anne,jack:T.jack,prior:pa+pj,hours,kinds:T.kinds,fromBooth:T.fromBooth,ratio:fh&&hours?hours/fh:0,hourly:hours?net/hours:0,net};}
+  const roy=t.kind==='author'?0:roy12(t),netEst=net+roy;
+  return {anne:T.anne,jack:T.jack,prior:pa+pj,hours,kinds:T.kinds,fromBooth:T.fromBooth,ratio:fh&&hours?hours/fh:0,hourly:hours?net/hours:0,net,roy,netEst,hourlyEst:hours?netEst/hours:0};}
+const estMark=r=>r.roy?' <span class="muted" style="font-size:11px" title="Includes 12 months of estimated royalties">est.</span>':'';
 /* What an hour really pays: finished titles' net ÷ their true hours, then grouped by client and arrangement.
    Titles still in progress show what they'll pay per hour if the rest goes to estimate. */
 let rateYear='all';
@@ -684,7 +706,7 @@ function rateRows(){
   const out=[];for(const t of S.titles){if(t.kind==='author'||t.status==='pipeline')continue;
     const done=t.status==='done',yr=(t.invoiceDate||t.checkDate||'').slice(0,4);if(rateYear!=='all'&&(!done||yr!==rateYear))continue;
     const r=titleReal(t);let hours=r.hours,proj=false;if(!done){hours=r.hours+titleLeft(t);proj=true;}
-    if(!(hours>0))continue;out.push({t,done,proj,net:r.net,hours,so:r.hours,kinds:r.kinds,rate:r.net/hours,fh:titleFH(t)});}
+    if(!(hours>0))continue;out.push({t,done,proj,net:r.netEst,roy:r.roy,hours,so:r.hours,kinds:r.kinds,rate:r.netEst/hours,fh:titleFH(t)});}
   return out.sort((a,b)=>(b.done-a.done)||(b.rate-a.rate));}
 /* Who earned a title's net: split by the words each of you recorded on it (the paid work), or, with no words set,
    by your recording hours, or by all your hours. Each person's hours are all the hours they put in, so time spent
@@ -708,7 +730,7 @@ function viewRates(){
   const kindBar=r=>{const K=r.kinds||{},T=Object.values(K).reduce((a,c)=>a+c,0)||1;return `<span class="kbar" title="${Object.entries(K).map(([k,v])=>KIND_LABEL[k]+' '+hrs(v)).join(' · ')}">${Object.entries(K).map(([k,v])=>`<i class="k-${k}" style="width:${v/T*100}%"></i>`).join('')}</span>`;};
   return `<div class="panel rates-panel" id="rates"><div class="row" style="justify-content:space-between"><h3 style="margin:0">What an hour really pays</h3>
     <select class="in" data-act="rate-year" aria-label="Year">${['all',...years].map(y=>`<option value="${y}" ${y===rateYear?'selected':''}>${y==='all'?'All years':'Delivered in '+y}</option>`).join('')}</select></div>
-    <p class="muted" style="font-size:14px;margin:4px 0 10px">Net (after partner share, software and editor) ÷ every hour you both put in: booth time from the Lamp Room, plus editing, pickups and admin from your logs. Same day, same book: the larger of booth and log counts, never both.</p>
+    <p class="muted" style="font-size:14px;margin:4px 0 10px">Net (after partner share, software and editor, plus 12 months of a title's royalty estimate, marked est.) ÷ every hour you both put in: booth time from the Lamp Room, plus editing, pickups and admin from your logs. Same day, same book: the larger of booth and log counts, never both.</p>
     ${fin.length?`<div class="row" style="gap:28px;margin-bottom:10px"><div><div class="muted" style="font-size:13px">Finished titles</div><b style="font-size:22px" class="num">${money2(tot.hours?tot.net/tot.hours:0)}</b> <span class="muted">/ hr · ${hrs(tot.hours)} for ${money(tot.net)}</span></div>
       ${gen?`<div><div class="muted" style="font-size:13px">With general admin (${hrs(gen)} not tied to a title)</div><b style="font-size:22px" class="num">${money2(tot.net/(tot.hours+gen))}</b> <span class="muted">/ hr</span></div>`:''}</div>
       <div class="row rates-people" style="gap:28px;margin-bottom:10px">${['anne','jack'].filter(p=>per[p].hours||per[p].net).map(p=>`<div><div class="muted" style="font-size:13px">${PNAME[p]}</div><b style="font-size:20px" class="num">${per[p].hours?money2(per[p].net/per[p].hours):'—'}</b> <span class="muted">/ hr · ${hrs(per[p].hours)} for ${money(per[p].net)} · ${per[p].n} title${per[p].n===1?'':'s'}</span></div>`).join('')}</div>
@@ -717,7 +739,7 @@ function viewRates(){
       :`<p class="muted">No finished titles${rateYear==='all'?'':' delivered in '+rateYear} yet.</p>`}
     ${rows.length?`<table class="led rates"><thead><tr><th>Title</th><th>Client</th><th class="r">FH</th><th class="r">Hours</th><th>Split</th><th class="r">Net</th><th class="r">Per hour</th><th class="r">Hours per FH</th></tr></thead><tbody>
       ${rows.map(r=>`<tr class="${r.proj?'proj':''}"><td><span class="swatch" style="background:${titleColor(r.t)}"></span> ${esc(r.t.name)}${r.proj?' <span class="muted" style="font-size:12px">in progress</span>':''}</td><td>${esc(r.t.client||'')}</td><td class="r num">${r.fh?r.fh.toFixed(2):'—'}</td>
-        <td class="r num" title="${r.proj?hrs(r.so)+' so far, the rest estimated':''}">${hrs(r.hours)}</td><td>${kindBar(r)}</td><td class="r num">${money(r.net)}</td><td class="r num"><b>${r.proj?'~':''}${money2(r.rate)}</b></td><td class="r num muted">${r.fh?(r.hours/r.fh).toFixed(1)+' h':'—'}</td></tr>`).join('')}</tbody></table>
+        <td class="r num" title="${r.proj?hrs(r.so)+' so far, the rest estimated':''}">${hrs(r.hours)}</td><td>${kindBar(r)}</td><td class="r num">${money(r.net)}${estMark(r)}</td><td class="r num"><b>${r.proj?'~':''}${money2(r.rate)}</b></td><td class="r num muted">${r.fh?(r.hours/r.fh).toFixed(1)+' h':'—'}</td></tr>`).join('')}</tbody></table>
       ${rows.some(r=>r.proj)?'':'<!--'}<p class="muted" style="font-size:13px">In progress: hours so far plus what the planner expects is left, so the rate is what it'll pay if the rest goes to estimate.</p>${rows.some(r=>r.proj)?'':'-->'}`:''}
     <div class="grid2" style="align-items:start;margin-top:10px">${gTable('Client',group(t=>t.client))}${gTable('Arrangement',group(t=>CAT[t.category]||t.category))}</div></div>`;
 }
@@ -732,11 +754,12 @@ function cardHTML(t){
   <div class="meta">${t.kind==='author'?(t.series?esc(t.series)+(t.seriesNo!=null?' #'+t.seriesNo:'')+' · ':'')+'Author work · '+(t.publisher&&t.publisher!==t.writer?`${PNAME[t.writer]} writes, ${PNAME[t.publisher]} publishes`:esc(PNAME[t.writer]||'')):esc(t.client||'')+' · '+esc(CAT[t.category]||'')}${t.due?` · ${hardDue(t)?'due':'target'} <span style="font-family:var(--f-type)">${fmtShort(t.due)}</span>${hardDue(t)?` · aim <span style="font-family:var(--f-type)">${fmtShort(targetOf(t))}</span>`:''}`:''}</div>
   <div class="stages">${stg}</div>
   ${t.kind==='author'?`<div class="muted" style="font-size:14px">${t.targetWords?Number(t.targetWords).toLocaleString()+' words target · ':''}${hrs(r.hours)} logged</div>`:
-  (m.gross<=0&&!t.checkDate)?`<div class="muted" style="font-size:14px">No check: paid in royalties.${m.software||m.editor?` Costs ${money(m.software+m.editor)}.`:''}</div><div class="muted" style="font-size:13px;margin-top:4px">Logged: ${PNAME.anne} ${hrs(r.anne)}, ${PNAME.jack} ${hrs(r.jack)}</div>`:
+  (m.gross<=0&&!t.checkDate)?`<div class="muted" style="font-size:14px">No check: paid in royalties${royOf(t)?`, <b>${royText(royOf(t))}</b> est. from ${fmtShort(royFrom(t,royOf(t)))}`:' (estimate not set)'}.${m.software||m.editor?` Costs ${money(m.software+m.editor)}.`:''}</div><div class="muted" style="font-size:13px;margin-top:4px">Logged: ${PNAME.anne} ${hrs(r.anne)}, ${PNAME.jack} ${hrs(r.jack)}</div>`:
   `<table class="money num"><tr><td>Check (${t.rateModel==='per2k'?money(t.rate)+' / 2k words':money(t.rate)+'/FH × '+titleFH(t).toFixed(2)+' FH'})</td><td>${money(m.gross)}</td></tr>
   ${m.partner?`<tr><td>${esc(t.partnerName||'Partner')}'s share${t.partnerPaidByClient?' (client pays them)':' (passed on)'}</td><td>−${money(m.partner)}</td></tr>`:''}
   ${m.software?`<tr><td>Software</td><td>−${money(m.software)}</td></tr>`:''}${m.editor?`<tr><td>Editor</td><td>−${money(m.editor)}</td></tr>`:''}
   <tr class="tot"><td>Net · 💰 ${t.checkDate?'received '+fmtShort(t.checkDate):'expected '+fmtShort(checkDateOf(t))}</td><td>${money(m.net)}</td></tr></table>
+  ${royOf(t)?`<div class="muted" style="font-size:14px;margin-top:4px">👑 Royalties ${royText(royOf(t))} est. from ${fmtShort(royFrom(t,royOf(t)))}</div>`:''}
   <div class="muted" style="font-size:13px;margin-top:4px">Logged: ${PNAME.anne} ${hrs(r.anne)}, ${PNAME.jack} ${hrs(r.jack)}${r.prior?` (incl. ${hrs(r.prior)} before tracking)`:''}${r.ratio?` · running ${r.ratio.toFixed(1)}:1`:''}</div>`}
   <div class="row" style="margin-top:8px"><button class="btn small" data-act="edit-title" data-id="${t.id}">Edit</button>
   ${(()=>{const x=(t.stages||[]).find(s=>s.type==='ext'&&!s.done);return x?`<button class="btn small" data-act="stage" data-id="${t.id}" data-sid="${x.id}">${esc(t.partnerName||'Partner')}'s lines are in</button>`:'';})()}
@@ -808,6 +831,11 @@ function titleForm(t,kind){
   <fieldset style="border:1px solid var(--rule);margin-top:10px;padding:8px"><legend class="muted">Hours worked before tracking (added to logged hours for real ratio and hourly rate)</legend><div class="grid2">
    <label class="f">${PNAME.anne}<input id="f-pa" type="number" step="0.25" min="0" value="${esc(t.priorHours?.anne??'')}" placeholder="0"></label>
    <label class="f">${PNAME.jack}<input id="f-pj" type="number" step="0.25" min="0" value="${esc(t.priorHours?.jack??'')}" placeholder="0"></label></div></fieldset>
+  <fieldset style="border:1px solid var(--rule);margin-top:10px;padding:8px"><legend class="muted">Royalty estimate (what it's likely to earn; leave blank if none)</legend><div class="grid4">
+   <label class="f">Low $<input id="f-rlo" type="number" step="0.01" min="0" value="${esc(t.royalty?.low??'')}"></label>
+   <label class="f">High $ (optional)<input id="f-rhi" type="number" step="0.01" min="0" value="${esc(t.royalty?.high??'')}"></label>
+   <label class="f">Per<select id="f-rper"><option value="month" ${t.royalty?.per!=='day'?'selected':''}>month</option><option value="day" ${t.royalty?.per==='day'?'selected':''}>day</option></select></label>
+   <label class="f">Starts<input id="f-rfrom" type="date" value="${esc(t.royalty?.from||'')}" title="Blank = the delivery date"></label></div></fieldset>
   ${inkPicker(t.color)}
   <div id="money-sum" class="moneysum num"></div>
   <div class="foot">${t.id?`<button class="btn danger" data-act="del-title" data-id="${t.id}" style="margin-right:auto">Delete</button>`:''}<button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="save-title" data-id="${t.id||''}" data-kind="narration" data-pid="${t._pipelineId||''}">Save</button></div>`);
@@ -837,7 +865,8 @@ function formToTitle(kind,id){
   stages.forEach(s=>{s.done=!!s.done;s.doneDate=s.doneDate||null;});
   const pt=+val('f-pt')||0;const pm=val('f-pmode')||(cat==='B'?'pct':'perword');
   return {...(old||{}),kind:'narration',status:old?.status||'active',name:val('f-name')||'Untitled',short:val('f-short')||'',client:val('f-client'),category:cat,rateModel:val('f-rm'),rate:+val('f-rate')||0,
-    estFH:+val('f-fh')||null,software:+val('f-sw')||0,partnerName:(cat==='B'||cat==='C')?val('f-pn'):'',partnerPayMode:(cat==='B'||cat==='C')?pm:null,partnerPct:(cat==='B'||cat==='C')&&pm==='pct'?(pt||50):null,partnerPerWord:(cat==='B'||cat==='C')&&pm==='perword'?pt:null,partnerFlat:(cat==='B'||cat==='C')&&pm==='flat'?pt:null,priorHours:{anne:+val('f-pa')||0,jack:+val('f-pj')||0},ownProject:!!document.getElementById('f-own')?.checked,headStart:val('f-head')===''?null:+val('f-head'),partnerPaidByClient:(cat==='B'||cat==='C')&&!!document.getElementById('f-direct')?.checked,due:val('f-due')||null,color,stages};
+    estFH:+val('f-fh')||null,software:+val('f-sw')||0,partnerName:(cat==='B'||cat==='C')?val('f-pn'):'',partnerPayMode:(cat==='B'||cat==='C')?pm:null,partnerPct:(cat==='B'||cat==='C')&&pm==='pct'?(pt||50):null,partnerPerWord:(cat==='B'||cat==='C')&&pm==='perword'?pt:null,partnerFlat:(cat==='B'||cat==='C')&&pm==='flat'?pt:null,priorHours:{anne:+val('f-pa')||0,jack:+val('f-pj')||0},ownProject:!!document.getElementById('f-own')?.checked,headStart:val('f-head')===''?null:+val('f-head'),partnerPaidByClient:(cat==='B'||cat==='C')&&!!document.getElementById('f-direct')?.checked,due:val('f-due')||null,color,stages,
+    royalty:+val('f-rlo')>0?{low:+val('f-rlo'),high:+val('f-rhi')>+val('f-rlo')?+val('f-rhi'):null,per:val('f-rper')==='day'?'day':'month',from:val('f-rfrom')||null}:null};
 }
 
 /* ============ PIPELINE ============ */
@@ -1033,7 +1062,10 @@ function viewLedger(){
   ${S.bills.slice().sort((a,b)=>(+a.day)-(+b.day)).map(b=>`<div class="row" style="justify-content:space-between;border-bottom:1px dotted var(--rule);padding:3px 0"><span>${esc(b.name)} <span class="muted">· usually the ${ord(billExpectedDay(b))}</span></span><span class="num">${billExpectedAmount(b)!==+b.amount?`<span class="muted" title="Average of recent payments">~</span>${money(billExpectedAmount(b))}`:money(b.amount)} <button class="lnk" data-act="bill-edit" data-id="${b.id}">edit</button></span></div>`).join('')||'<span class="muted">No bills yet.</span>'}
   <div style="margin-top:8px"><button class="btn small" data-act="bill-edit">Add a bill</button></div></div>
   <div class="panel"><h3>Royalties</h3>${(()=>{const m=royaltyModel();const ds=S.deposits.filter(d=>d.kind==='royalty').sort((a,b)=>b.date.localeCompare(a.date));
-    return `${m?`<p style="margin:0 0 6px;font-size:15px">Expect about <b>${money(m.amount)}</b> a month, around the ${ord(m.day)}.</p>`:`<p class="muted" style="margin:0 0 6px;font-size:14px">${ds.length?`${3-ds.length} more deposit${3-ds.length>1?'s':''} and I'll start forecasting.`:'Say "received $X in royalties" in your daily note, or add one here.'}</p>`}
+    const nx=ymAdd(TODAY.slice(0,7),1),est=royMonthEst(nx),fut=est+royOther(m),dr=royDrift();
+    return `${m||est?`<p style="margin:0 0 6px;font-size:15px">Expect about <b>${money(fut)}</b> a month${m?`, around the ${ord(m.day)}`:''}.</p>`:''}
+    ${est||m?`<p class="muted" style="margin:0 0 6px;font-size:13px">${est?`Estimates ~${money(est)} a month`:'No title estimates yet'}${m?` · last 3 months averaged ${money(m.amount)}`:''}${dr?` · <b>${dr.act>dr.est?'above':'below'} the estimates by ${Math.round(Math.abs(dr.act-dr.est)/dr.est*100)}%</b>`:''}</p>`:''}
+    ${!m?`<p class="muted" style="margin:0 0 6px;font-size:14px">${ds.length?`${3-ds.length} more deposit${3-ds.length>1?'s':''} and deposits join the forecast.`:'Say "received $X in royalties" in your daily note, or add one here.'}</p>`:''}
     ${ds.slice(0,6).map(d=>`<div class="row" style="justify-content:space-between;border-bottom:1px dotted var(--rule);padding:2px 0;font-size:15px"><span>${fmtShort(d.date)}${d.note?` <span class="muted">· ${esc(d.note)}</span>`:''}</span><span class="num">${money(d.amount)} <button class="lnk" data-act="roy-del" data-id="${d.id}">remove</button></span></div>`).join('')}
     <div class="row" style="margin-top:6px"><input type="date" id="roy-date" class="in" value="${TODAY}" aria-label="Date received"><input type="number" id="roy-amt" class="in" step="0.01" placeholder="Amount" style="width:100px" aria-label="Amount"><button class="btn small" data-act="roy-add">Add</button></div>`;})()}</div>
   <div class="panel"><h3>Year report</h3><p style="margin:0 0 6px;font-size:15px">Every title, log entry, check, payout and bill for the year, as one CSV.</p>
@@ -1169,7 +1201,11 @@ function viewGuide(){
   ['k-bills','Bills and royalties',`
     <ul><li><b>Bills</b> repeat monthly. Mark one paid (click it, or "Paid internet $84" in a note) and it moves to the real day with a green <b>PAID</b> stamp.</li>
     <li><b>Learning:</b> after two paid months, a bill's expected day becomes the average of its last three payment days, and its amount the average of its last three payments (shown with a ~ on the Ledger).</li>
-    <li><b>Royalties</b> are one pot, not tied to titles. After three deposits the tool forecasts a monthly amount (the average of your last three months) on the average day they've landed, shown in italics until it arrives.</li></ul>
+    <li><b>Royalties</b> you receive are one pot, not tied to titles. Log them as they land.</li>
+    <li><b>Royalty estimates</b> live on each title's card: low (and optional high), per day or per month, and when they start (blank = the delivery date). Per day counts as 30.4 a month; a range plans at its middle.</li>
+    <li>The monthly <b>forecast</b> (in italics until it arrives) is the estimates running that month, plus <b>other royalties</b>: whatever your last three months of deposits averaged above the estimates for those months. Nothing is counted twice.</li>
+    <li>If three months of deposits run more than 25% above or below the estimates, a notice asks whether to adjust them.</li>
+    <li><b>Net and per hour</b> for a royalty title include 12 months of its estimate, marked <i>est.</i> The year report and "This year" stay real money only.</li></ul>
     <div class="ex"><span class="lbl">Example</span>Electric paid $290 on Sep 11 and $340 on Oct 9. November's bill is expected around the 10th at <b>~$315</b>.</div>
     <p>The Ledger's running balance turns red when a bill lands before the check that covers it.</p>`],
   ['k-goals','Goals and the year report',`
@@ -1281,7 +1317,8 @@ document.addEventListener('click',async ev=>{
     case 'bill-save':{const b=S.bills.find(x=>x.id===id);const doc={...(b?stripId(b):{paid:{}}),name:val('b-name')||'Bill',amount:+val('b-amt')||0,day:+val('b-day')||1,active:true,trackFrom:val('b-track')||BILL_TRACK_FROM};closeModal();await put('bills',id||'bill-'+uid(),doc);break;}
     case 'roy-pop':{const dp=S.deposits.find(x=>x.id===id);const m=royaltyModel();
       pop(dp?`<b>Royalties received</b><div class="num">${money(dp.amount)} · ${fmt(dp.date)}</div>${dp.note?`<div class="muted">${esc(dp.note)}</div>`:''}<div style="margin-top:6px"><button class="btn small" data-act="roy-del" data-id="${dp.id}">Remove</button></div>`
-        :`<b>Royalties, forecast</b><div class="num">~${money(m?.amount||0)}</div><div class="muted">Average of your last three months, landing around the ${ord(m?.day||1)}.</div>`,a);break;}
+        :(()=>{const f=royaltyForecasts(a.dataset.date||TODAY,a.dataset.date||TODAY)[0]||{amount:0,est:0,other:0};
+          return `<b>Royalties, forecast</b><div class="num">~${money(f.amount)}</div><div class="muted">${f.est?`${money(f.est)} from the titles' royalty estimates`:''}${f.est&&f.other?' + ':''}${f.other?`${money(f.other)} other royalties (what your last three months ran above the estimates)`:''}${m?`, landing around the ${ord(m.day)}`:''}.</div>`;})(),a);break;}
     case 'roy-add':{const amt=+val('roy-amt');if(!amt){toast('Enter an amount.');break;}await put('deposits','dep-'+uid(),{date:val('roy-date')||TODAY,amount:amt,kind:'royalty',note:'',by:S.me||''});toast('Royalties recorded.');break;}
     case 'roy-del':{if(a.dataset.confirm!=='1'){a.dataset.confirm='1';a.textContent='click again';break;}closePop();await del('deposits',id);break;}
     case 'bill-del':closeModal();await del('bills',id);break;
@@ -1502,6 +1539,7 @@ window.LL = {
   init, show, compute, rerender, render, syncS, keyOf, nameOf, loadBoothFh, views: LLV,
   get S() { return S; }, PEOPLE, PNAME, STAGE_LABEL, CAT, INKS,
   tById, moneyOf, titleFH, partWords, checkDateOf, invoiceOf, ourCheck, netCheck, hardDue, targetOf, stageLabel, titleColor, shortOf,
+  _roy: { month: royMonthEst, forecasts: royaltyForecasts, drift: royDrift, real: id => titleReal(tById(id)) },
   otToday: p => otOn(p, TODAY, OTWIN) ? capacity(p, TODAY) : 0,
   nextAlloc, waitingFor, hoursOn, boothOn, unitsFor, alertsHTML, goalsHTML, saveCfg, estHours, remainingHours, wphOf, isWorkday, capacity, holidayName, dayOff, billDate, billAmount, billsOverdue, monthName,
   titleForm, cardHTML, settingsHTML: viewSettings, logPreview, handLog, monthEvents, put, patch, del, setStageDone, fmt, fmtShort, hrs, money, TODAY: () => TODAY, addDays, addBD, nextInk, uid
