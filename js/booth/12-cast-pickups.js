@@ -110,7 +110,7 @@
       // which stretch is which line: by the words in it (retakes and skipped lines sort themselves out), or in order if it can't listen
       let pairs = null, byWords = false;
       if (window.LRProof && Store.lsGet("lr-castwords") !== "0") {
-        try { pairs = await matchByWords(x, segs, targets, r); byWords = true; }
+        try { pairs = await matchByWords(i => x.slice(Math.round(segs[i].a * LRAudio.RATE), Math.round(segs[i].b * LRAudio.RATE)), segs, targets, r); byWords = true; }
         catch (e) { console.warn(e); toast("Couldn't listen to the file (" + e.message + "), so lines were matched in order."); }
       }
       if (!pairs) pairs = segs.slice(0, targets.length).map((s, i) => [i, i]);
@@ -143,9 +143,10 @@
     finally { B.busy = null; busyNote(""); renderSide(); }
   }
   // listen to each stretch and line them up with the script: in order, skipping missed lines, keeping the last of several takes
-  async function matchByWords(x, segs, targets, r) {
-    const R = LRAudio.RATE, heard = [];
-    for (let i = 0; i < segs.length; i++) { busyNote("Listening to " + nm(r) + "'s file… " + (i + 1) + " / " + segs.length); heard.push(LRProof.split(await LRProof.hear(x.slice(Math.round(segs[i].a * R), Math.round(segs[i].b * R)), "careful"))); }
+  // audioOf(i): the audio of stretch i (a file's slice, or a piece of a take being sent)
+  async function matchByWords(audioOf, segs, targets, r) {
+    const heard = [];
+    for (let i = 0; i < segs.length; i++) { busyNote("Listening to " + nm(r) + "'s lines… " + (i + 1) + " / " + segs.length); heard.push(LRProof.split(await LRProof.hear(await audioOf(i), "careful"))); }
     const words = targets.map(t => t.run.text.split(/\s+/).filter(Boolean).map((w, i) => ({ w, i })));
     const score = (i, j) => { const tw = words[j]; if (!tw.length || !heard[i].length) return 0; const m = LRProof.matches(tw, heard[i]).length; return Math.min(m / tw.length, m / heard[i].length * 1.5); };
     const S = segs.length, N = targets.length, F = Array.from({ length: S + 1 }, () => new Float64Array(N + 1)), sc = Array.from({ length: S }, (_, i) => targets.map((_, j) => score(i, j)));
@@ -197,7 +198,7 @@
       let { segs, mode } = cutTakes(x, targets.length); segs = splitAtMarks(segs, marks);
       let pairs = null;
       if (window.LRProof && Store.lsGet("lr-castwords") !== "0") {
-        try { pairs = await matchByWords(x, segs, targets, B.readingAs); } catch (e) { console.warn(e); toast("Couldn't listen to the file (" + e.message + "), so lines were matched in order."); }
+        try { pairs = await matchByWords(i => x.slice(Math.round(segs[i].a * R), Math.round(segs[i].b * R)), segs, targets, B.readingAs); } catch (e) { console.warn(e); toast("Couldn't listen to the file (" + e.message + "), so lines were matched in order."); }
       }
       if (!pairs) pairs = segs.slice(0, targets.length).map((s, i) => [i, i]);
       pairs.sort((p, q) => p[1] - q[1]);

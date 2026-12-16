@@ -36,6 +36,7 @@ async def main():
     if len(card["primary"]) != 1 or not card["primary"][0].startswith("📤 Send and save") or not {"📤 Send my lines","⤓ Export"} <= set(btns): ERR.append("done card: Send and save first, then Send my lines and Export")
     # Send and save: the lines go to the lead, and the chapter exports at once with last time's settings
     await pg.evaluate("localStorage.setItem('lr-xfmt','wav')")
+    await pg.evaluate("LRProof._mock = async () => ''")   # its marks don't match its lines: sending listens (faked here; it's not what this test checks)
     # Stay here: the bar now offers Send and save (→ next chapter)
     await pg.click(".overlay [data-stay]"); await pg.wait_for_timeout(300)
     if not await pg.query_selector("[data-b='sendSave']"): ERR.append("a done chapter's bar should offer Send and save")

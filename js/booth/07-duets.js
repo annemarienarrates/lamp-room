@@ -276,39 +276,35 @@
         const merged = segs.filter(s => s[1] - s[0] > 0.25);
         spans.forEach((s, i) => { if (s.a == null || s.b == null) { const g = merged[i]; if (g) { s.a = g[0] + 0.3; s.b = g[1] - 0.05; s.guess = true; } } });
       }
-      // ✂ marks from C (one after each line) decide the cuts: LRCuts gives each piece between marks to its line (a retake
-      // uses the last take; a line marked in the middle is kept whole; a line with no timing takes the free piece
-      // between its neighbours, or a share of it cut at its pauses). Lines it can't place keep their word timing.
+      // ✂ marks from C (one after each line) cut the take into pieces. As many pieces as lines: one each, in order. Any other
+      // count (a retake, a missed mark, a stray bit): each piece is listened to and matched to its line by its words, as a
+      // cast member's file is (the last good take of a line wins); without the listener, in order, marked "check".
+      // Word timing cuts only a take with no marks at all.
       const cuts = [...new Set(aud.markers.filter(m => m.cut).map(m => +m.t.toFixed(2)))].sort((a, b) => a - b).filter((t, k, a) => !k || t - a[k - 1] > 0.05);
-      let byMarks = 0; const retakes = [], splits = [], hows = {};
-      if (cuts.length && window.LRCuts) {
+      let how = "";
+      if (cuts.length) {
         const bounds = [0].concat(cuts.filter(t => t > 0.05 && t < L - 0.05), [L]), pieces = [];
         const loud = (lo, hi) => { let f = Math.round(lo / 0.01), l = Math.min(E.env.length - 1, Math.round(hi / 0.01) - 1); while (f < l && E.env[f] < E.thr) f++; while (l > f && E.env[l] < E.thr) l--; return l - f < 15 ? null : [f * 0.01, (l + 1) * 0.01]; };
         for (let k = 0; k < bounds.length - 1; k++) { const s2 = loud(bounds[k], bounds[k + 1]); if (s2) pieces.push({ lo: bounds[k], hi: bounds[k + 1], a: s2[0], b: s2[1] }); }
-        // a piece holding n lines: cut at its n-1 longest pauses (each at least a quarter second)
-        const split = (p, n) => {
-          const gaps = []; let q0 = null;
-          for (let k = Math.round(p.a / 0.01); k <= Math.round(p.b / 0.01); k++) { const quiet = E.env[k] < E.thr; if (quiet && q0 == null) q0 = k; if (!quiet && q0 != null) { if (k - q0 >= 25) gaps.push([q0 * 0.01, k * 0.01]); q0 = null; } }
-          if (gaps.length < n - 1) return null;
-          const at = gaps.sort((x, y) => (y[1] - y[0]) - (x[1] - x[0])).slice(0, n - 1).map(g => (g[0] + g[1]) / 2).sort((x, y) => x - y), edges = [p.lo].concat(at, [p.hi]);
-          return edges.slice(0, -1).map((e, m) => { const s3 = loud(e, edges[m + 1]); return s3 ? { lo: e, hi: edges[m + 1], a: s3[0], b: s3[1] } : null; }).filter(Boolean);
-        };
-        const got = LRCuts.assign(pieces, runs, A, split);
-        spans.forEach((s, ri) => {
-          const g = got[ri];
-          if (g) { s.a = g.a + 0.3; s.b = g.b - 0.05; s.lo = g.lo; s.hi = g.hi; s.guess = false; s.cut = true; byMarks++; hows[g.how] = (hows[g.how] || 0) + 1; if (g.how === "retake") retakes.push(ri + 1); if (g.how === "split") splits.push(ri + 1); }
-          else if (s.a != null) { const lo = cuts.filter(c => c <= s.a).pop(), hi = cuts.find(c => c >= s.b); if (lo != null) s.lo = lo; if (hi != null) s.hi = hi; }
-        });
+        let pairs = null; how = "order";
+        if (pieces.length !== runs.length && window.LRProof && Store.lsGet("lr-castwords") !== "0") {
+          try { busyNote("Listening to your pieces…"); pairs = await matchByWords(i => render(pieces[i].a, pieces[i].b - pieces[i].a), pieces, runs.map(run => ({ run })), who); how = "words"; } catch (e) { console.warn(e); }
+        }
+        if (!pairs) { pairs = pieces.slice(0, runs.length).map((p, i) => [i, i]); if (pieces.length !== runs.length) pieces.forEach(p => { p.check = "count off"; }); }
+        for (const [k, ri] of pairs) { const p = pieces[k]; Object.assign(spans[ri], { a: Math.max(p.lo + 0.03, p.a - 0.12), b: Math.min(p.hi - 0.03, p.b + 0.2), cut: true, guess: false, check: p.check }); }
       }
+      // a line far too short for its words can't be that line (the splice check's own rule)
+      const sliver = (x, d) => { const n = x.to - x.from + 1; return n >= 3 && d < 0.5 + 0.15 * n; };
       const out = [];
       spans.forEach((s, i) => {
         if (s.a == null) return;
-        const prevEnd = s.cut ? s.lo : i ? (out.length ? out[out.length - 1].b : 0) : 0, nextA = s.cut ? null : spans.slice(i + 1).find(z => z.a != null);
-        const a = Math.max(prevEnd, quietBack(E, Math.max(0, s.a - 0.35), 0.22, Math.max(prevEnd, s.a - 6)) - 0.12);
-        const b = Math.min(s.cut ? s.hi : nextA ? nextA.a - 0.6 : L, quietFwd(E, Math.max(s.b - 0.15, a + 0.2), 0.38, Math.min(L, s.b + 6)) + 0.2);
-        let a2 = Math.max(0, a), b2 = Math.min(L, Math.max(b, a + 0.25));
-        if (s.lo != null) a2 = Math.max(a2, s.lo + 0.05); if (s.hi != null) b2 = Math.min(b2, s.hi - 0.03);
-        out.push({ x: s.x, a: a2, b: Math.max(b2, a2 + 0.25), guess: s.guess });
+        if (s.cut) { out.push({ x: s.x, a: s.a, b: s.b, check: s.check || (sliver(s.x, s.b - s.a) ? "too short for its words" : undefined) }); return; }
+        if (cuts.length) return;        // with marks, a line no piece belongs to isn't guessed at: it's reported as not found
+        const prevEnd = out.length ? out[out.length - 1].b : 0, nextA = spans.slice(i + 1).find(z => z.a != null);
+        const a = Math.max(0, prevEnd, quietBack(E, Math.max(0, s.a - 0.35), 0.22, Math.max(prevEnd, s.a - 6)) - 0.12);
+        const b = Math.min(L, nextA ? nextA.a - 0.6 : L, quietFwd(E, Math.max(s.b - 0.15, a + 0.2), 0.38, Math.min(L, s.b + 6)) + 0.2);
+        if (b - a < 0.25) return;                          // nothing there: not found, so the lead sees it's missing
+        out.push({ x: s.x, a, b, check: sliver(s.x, b - a) ? "too short for its words" : s.guess ? "placed by pauses" : undefined });
       });
       // A re-send never reuses a file name and never deletes lines.json: Drive trips over a file deleted and written
       // again under the same name (it makes "line-008 (1).wav" and can lose the index). New lines go under a fresh
@@ -321,7 +317,7 @@
         const o = out[i], n = i + 1, file = tag + "-line-" + String(n).padStart(3, "0") + ".wav", hin = Math.min(0.6, o.a), hout = Math.min(0.6, Math.max(0, L - o.b)), x = await render(o.a - hin, o.b - o.a + hin + hout);
         const fade = Math.min(x.length, Math.round(R * 0.012)); for (let k = 0; k < fade; k++) { x[k] *= k / fade; x[x.length - 1 - k] *= k / fade; }
         for (const dd of [d].concat(copyTo)) { const w = await LRAudio.WavWriter.create(dd, file, R); w.push(x); await w.close(); }
-        lines.push({ n, file, from: o.x.from, to: o.x.to, text: o.x.text, dur: +(o.b - o.a).toFixed(4), hin: +hin.toFixed(4), hout: +hout.toFixed(4), guess: !!o.guess });
+        lines.push({ n, file, from: o.x.from, to: o.x.to, text: o.x.text, dur: +(o.b - o.a).toFixed(4), hin: +hin.toFixed(4), hout: +hout.toFixed(4), check: o.check });
         busyNote("Cutting line " + n + " / " + out.length);
       }
       const pack = { v: 1, book: B.book.title, bookId: B.book.id, chapter: ch.title, chapterId: ch.id, reader: who, made: new Date().toISOString(), rate: R, lines };
@@ -338,7 +334,7 @@
         for (const n of old) await dd.removeEntry(n).catch(() => {});
       }
       const where = sh ? "the shared folder ▸ Lines ▸ " + ch.title + " ▸ " + who : B.book.shared ? "your Library only" : "the Library";
-      B.sent = { where, shOk: !B.book.shared || !!sh, ci: ci, n: lines.length, guessed: lines.filter(l => l.guess).length, missing: runs.length - lines.length, when: Date.now(), marks: cuts.length, byMarks, byTiming: lines.length - byMarks, retakes, splits, hows };
+      B.sent = { where, shOk: !B.book.shared || !!sh, ci: ci, n: lines.length, checks: lines.filter(l => l.check).map(l => l.n), missing: runs.length - lines.length, when: Date.now(), marks: cuts.length, how };
       if (B.book.shared && !sh) notice("⚠️ Not in the shared folder: " + lines.length + " lines were saved in your Library only, so " + (Prep.readerOf("n", ch, B.book) || "the lead") + " can't get them. " + (shOk ? "The shared folder couldn't be written to." : "This computer hasn't unlocked the book's shared folder.") + " Open 📦 Shared, connect the folder, then press Send my lines again.");
       else celebrateOrToast(lines.length + " LINES SENT", "to " + (Prep.readerOf("n", ch, B.book) || "the lead") + " · " + ch.title + " · in " + where);
     } catch (e) { console.error(e); toast("Sending failed: " + e.message); }
@@ -402,7 +398,7 @@
         let src; try { src = await (await d.getFileHandle(l.file)).getFile(); await src.slice(0, 16).arrayBuffer(); } catch (e) { pack._miss = pack._miss || new Set(); pack._miss.add(l.file); continue; }   // Drive hasn't downloaded it yet
         const fh = await cd.getFileHandle(name, { create: true }), w = await fh.createWritable(); await w.write(src); await w.close();
         try { const ps = await (await d.getFileHandle(l.file.replace(/\.wav$/, ".peaks2"))).getFile(), ph = await cd.getFileHandle(name.replace(/\.wav$/, ".peaks2"), { create: true }), pw = await ph.createWritable(); await pw.write(ps); await pw.close(); } catch (e) {}
-        lines.push({ n: l.n, file: name, from: x.from, to: x.to, text: x.text, dur: l.dur, hin: l.hin || 0, hout: l.hout || 0 });
+        lines.push({ n: l.n, file: name, from: x.from, to: x.to, text: x.text, dur: l.dur, hin: l.hin || 0, hout: l.hout || 0, check: l.check || undefined });
       }
       // A re-send while their lines are already in the chapter doesn't touch it: it waits in Collaborate, where you choose
       // to replace the list (your placed clips stay as they are) or re-splice the chapter with the new cuts.
@@ -500,7 +496,7 @@
       return `<div class="bd-sec"><b>You're reading for ${esc(lead)}</b><div class="stu-note">${esc(lead)} narrates this chapter. Record your ${runs.length} line${runs.length === 1 ? "" : "s"} (${num(runs.reduce((a, x) => a + x.words, 0))} words) straight through, with a breath between lines. Then <b>Send</b>: each line is cut out by your word timing and the pauses around it, and lands in the shared Library where ${esc(lead)}'s Booth picks it up.</div>
           <div class="fx-chips"><button class="stu-btn stu-rec" data-p="send" ${dis} ${len() ? "" : "disabled"}>${B.busy === "send" ? "Sending…" : "📤 Send my lines"}</button></div>
           <details class="co-more"><summary>More…</summary><div class="fx-chips"><button class="stu-btn" data-p="sendcopy" ${dis} ${len() ? "" : "disabled"} title="Also save the lines in a folder you choose (to share another way)">Send + save a copy…</button></div><div class="stu-note">Only for a lead with their own Lamp Room on a book that isn't a shared project: the lines are also saved in a folder you choose, to send them another way. Otherwise Send is all it takes.</div></details>
-          ${s ? `<div class="co-chips"><span class="${s.shOk === false ? "warn" : "ok"}" title="Where they went">${s.n} ${s.shOk === false ? "saved in your Library only, not the shared folder: connect 📦 Shared and send again" : "sent" + (s.where ? " · " + esc(s.where) : "")}</span>${s.marks ? `<span class="ok">${s.byMarks} cut at your ✂ marks</span>${s.byTiming > 0 ? `<span class="warn" title="No ✂ mark after these lines: they were cut by word timing. Press C after each line (or add marks on the waveform) and send again.">${s.byTiming} by word timing</span>` : ""}${s.retakes && s.retakes.length ? `<span class="warn" title="Two or more takes between marks: the last one was used">Last take used on line${s.retakes.length === 1 ? "" : "s"} ${s.retakes.join(", ")}</span>` : ""}${s.splits && s.splits.length ? `<span class="warn" title="No ✂ mark between these lines: their piece was split at its longest pauses. Listen to them, or add a mark and send again.">Split at pauses (no mark between): line${s.splits.length === 1 ? "" : "s"} ${s.splits.join(", ")}</span>` : ""}` : ""}${s.guessed ? `<span class="warn">${s.guessed} placed by pauses (no word timing)</span>` : ""}${s.missing ? `<span class="warn">${s.missing} not found in the recording</span>` : ""}</div>` : ""}</div>
+          ${s ? `<div class="co-chips"><span class="${s.shOk === false ? "warn" : "ok"}" title="Where they went">${s.n} ${s.shOk === false ? "saved in your Library only, not the shared folder: connect 📦 Shared and send again" : "sent" + (s.where ? " · " + esc(s.where) : "")}</span>${s.marks ? `<span class="ok">cut at your ${s.marks} ✂ mark${s.marks === 1 ? "" : "s"}${s.how === "words" ? ", matched by their words" : ""}</span>` : `<span class="warn" title="No ✂ marks: cut by word timing. Press C after each line (or add marks on the waveform) and send again.">cut by word timing (no ✂ marks)</span>`}${s.checks && s.checks.length ? `<span class="warn" title="Marked “check” for the lead: listen to these">Check line${s.checks.length === 1 ? "" : "s"} ${s.checks.join(", ")}</span>` : ""}${s.missing ? `<span class="warn">${s.missing} not found in the recording</span>` : ""}</div>` : ""}</div>
         <div class="bd-sec"><b>Recorded somewhere else?</b><div class="stu-note">Bring in a file of your lines from Audition or anywhere: it's cut at the clicks, markers or pauses between lines, each piece matched to its line by the words, and laid on your track in order. Then it's yours to check and send like a Booth recording. Its words count toward your day; booth time doesn't.</div><div class="fx-chips"><button class="stu-btn" data-p="impmine" ${dis} ${runs.length ? "" : "disabled"}>${B.busy === "import" ? "Bringing in…" : "📥 Bring in my lines from a file…"}</button></div>
           <label class="check"><input type="checkbox" data-p2="castwords" ${Store.lsGet("lr-castwords") !== "0" ? "checked" : ""}> Match lines by their words (handles retakes, breaths and missed lines; the first time, it downloads its listening model)</label></div>
         <div class="bd-sec">${runs.length ? `<details class="co-list" data-colist ${coListOpen() ? "open" : ""}><summary><b>Your lines</b> <span class="muted">· ${runs.length}</span></summary>${runs.map((x, i) => `<div class="co-line"><span class="n">${i + 1}</span><span>${esc(qt(short(x.text, 18)))}</span><span></span></div>`).join("")}</details>` : `<b>Your lines</b><div class="stu-note">None in this chapter.</div>`}</div>`;

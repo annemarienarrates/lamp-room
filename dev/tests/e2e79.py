@@ -1,7 +1,8 @@
 # ✂ marks decide the cuts (made-up duet, a synthetic read): Jack reads each of his lines as a burst of sound, with a
 # flub before line 2 and an extra ✂ mark between the flub and the retake, and a ✂ after every line but the last one
-# has none (it ends at the end of the recording). Sending cuts each line at its marks; line 2 uses the retake (the last
-# take) and says so; the chips report what was cut by marks. Anne's Re-splice, with nothing new sent, says so
+# has none (it ends at the end of the recording). One piece more than lines, so the pieces are matched by their words
+# (listening faked): line 2 gets the retake, not the flub. With the extra mark gone (as many pieces as lines) they go in
+# order without listening; with listening off and the count off, in order and marked "check". Anne's Re-splice, with nothing new sent, says so
 # instead of splicing the same audio again; after Jack sends again, it swaps the new cuts in, even when Drive has put
 # the new send's index in "lines (1).json" and the old one back under "lines.json".
 from _env import *
@@ -33,18 +34,35 @@ async def main():
       if (n>1) { B.audio.anchors.push([2.3, rs[1].from+1], [2.6, Math.min(rs[1].to, rs[1].from+3)]); B.audio.markers.push({id:'cf',t:2.95,w:rs[1].from,ctx:'',note:'✂ line ends',cut:true,done:true}); }
       B.audio.anchors.sort((a,b)=>a[0]-b[0]); Store.saveBook(B.book,true); Booth._test.edited(); return [L, B.audio.markers.map(m=>m.t)]; })"""
     await pg.evaluate("Store.studioStatus()"); await pg.wait_for_timeout(300)
+    # faked listening: piece 0 = line 1, piece 1 = the flub (line 2's first words), piece 2 = line 2, then line k
+    await pg.evaluate("""(()=>{ const R=Booth._test.myRuns(); window._n=0; LRProof._mock = async ()=>{ const k=window._n++; return k===0?R[0].text:k===1?R[1].text.split(/\\s+/).slice(0,3).join(' '):R[Math.min(R.length-1,k-1)].text; }; })()""")
     print("read:", await pg.evaluate(MAKE+f"({n})"))
     await pg.evaluate("Booth._test.sendLines()"); await pg.wait_for_function("!Booth.state.busy", timeout=60000); await pg.wait_for_timeout(500)
     sent = await pg.evaluate("JSON.stringify(Booth.state.sent)"); print("sent:", sent)
     pack = await pg.evaluate("""(async()=>{ const d=await Store.duetDir(Booth.state.book, Booth.state.chap, 'Jack', false); return JSON.parse(await (await (await d.getFileHandle('lines.json')).getFile()).text()).lines.map(l=>[l.n, +(l.dur).toFixed(2), l.guess]); })()""")
     print("lines:", pack)
     s = await pg.evaluate("Booth.state.sent")
-    if s["byMarks"] < n - 1: ERR.append(f"every line with marks around it should be cut at the marks (got {s['byMarks']} of {n})")
-    if n > 1 and 2 not in (s.get("retakes") or []): ERR.append("line 2 had a flub and a retake between marks: the last take should be used and reported")
+    if len(pack) != n or s.get("how") != "words": ERR.append(f"one piece more than lines: every line should be sent, matched by its words (got {len(pack)} of {n}, how {s.get('how')})")
+    if n > 1 and not (pack[1][1] > 0.95): ERR.append("line 2 had a flub and a retake: the retake (the last take) should be sent, not the flub")
     if any(not (0.75 <= l[1] <= 1.5) for l in pack[:n]): ERR.append("each line should be about its 0.8 s read (plus a little air), not run into its neighbours or the flub")
+    # the extra mark gone: as many pieces as lines, in order, no listening
+    heard0 = await pg.evaluate("window._n")
+    await pg.evaluate("(()=>{const B=Booth.state; window._mk=B.audio.markers.slice(); B.audio.markers=B.audio.markers.filter(m=>m.id!=='cf');})()")
+    await pg.evaluate("Booth._test.sendLines()"); await pg.wait_for_function("!Booth.state.busy", timeout=60000); await pg.wait_for_timeout(300)
+    s2 = await pg.evaluate("[Booth.state.sent.how, Booth.state.sent.n, window._n, (Booth.state.sent.checks||[]).length]"); print("marks = lines:", s2)
+    if s2[0] != "order" or s2[1] != n or s2[2] != heard0 or s2[3] != len(s.get("checks") or []): ERR.append("as many pieces as lines: one each, in order, without listening, and nothing more to check (the synthetic read's long lines are flagged as too short either way)")
+    # listening off and one piece too many: in order, every line marked check
+    await pg.evaluate("(()=>{Booth.state.audio.markers=window._mk; Store.lsSet ? Store.lsSet('lr-castwords','0') : localStorage.setItem('lr-castwords','0');})()")
+    await pg.evaluate("Booth._test.sendLines()"); await pg.wait_for_function("!Booth.state.busy", timeout=60000); await pg.wait_for_timeout(300)
+    s3 = await pg.evaluate("[Booth.state.sent.how, (Booth.state.sent.checks||[]).length]"); print("no listening, count off:", s3)
+    if s3[0] != "order" or s3[1] != n: ERR.append("without listening and with the count off, the lines go in order, each marked check")
+    await pg.evaluate("(()=>{ Store.lsSet ? Store.lsSet('lr-castwords','1') : localStorage.setItem('lr-castwords','1'); })()")
+    await pg.evaluate("""(()=>{ const R=Booth._test.myRuns(); window._n=0; LRProof._mock = async ()=>{ const k=window._n++; return k===0?R[0].text:k===1?R[1].text.split(/\\s+/).slice(0,3).join(' '):R[Math.min(R.length-1,k-1)].text; }; })()""")
+    await pg.evaluate("Booth._test.sendLines()"); await pg.wait_for_function("!Booth.state.busy", timeout=60000); await pg.wait_for_timeout(300)
+    pack = await pg.evaluate("""(async()=>{ const d=await Store.duetDir(Booth.state.book, Booth.state.chap, 'Jack', false); return JSON.parse(await (await (await d.getFileHandle('lines.json')).getFile()).text()).lines.map(l=>[l.n, +(l.dur).toFixed(2), l.check]); })()""")
     await pg.evaluate("Booth.state.side=null; Booth.state.tab='duet'; Booth._test.act('tools')"); await pg.wait_for_timeout(500)
     chips = await pg.evaluate("(document.querySelector('.co-chips')||{}).innerText||''"); print("chips:", chips.replace(chr(10)," | "))
-    if "cut at your ✂ marks" not in chips: ERR.append("the send should say how many were cut at the marks")
+    if "cut at your" not in chips or "matched by their words" not in chips: ERR.append("the send should say how many were cut at the marks")
     # a recording of the send still missing (syncing): hide one before Anne opens the chapter
     hid = await pg.evaluate("(async()=>{ const d=await Store.duetDir(Booth.state.book, Booth.state.chap, 'Jack', false), p=JSON.parse(await (await (await d.getFileHandle('lines.json')).getFile()).text()), n=p.lines[0].file, b=await (await (await d.getFileHandle(n)).getFile()).arrayBuffer(); await d.removeEntry(n); return [n, Array.from(new Uint8Array(b))]; })()")
     # Anne brings them in and splices; Re-splice with nothing new says so
@@ -73,6 +91,7 @@ async def main():
     await pg.goto(U+f"#/booth/{bid}/0"); await pg.wait_for_selector("#booth-dock"); await pg.wait_for_timeout(900)
     old_pack = await pg.evaluate("(async()=>{ const d=await Store.duetDir(Booth.state.book, Booth.state.chap, 'Jack', false); return await (await (await d.getFileHandle('lines.json')).getFile()).text(); })()")
     await pg.evaluate("(()=>{const m=Booth.state.audio.markers.find(x=>x.id==='c0'); m.t-=0.2; Store.saveBook(Booth.state.book,true);})()")
+    await pg.evaluate("""(()=>{ const R=Booth._test.myRuns(); window._n=0; LRProof._mock = async ()=>{ const k=window._n++; return k===0?R[0].text:k===1?R[1].text.split(/\\s+/).slice(0,3).join(' '):R[Math.min(R.length-1,k-1)].text; }; })()""")
     await pg.evaluate("Booth._test.sendLines()"); await pg.wait_for_function("!Booth.state.busy", timeout=60000); await pg.wait_for_timeout(500)
     # Drive's trick: the new index lands in "lines (1).json" and the old one goes back under "lines.json"
     await pg.evaluate("""(async(old)=>{ const d=await Store.duetDir(Booth.state.book, Booth.state.chap, 'Jack', false), put=async(n,t)=>{const w=await (await d.getFileHandle(n,{create:true})).createWritable(); await w.write(t); await w.close();};
