@@ -102,6 +102,8 @@
       case "newlist": return takeNewList(x);
       case "resplice": return resplice(x);
       case "lplay": { const l = lineFor(theirRuns()[+x]); if (l) toggleAud("l:" + x, () => playLine(l, null, "l:" + x)); return; }
+      case "spplay": { const z = sparesFor(theirRuns()[+x])[+y], key = "sp:" + x + ":" + y; if (z) toggleAud(key, () => playLine(z, null, key)); return; }
+      case "spuse": return useSpare(+x, +y);
       case "sphear": { const p = placedClip(theirRuns()[+x]); if (p) { seek(Math.max(0, B.audio.tracks[p.ti].clips[p.ci].at - 1.5)); togglePlay(true); } return; }
       case "lgo": { const p = placedClip(theirRuns()[+x]); if (p) seek(B.audio.tracks[p.ti].clips[p.ci].at); return; }
       case "lout": return unplace(theirRuns()[+x]);

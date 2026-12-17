@@ -98,6 +98,9 @@
     if (B.rec || B.busy || !file) return;
     if (!(await ensureStudio())) return;
     if (spill == null) spill = spillOn();
+    // their lines already in the chapter: this file can replace all of them in one go (one Undo puts it back)
+    const replaceAll = B.audio.tracks.some(t => t.clips.some(c => c.line && c.line.r === r)) && confirm("Replace all of " + nm(r) + "'s lines in this chapter with this file?\n\nEach of their clips is swapped for the file's cut where it sits; a line the file doesn't have keeps what's there, and pickups stay. Undo puts it all back.\n\nCancel: just bring the file's lines in (the chapter stays as it is).");
+    if (replaceAll) pushUndo();
     B.busy = "cast"; renderSide(); busyNote("Reading " + file.name + "…");
     try {
       const x = await decodeFile(file);
@@ -128,9 +131,22 @@
         const du = a.duet = a.duet || {}, rec = du[r] = du[r] || { lines: [] };
         rec.lines = rec.lines.filter(l => l.from !== run.from);
         rec.lines.push({ n: i + 1, file: name, from: run.from, to: run.to, text: run.text, dur, hin: Math.max(0, hin), hout: Math.max(0, hout), check: s.check || undefined, src: file.name });
-        rec.made = made; rec.got = made; per[ci] = (per[ci] || 0) + 1;
+        rec.made = made; rec.got = made; rec.file = made; per[ci] = (per[ci] || 0) + 1;
         busyNote("Cutting " + r + "'s lines… " + (i + 1) + " / " + n);
       }
+      // stretches no line took: kept as spare pieces, placed by the lines around them, so a line that's missing can be
+      // heard next to them (and used) before anyone asks for a pickup
+      const byPiece = pairs.slice().sort((p, q) => p[0] - q[0]), spares = {};
+      for (let si = 0; si < segs.length; si++) {
+        if (pairs.some(p => p[0] === si)) continue;
+        const pr = byPiece.filter(p => p[0] < si).pop(), nx = byPiece.find(p => p[0] > si), home = targets[(pr || nx || [0, 0])[1]];
+        if (!home) continue;
+        const s = segs[si], d = await Store.chapterAudioDir(B.book, home.c), name = "co-" + r.replace(/[^\w-]+/g, "") + "-" + stamp + "-spare-" + String(si + 1).padStart(3, "0") + ".wav";
+        const L0 = x.length / LRAudio.RATE, hin = Math.min(0.5, s.a), hout = Math.min(0.5, L0 - s.b);
+        await writeSeg(d, name, x, s.a - hin, s.b + hout);
+        (spares[home.ci] = spares[home.ci] || []).push({ file: name, dur: s.b - s.a, hin, hout, prevFrom: pr && targets[pr[1]].ci === home.ci ? targets[pr[1]].run.from : null, nextFrom: nx && targets[nx[1]].ci === home.ci ? targets[nx[1]].run.from : null, src: file.name });
+      }
+      for (const t of targets) { const a = t.c === B.chap ? B.audio : t.c.audio[B.readingAs], rec = a.duet[r]; if (rec.file !== made) continue; rec.spare = ((rec.spare || []).filter(z => !z.src)).concat(spares[t.ci] || []); if (!rec.spare.length) delete rec.spare; }
       const extra = segs.length - n;
       Store.saveBook(B.book); B.peaks = B.peaks || {}; loadPeaks();
       const checks = pairs.filter(p => segs[p[0]].check).length, chs = Object.keys(per).map(ci => B.book.chapters[ci].title.replace(/^Chapter\s+/i, "Ch ") + ": " + per[ci]).join(", ");
@@ -138,6 +154,7 @@
         (byWords ? (extra > 0 ? ` ${extra} extra take${extra === 1 ? "" : "s"} or stray bit${extra === 1 ? "" : "s"} left out (the last good take of each line is kept).` : "") : (segs.length > targets.length ? ` ${segs.length - targets.length} more stretch${segs.length - targets.length === 1 ? "" : "es"} than lines: listen to the last few.` : "")) +
         (missing.length ? ` <b>${missing.length} line${missing.length === 1 ? "" : "s"} missing</b> from the file: Collaborate lists them, with Mark as pickups.` : "") +
         (checks ? ` ${checks} marked “check”.` : "") + (B.audio.markers.some(m => m.slot) ? " Splice all fills your slots." : ""));
+      if (replaceAll) { B.busy = null; await resplice(r, true); }
       return { n, mode, clicks, segs: segs.length, want: targets.length };
     } catch (e) { console.error(e); toast("Couldn't read that file: " + e.message); }
     finally { B.busy = null; busyNote(""); renderSide(); }
