@@ -28,13 +28,17 @@
     document.addEventListener("lr-saved", () => chip("Saved", false));
     document.addEventListener("lr-save-error", e => chip("Couldn't save — " + (e.detail && e.detail.message || "check the folder"), true));
     let status;
+    const t0 = performance.now(); boot.t = { t0 };
     try { status = await Store.init(); } catch (e) { status = "error"; console.error(e); }
+    boot.t.lib = performance.now() - t0;
     if (status !== "ready") return renderWelcome(status);
     askMe(start);
   }
   // once the library is open: the planner wakes, and changes from the other computer are watched for
   function start() {
+    const tp = performance.now();
     try { LL.init(); } catch (e) { console.error("planner", e); }
+    if (boot.t) boot.t.plan = performance.now() - tp;
     LL.views.onChange = () => { if (route.name === "library") viewLibrary(); else if (route.name === "book") viewBook(); };
     LL.views.decorate = el => decorateCovers(el);
     LL.views.linkBook = id => linkBook(id);
@@ -42,7 +46,10 @@
     Store.watch();
     LRBackup.start();
     LRPresence.start();
-    LRPace.refresh();
+    // pace is measured once the first screen is up (its last result shows meanwhile); the opening is timed for Help
+    setTimeout(() => { const tq = performance.now(); LRPace.refresh().then(() => { const t = boot.t; if (!t) return; t.pace = performance.now() - tq; t.total = (t.shown || performance.now()) - t.t0;
+      try { localStorage.setItem("lr-open-timing", JSON.stringify({ when: Date.now(), total: t.total, lib: t.lib, plan: t.plan || 0, pace: t.pace })); } catch (e) {} boot.t = null; }); }, 400);
+    requestAnimationFrame(() => setTimeout(() => { if (boot.t) boot.t.shown = performance.now(); }, 0));
     try { LRPeople.reconcile(); } catch (e) {}
     drawWho();
     $("#whochip").onclick = whoMenu;
@@ -1453,6 +1460,13 @@
       ["Move & view", ["home", "end", "prevFlag", "nextFlag", "track", "addTrack", "smaller", "bigger", "zoomOut", "zoomIn", "textSmaller", "textBigger", "tools", "escape"]]];
     return G.map(([g, list]) => [g, list.filter(a => A[a]).map(a => [L(a), A[a][0]])]).concat([["Fixed", [["1–6", "Pick a track (while recording: carry the take onto it)"], ["⌥1–6", "Record on that track"]]]]);
   }
+  // how long the last opening took on this computer, and where the time went
+  function openTiming() {
+    let t = null; try { t = JSON.parse(localStorage.getItem("lr-open-timing") || "null"); } catch (e) {}
+    if (!t) return "";
+    const s = ms => (ms / 1000).toFixed(1) + " s";
+    return `<p class="muted small">Last opened in ${s(t.total)}: Library ${s(t.lib)} · planner ${s(t.plan)} · then pace measured in the background in ${s(t.pace)} (${new Date(t.when).toLocaleString()}).</p>`;
+  }
   function viewHelp() {
     const H = window.LRHelp.HELP, sec = s => `<section class="hp-sec" id="hp-${s.id}"><h2>${s.icon} ${esc(s.title)}</h2>${s.lead ? `<p class="hp-lead">${esc(s.lead)}</p>` : ""}
       <dl class="hp-dl">${s.items.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl></section>`;
@@ -1461,7 +1475,7 @@
     const order = H.slice(0, 5).map(sec).join("") + keysSec + H.slice(5).map(sec).join("");
     main().innerHTML = `<div class="hp"><aside class="hp-nav"><div class="section-label">Guide</div>${H.slice(0, 5).concat([{ id: "keys", icon: "⌨", title: "Hotkeys" }], H.slice(5)).map(s => `<a href="#" data-go="hp-${s.id}">${s.icon} ${esc(s.title)}</a>`).join("")}
         <div class="hp-dl-btns"><a class="btn small" href="guide/Lamp Room Guide${LRPlat.pc ? " (PC)" : ""}.pdf" target="_blank" rel="noopener">📄 Guide (PDF)</a><a class="btn small" href="guide/Lamp Room Keyboard${LRPlat.pc ? " (PC)" : ""}.pdf" target="_blank" rel="noopener">⌨ Keyboard sheet${LRPlat.pc ? " (PC)" : ""}</a><a class="btn small" href="guide/Lamp Room Co-narrator Quick Start${LRPlat.pc ? " (PC)" : ""}.pdf" target="_blank" rel="noopener">🎙 Co-narrator quick start</a><a class="btn small" href="guide/Lamp Room Editor Quick Start${LRPlat.pc ? " (PC)" : ""}.pdf" target="_blank" rel="noopener">✂ Editor's quick start</a><a class="btn small" href="guide/Lamp Room FX Guide.pdf" target="_blank" rel="noopener">🎚 FX guide</a><a class="btn small quiet" href="#/key">The Key: how the planner thinks →</a></div></aside>
-      <div class="hp-main"><h1>How the Lamp Room works</h1>${order}</div></div>`;
+      <div class="hp-main"><h1>How the Lamp Room works</h1>${openTiming()}${order}</div></div>`;
     $$("[data-go]").forEach(a => a.onclick = e => { e.preventDefault(); const t = document.getElementById(a.dataset.go); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); });
   }
 

@@ -11,7 +11,11 @@
 (function () {
   "use strict";
   const MIN_SEC = 300, SERIES_H = 1, OVERALL_H = 3, DAYS = 60;
+  // the last measurement is kept on this computer, so pace shows straight away on opening while it's measured afresh
+  const KEEP = "lr-pace-last";
   let cache = null, wpfhCache = null, running = null;
+  try { const k = JSON.parse(localStorage.getItem(KEEP) || "null"); if (k && k.cache) { cache = k.cache; wpfhCache = k.wpfh || null; } } catch (e) {}
+  const pause = () => new Promise(r => setTimeout(r, 0));
   const norm = s => String(s || "").toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, " ").trim();
   // "Rig Runners 9" and "Rig Runners 10" are one series; a set series name wins
   function seriesOf(book) {
@@ -28,6 +32,7 @@
   async function refresh() {
     if (running) return running;
     running = (async () => {
+      const t0 = performance.now();
       const next = {}, since = daysAgo(DAYS);
       for (const who of team()) {
         let list = []; try { list = await Store.sessions(who, 4); } catch (e) {}
@@ -42,6 +47,7 @@
         // record of words and time (sessions only log words while follow-along is tracking you).
         const chOverall = { words: 0, hours: 0, chapters: 0 }, chSeries = {};
         for (const b of Store.books) {
+          await pause();                                   // one book at a time, so the page stays responsive
           const k = seriesOf(b);
           for (const c of b.chapters) {
             if (!c.included) continue;
@@ -56,6 +62,8 @@
         next[who] = { overall, series, chOverall, chSeries };
       }
       cache = next; wpfhCache = measureWpfh();
+      try { localStorage.setItem(KEEP, JSON.stringify({ cache, wpfh: wpfhCache })); } catch (e) {}
+      window.LRPace.lastMs = Math.round(performance.now() - t0);
       document.dispatchEvent(new CustomEvent("lr-pace"));
       return cache;
     })().finally(() => { running = null; });

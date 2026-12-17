@@ -391,15 +391,34 @@
   // Personal assignments: anyone can give words to a reader in their own copy (chapter.mine[person] = [{ from, to,
   // part, text }], kept in their own people file). They apply for whoever is viewing (Prep.viewer); the Lead's
   // highlighting stays the shared master. A range whose words no longer match (the text was edited) is skipped.
+  // The counts (words per part) are also kept on this computer between visits, under the same fingerprint, so opening
+  // the Lamp Room doesn't split every finished chapter of every book again; the words themselves are split only when
+  // something needs them (proofing, follow-along).
   const tokCache = new WeakMap();
   function overlay(chapter) { const v = Prep.viewer || (window.Store && Store.me && Store.me()); return (v && chapter.mine && chapter.mine[v]) || null; }
+  const fnv = str => { let h = 0x811c9dc5; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + "." + str.length.toString(36); };
+  const PK = "lr-partwords-1"; let kept = null, keptT = 0;   // bump the key if the way words are split ever changes
+  const keptMap = () => { if (!kept) { try { kept = JSON.parse(localStorage.getItem(PK) || "{}") || {}; } catch (e) { kept = {}; } } return kept; };
+  const keep = (k, v) => { const m = keptMap(); m[k] = v; clearTimeout(keptT); keptT = setTimeout(() => { try { localStorage.setItem(PK, JSON.stringify(m)); } catch (e) {} }, 2000); };
+  function build(chapter, ov) {
+    const toks = tokenize(chapter);
+    if (ov) for (const o of ov) { if (o.to >= toks.length || (o.text && toks.slice(o.from, o.to + 1).map(t => t.k).join(" ") !== o.text)) continue; for (let i = o.from; i <= o.to; i++) toks[i] = Object.assign({}, toks[i], { part: o.part, own: true }); }
+    return toks;
+  }
   function cached(chapter) {
     const ov = overlay(chapter), sig = JSON.stringify(chapter.paras || []) + (ov ? "|" + Prep.viewer + JSON.stringify(ov) : ""), hit = tokCache.get(chapter);
     if (hit && hit.sig === sig) return hit;
-    const toks = tokenize(chapter), byPart = {};
-    if (ov) for (const o of ov) { if (o.to >= toks.length || (o.text && toks.slice(o.from, o.to + 1).map(t => t.k).join(" ") !== o.text)) continue; for (let i = o.from; i <= o.to; i++) toks[i] = Object.assign({}, toks[i], { part: o.part, own: true }); }
-    for (const t of toks) byPart[t.part] = (byPart[t.part] || 0) + 1;
-    const rec = { sig, toks, byPart }; tokCache.set(chapter, rec); return rec;
+    const id = chapter.id && typeof localStorage !== "undefined" ? chapter.id + (ov ? "|" + Prep.viewer : "") : null, fp = id ? fnv(sig) : null, old = id ? keptMap()[id] : null;
+    let rec;
+    if (old && old[0] === fp) {
+      rec = { sig, byPart: old[1] };
+      Object.defineProperty(rec, "toks", { configurable: true, get() { const t = build(chapter, ov); Object.defineProperty(rec, "toks", { value: t }); return t; } });
+    } else {
+      const toks = build(chapter, ov), byPart = {};
+      for (const t of toks) byPart[t.part] = (byPart[t.part] || 0) + 1;
+      rec = { sig, toks, byPart }; if (id) keep(id, [fp, byPart]);
+    }
+    tokCache.set(chapter, rec); return rec;
   }
   // Chapter → word tokens: { w (display text), k (match key), part, p (paragraph index), end (ends a sentence) }.
   // The list is shared between callers: read it, don't change it.
