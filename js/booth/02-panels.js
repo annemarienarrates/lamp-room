@@ -23,7 +23,8 @@
     const same = sameFx(on.p, B.fxp[k]); b.textContent = same ? "✓ Updated" : "↻ Update armed"; b.classList.toggle("fx-uptodate", same);
   }
   function sameFx(a, b) { a = a || {}; b = b || {}; return [...new Set([...Object.keys(a), ...Object.keys(b)])].every(k => String(a[k]) === String(b[k])); }
-  function renderSide() { if (B && !B.rec) setTimeout(() => B && applyProofMarks(), 0);
+  function renderSide() { const t0 = performance.now(); try { return renderSide0(); } finally { if (window.LRHealth) LRHealth.note("the side panel", t0, performance.now()); } }
+  function renderSide0() { if (B && !B.rec) setTimeout(() => B && applyProofMarks(), 0);
     const el = $("#bd-side"); if (!el) return;
     const which = B.side || null;
     document.body.classList.toggle("booth-side-open", !!which);

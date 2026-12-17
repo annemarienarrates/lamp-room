@@ -92,7 +92,8 @@
     const s0 = Math.max(0, Math.floor(start * h.rate)), n = Math.max(0, Math.min(total - s0, Math.round(dur * h.rate)));
     const out = new Float32Array(Math.max(0, Math.round(dur * h.rate)));
     if (n <= 0) return out;
-    const dv = new DataView(await file.slice(h.dataOff + s0 * frame, h.dataOff + (s0 + n) * frame).arrayBuffer());
+    const tr = performance.now(), dv = new DataView(await file.slice(h.dataOff + s0 * frame, h.dataOff + (s0 + n) * frame).arrayBuffer()), rd = performance.now() - tr;
+    if (rd > 400 && window.LRHealth) LRHealth.slowRead(file.name || "a recording", rd);
     for (let i = 0, o = 0; i < n; i++, o += frame) {
       let v;
       if (h.bits === 24) { v = dv.getUint8(o) | (dv.getUint8(o + 1) << 8) | (dv.getInt8(o + 2) << 16); v /= 8388608; }
@@ -198,12 +199,13 @@
       let pos = from, t0 = null; const CH = 3;
       while (pos < to && this.token === me) {
         const d = Math.min(CH, to - pos);
-        const pcm = await render(pos, d);
+        const tm = performance.now(), pcm = await render(pos, d);
+        if (window.LRHealth) LRHealth.note("playback mixing", tm, performance.now());
         if (this.token !== me) return;
         // the clock starts once the first chunk is in hand; if a later chunk is late, slide the clock rather than
         // start it on top of the one still playing (that overlap is what sounds choppy)
         if (t0 == null) { t0 = this.t0 = ctx.currentTime + 0.15; }
-        else if (t0 + (pos - from) < ctx.currentTime + 0.03) { t0 = this.t0 = ctx.currentTime + 0.08 - (pos - from); }
+        else if (t0 + (pos - from) < ctx.currentTime + 0.03) { if (window.LRHealth) LRHealth.late((ctx.currentTime + 0.08 - (t0 + (pos - from))) * 1000); t0 = this.t0 = ctx.currentTime + 0.08 - (pos - from); }
         const buf = ctx.createBuffer(1, pcm.length || 1, RATE); buf.copyToChannel(pcm, 0);
         const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
         src.start(t0 + (pos - from));

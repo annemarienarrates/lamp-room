@@ -63,7 +63,7 @@
       }
       cache = next; wpfhCache = measureWpfh();
       try { localStorage.setItem(KEEP, JSON.stringify({ cache, wpfh: wpfhCache })); } catch (e) {}
-      window.LRPace.lastMs = Math.round(performance.now() - t0);
+      window.LRPace.lastMs = Math.round(performance.now() - t0); if (window.LRHealth) LRHealth.note("measuring pace", t0, performance.now());
       document.dispatchEvent(new CustomEvent("lr-pace"));
       return cache;
     })().finally(() => { running = null; });

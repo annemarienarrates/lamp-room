@@ -31,7 +31,8 @@
 
   // ======================= editing =======================
   const snap = () => JSON.stringify({ a: B.audio, pos: B.f.pos, ts: trackSet() });
-  function pushUndo() { B.undo.push(snap()); if (B.undo.length > 80) B.undo.shift(); B.redo = []; }
+  // up to 80 steps, and never more than about 30 MB of them (a long chapter's timeline is big)
+  function pushUndo() { B.undo.push(snap()); let size = B.undo.reduce((a, u) => a + u.length, 0); while (B.undo.length > 1 && (B.undo.length > 80 || size > 3e7)) size -= B.undo.shift().length; B.redo = []; }
   function restore(json) {
     const x = JSON.parse(json);
     B.chap.audio[B.readingAs] = B.audio = T().normalize(x.a);

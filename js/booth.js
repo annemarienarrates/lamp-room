@@ -393,7 +393,8 @@
     const same = sameFx(on.p, B.fxp[k]); b.textContent = same ? "✓ Updated" : "↻ Update armed"; b.classList.toggle("fx-uptodate", same);
   }
   function sameFx(a, b) { a = a || {}; b = b || {}; return [...new Set([...Object.keys(a), ...Object.keys(b)])].every(k => String(a[k]) === String(b[k])); }
-  function renderSide() { if (B && !B.rec) setTimeout(() => B && applyProofMarks(), 0);
+  function renderSide() { const t0 = performance.now(); try { return renderSide0(); } finally { if (window.LRHealth) LRHealth.note("the side panel", t0, performance.now()); } }
+  function renderSide0() { if (B && !B.rec) setTimeout(() => B && applyProofMarks(), 0);
     const el = $("#bd-side"); if (!el) return;
     const which = B.side || null;
     document.body.classList.toggle("booth-side-open", !!which);
@@ -1763,7 +1764,8 @@
 
   // ======================= editing =======================
   const snap = () => JSON.stringify({ a: B.audio, pos: B.f.pos, ts: trackSet() });
-  function pushUndo() { B.undo.push(snap()); if (B.undo.length > 80) B.undo.shift(); B.redo = []; }
+  // up to 80 steps, and never more than about 30 MB of them (a long chapter's timeline is big)
+  function pushUndo() { B.undo.push(snap()); let size = B.undo.reduce((a, u) => a + u.length, 0); while (B.undo.length > 1 && (B.undo.length > 80 || size > 3e7)) size -= B.undo.shift().length; B.redo = []; }
   function restore(json) {
     const x = JSON.parse(json);
     B.chap.audio[B.readingAs] = B.audio = T().normalize(x.a);
@@ -2813,7 +2815,8 @@
   }
   // how long a clip's whole recording is (from its waveform peaks), so an edge can't be dragged past it
   function srcDurOf(file) { const p = B.peaks[file]; return p ? (p.mm ? p.mm.length / 2 : p.abs.length) / LRAudio.PEAKS_PER_SEC : null; }
-  function drawWave() {
+  function drawWave() { const t0 = performance.now(); try { return drawWave0(); } finally { if (window.LRHealth) LRHealth.note("drawing the waveform", t0, performance.now()); } }
+  function drawWave0() {
     const cv = $("#wave"); if (!cv || !B) return;
     const W = cv.clientWidth || 800, H = cv.clientHeight || (RULER + B.laneH), dpr = window.devicePixelRatio || 2;
     if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }

@@ -276,19 +276,21 @@
         } catch (e) {}
       }, 6000);
     },
+    // Files are written compactly (no indenting): the same data, a good deal smaller for Drive to sync.
     async writeBook(book, now) {
-      const d = await this.bookDir(book), { shared, people } = this.splitBook(book);
-      const sharedText = JSON.stringify(shared, null, 1);
+      const t0 = performance.now(), sizes = [];
+      const d = await this.bookDir(book), { shared, people } = this.splitBook(book), path = book.folder + "/book.json";
       // "updated" changes on every save; only count it as a change when something else did
-      const prev = this._written[book.folder + "/book.json"];
+      const upd = shared.updated; shared.updated = ""; const key = JSON.stringify(shared); shared.updated = upd;
+      this._sharedKey = this._sharedKey || {};
       if (book._sharedStale) { /* the other computer changed the book's text, parts or credits: theirs stands until this copy is read again */ }
-      else if (prev) { try { const o = JSON.parse(prev); o.updated = shared.updated; if (JSON.stringify(o, null, 1) === sharedText) { /* nothing shared changed */ } else await this.writeIfChanged(d, "book.json", book.folder + "/book.json", sharedText, now); } catch (e) { await this.writeIfChanged(d, "book.json", book.folder + "/book.json", sharedText, now); } }
-      else await this.writeIfChanged(d, "book.json", book.folder + "/book.json", sharedText, now);
+      else if (key !== this._sharedKey[path] || this._written[path] == null) { const text = JSON.stringify(shared); sizes.push(["book.json", text.length]); if (await this.writeIfChanged(d, "book.json", path, text, now) !== false) this._sharedKey[path] = key; }
       const names = Object.keys(people);
       if (names.length) {
         const pd = await d.getDirectoryHandle("people", { create: true });
-        for (const n of names) await this.writeIfChanged(pd, safeFolder(n) + ".json", book.folder + "/people/" + safeFolder(n) + ".json", JSON.stringify(people[n], null, 1), now);
+        for (const n of names) { const text = JSON.stringify(people[n]); if (text !== this._written[book.folder + "/people/" + safeFolder(n) + ".json"]) sizes.push([safeFolder(n) + ".json", text.length]); await this.writeIfChanged(pd, safeFolder(n) + ".json", book.folder + "/people/" + safeFolder(n) + ".json", text, now); }
       }
+      if (window.LRHealth) { LRHealth.note("saving", t0, performance.now()); if (sizes.length) LRHealth.save(performance.now() - t0, sizes); }
     },
     // shared settings from the folder, then this person's own look & feel on top
     setShared(s) {
@@ -336,7 +338,9 @@
       };
       if (now) return run();
       (this._runs = this._runs || {})[book.id] = run;
-      this._timers[book.id] = setTimeout(() => run(), 400);
+      // edits close together are gathered into one save; while recording, every 30 s (and straight away on Stop)
+      const rec = window.Booth && Booth.state && Booth.state.rec && Booth.state.book && Booth.state.book.id === book.id;
+      this._timers[book.id] = setTimeout(() => run(), rec ? 30000 : 1500);
     },
     async createBook(book, originalFile) {
       const booksDir = await this.root.getDirectoryHandle("Books", { create: true });

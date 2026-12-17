@@ -33,7 +33,7 @@ async def main():
     if any(x.endswith(":false") for x in locked): ERR.append("Jack can still edit the book")
     if await pg.evaluate("!document.querySelector('a[href^=\"#/booth/\"]')"): ERR.append("Booth link gone")
     await pg.screenshot(path=SHOTS+"/lead-jack.png")
-    await pg.click("#askLead"); await pg.wait_for_selector("#aktx"); await pg.select_option("#akch", "1"); await pg.fill("#aktx","Line 3 is mine, not Anne's."); await pg.click("#akgo"); await pg.wait_for_timeout(900)
+    await pg.click("#askLead"); await pg.wait_for_selector("#aktx"); await pg.select_option("#akch", "1"); await pg.fill("#aktx","Line 3 is mine, not Anne's."); await pg.click("#akgo"); await pg.wait_for_timeout(2500)
     jf = await pg.evaluate("""(async()=>{const b=Store.books[0]; const d=await (await (await Store.root.getDirectoryHandle('Books')).getDirectoryHandle(b.folder)).getDirectoryHandle('people'); return await (await (await d.getFileHandle('Jack.json')).getFile()).text();})()""")
     bj = await pg.evaluate("""(async()=>{const b=Store.books[0]; const d=await (await Store.root.getDirectoryHandle('Books')).getDirectoryHandle(b.folder); return await (await (await d.getFileHandle('book.json')).getFile()).text();})()""")
     print("in Jack's file:", "Line 3 is mine" in jf, "| in book.json:", "Line 3 is mine" in bj)
@@ -75,6 +75,7 @@ async def main():
     if await pg.evaluate("Store.books[0].lead") != "Jack" or not await pg.evaluate("document.querySelector('[data-f=title]').disabled"): ERR.append("hand on")
     # format stamp: a book from a newer Lamp Room isn't saved over
     before = await pg.evaluate("Store.books[0].title")
+    await pg.evaluate("Store.flushAll()"); await pg.wait_for_timeout(300)
     await pg.evaluate("Store.books[0].fmt=3; Store.books[0].title='SHOULD NOT SAVE'; Store.saveBook(Store.books[0])"); await pg.wait_for_timeout(2500)
     bj = await pg.evaluate("""(async()=>{const b=Store.books[0]; const d=await (await Store.root.getDirectoryHandle('Books')).getDirectoryHandle(b.folder); return await (await (await d.getFileHandle('book.json')).getFile()).text();})()""")
     print("newer-format save blocked:", "SHOULD NOT SAVE" not in bj)

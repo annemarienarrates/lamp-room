@@ -53,7 +53,8 @@
   }
   // how long a clip's whole recording is (from its waveform peaks), so an edge can't be dragged past it
   function srcDurOf(file) { const p = B.peaks[file]; return p ? (p.mm ? p.mm.length / 2 : p.abs.length) / LRAudio.PEAKS_PER_SEC : null; }
-  function drawWave() {
+  function drawWave() { const t0 = performance.now(); try { return drawWave0(); } finally { if (window.LRHealth) LRHealth.note("drawing the waveform", t0, performance.now()); } }
+  function drawWave0() {
     const cv = $("#wave"); if (!cv || !B) return;
     const W = cv.clientWidth || 800, H = cv.clientHeight || (RULER + B.laneH), dpr = window.devicePixelRatio || 2;
     if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }

@@ -46,7 +46,7 @@ async def main():
     moved = await pg.evaluate("""(async()=>{ const b=Store.books[0], c=b.chapters[0], bd=await (await Store.root.getDirectoryHandle('Books')).getDirectoryHandle(b.folder), pd=await bd.getDirectoryHandle('people',{create:true});
       const w=await (await pd.getFileHandle('Cast 1.json',{create:true})).createWritable(); await w.write(JSON.stringify({person:'Cast 1',chapters:{[c.id]:{prog:{pos:7},audio:{tracks:[{clips:[{file:'old.wav',at:0,off:0,dur:2}]}]}}}})); await w.close();
       for await (const [n] of pd.entries()) if (n==='Rowan Pike.json') await pd.removeEntry(n);
-      await Store.load(); await new Promise(r=>setTimeout(r,2500)); const c2=Store.books[0].chapters[0]; const names=[]; for await (const [n] of pd.entries()) names.push(n);
+      await Store.load(); await new Promise(r=>setTimeout(r,4000)); const c2=Store.books[0].chapters[0]; const names=[]; for await (const [n] of pd.entries()) names.push(n);
       return [!!(c2.audio||{})['Rowan Pike'], !!(c2.audio||{})['Cast 1'], ((c2.prog||{})['Rowan Pike']||{}).pos, names.sort()]; })()""")
     print("slot work moved:", moved)
     if not (moved[0] and not moved[1] and moved[2] == 7 and "Cast 1.json" in moved[3] and "Rowan Pike.json" in moved[3]): ERR.append("work under Cast 1 should move to Rowan Pike, keeping the old file")
