@@ -876,13 +876,18 @@ function formToTitle(kind,id){
 }
 
 /* ============ PIPELINE ============ */
+// a maybe's numbers: what you typed, else worked out (FH from words at your measured words per finished hour, net from
+// FH at its rate), shown with ~ so a guess never looks like a quote
+function pipeNums(p){const fh=+p.fh||(+p.words?+p.words/wordsPerFH():0),net=+p.net||(fh&&+p.rate?fh*+p.rate:0);return {fh,net,fhEst:!+p.fh&&fh>0,netEst:!+p.net&&net>0};}
 function viewPipeline(){
   const items=S.pipeline.slice().sort((a,b)=>(a.order??99)-(b.order??99)||a.name.localeCompare(b.name));
+  const tot=items.reduce((a,p)=>{const n=pipeNums(p);a.words+=+p.words||0;a.fh+=n.fh;a.net+=n.net;a.est=a.est||n.fhEst||n.netEst;return a;},{words:0,fh:0,net:0,est:false});
   return `<div class="row" style="justify-content:space-between;margin-bottom:6px"><h2>Down the Pipe</h2><button class="btn" data-act="pipe-new">Add a maybe</button></div>
   <p class="muted" style="margin-top:0">Titles that might come. They stay off the calendar until you commit them.</p>
   <table class="led"><thead><tr><th>Title</th><th>Client</th><th>Narrator / partner</th><th class="r">Words</th><th class="r">Est. FH</th><th class="r">Est. net</th><th>Note</th><th></th></tr></thead><tbody>
-  ${items.map(p=>`<tr><td>${esc(p.name)}</td><td>${esc(p.client||'')}</td><td>${esc([p.narrator,p.partner].filter(Boolean).join(' / '))}</td><td class="r num">${p.words?Number(p.words).toLocaleString():''}</td><td class="r num">${p.fh||''}</td><td class="r num">${p.net?money(p.net):''}</td><td style="font-size:14px">${esc(p.note||'')}</td>
-  <td style="white-space:nowrap"><button class="btn small primary" data-act="commit" data-id="${p.id}">Commit</button> <button class="lnk" data-act="pipe-del" data-id="${p.id}">remove</button></td></tr>`).join('')||'<tr><td colspan="8" class="muted">Empty.</td></tr>'}</tbody></table>`;
+  ${items.map(p=>`<tr><td>${esc(p.name)}</td><td>${esc(p.client||'')}</td><td>${esc([p.narrator,p.partner].filter(Boolean).join(' / '))}</td><td class="r num">${p.words?Number(p.words).toLocaleString():''}</td>${(n=>`<td class="r num">${n.fh?(n.fhEst?'~':'')+n.fh.toFixed(1):''}</td><td class="r num">${n.net?(n.netEst?'~':'')+money(n.net):''}</td>`)(pipeNums(p))}<td style="font-size:14px">${esc(p.note||'')}</td>
+  <td style="white-space:nowrap"><button class="btn small primary" data-act="commit" data-id="${p.id}">Commit</button> <button class="lnk" data-act="pipe-edit" data-id="${p.id}">edit</button> <button class="lnk" data-act="pipe-del" data-id="${p.id}">remove</button></td></tr>`).join('')||'<tr><td colspan="8" class="muted">Empty.</td></tr>'}</tbody>
+  ${items.length?`<tfoot><tr class="tot"><td colspan="3"><b>If they all come in</b> <span class="muted">· ${items.length} title${items.length===1?'':'s'}</span></td><td class="r num">${tot.words?tot.words.toLocaleString():''}</td><td class="r num">${tot.fh?'~'+tot.fh.toFixed(1):''}</td><td class="r num"><b>~${money(tot.net)}</b></td><td colspan="2" class="muted" style="font-size:13px">${tot.est?'~ worked out from words or FH × the rate, before any outside partner’s share; type a figure to set it':''}</td></tr></tfoot>`:''}</table>`;
 }
 
 /* ============ WORK LOG ============ */
@@ -1354,10 +1359,13 @@ document.addEventListener('click',async ev=>{
     case 'commit':{const p=S.pipeline.find(x=>x.id===id);const ours=n=>/^(anne|jack)$/i.test((n||'').trim());const isJA=ours(p.narrator)&&ours(p.partner);const outside=[p.narrator,p.partner].find(n=>n&&!ours(n))||'';
       titleForm({kind:'narration',status:'active',color:nextInk(),name:p.name,short:p.short||'',client:p.client||'',category:isJA?'A':'B',rateModel:'pfh',rate:p.rate||200,estFH:p.fh||null,software:p.software||0,partnerName:isJA?'':outside,
         stages:[],_pipelineId:p.id});break;}
-    case 'pipe-new':modal(`<h2>Add a maybe</h2><div class="grid3"><label class="f">Title<input id="p-name"></label><label class="f">Client<input id="p-client" list="clients"></label><label class="f">Narrator / partner<input id="p-who" placeholder="${PNAME.jack} / ${PNAME.anne}"></label>
-      <label class="f">Words<input id="p-words" type="number"></label><label class="f">Est. FH<input id="p-fh" type="number" step="0.1"></label><label class="f">Est. net $<input id="p-net" type="number"></label></div><label class="f" style="margin-top:8px">Note<input id="p-note"></label>
-      <datalist id="clients">${clientOpts()}</datalist><div class="foot"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="pipe-save">Add</button></div>`);break;
-    case 'pipe-save':{const [n,pa]=val('p-who').split('/').map(s=>s?.trim());const doc={name:val('p-name')||'Untitled',client:val('p-client'),narrator:n||'',partner:pa||'',words:+val('p-words')||0,fh:+val('p-fh')||0,net:+val('p-net')||0,note:val('p-note'),rate:200,order:99};closeModal();await put('pipeline','p-'+uid(),doc);break;}
+    case 'pipe-new':case 'pipe-edit':{const p=a.dataset.act==='pipe-edit'?S.pipeline.find(x=>x.id===id):null;if(a.dataset.act==='pipe-edit'&&!p)break;const v=k=>esc(p&&p[k]!=null&&p[k]!==0?p[k]:'');
+      modal(`<h2>${p?'Edit this maybe':'Add a maybe'}</h2><div class="grid3"><label class="f">Title<input id="p-name" value="${v('name')}"></label><label class="f">Client<input id="p-client" list="clients" value="${v('client')}"></label><label class="f">Narrator / partner<input id="p-who" placeholder="${PNAME.jack} / ${PNAME.anne}" value="${esc(p?[p.narrator,p.partner].filter(Boolean).join(' / '):'')}"></label>
+      <label class="f">Words<input id="p-words" type="number" value="${v('words')}"></label><label class="f">Est. FH<input id="p-fh" type="number" step="0.1" value="${v('fh')}" placeholder="from words"></label><label class="f">Rate $/FH<input id="p-rate" type="number" value="${esc(p?p.rate??'':200)}"></label><label class="f">Est. net $<input id="p-net" type="number" value="${v('net')}" placeholder="from FH × rate"></label></div><label class="f" style="margin-top:8px">Note<input id="p-note" value="${v('note')}"></label>
+      <datalist id="clients">${clientOpts()}</datalist><div class="foot"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="pipe-save" data-id="${p?p.id:''}">${p?'Save':'Add'}</button></div>`);break;}
+    case 'pipe-save':{const old=id?S.pipeline.find(x=>x.id===id):null;const [n,pa]=val('p-who').split('/').map(s=>s?.trim());
+      const doc=Object.assign({},old?stripId(old):{order:99},{name:val('p-name')||'Untitled',client:val('p-client'),narrator:n||'',partner:pa||'',words:+val('p-words')||0,fh:+val('p-fh')||0,rate:+val('p-rate')||0,net:+val('p-net')||0,note:val('p-note')});
+      closeModal();await put('pipeline',old?old.id:'p-'+uid(),doc);toast(old?'Maybe updated.':'Added to the pipe.');break;}
     case 'pipe-del':{if(a.dataset.confirm!=='1'){a.dataset.confirm='1';a.textContent='click again';break;}await del('pipeline',id);break;}
     case 'read-log':{a.disabled=true;a.textContent='Reading…';const txt=$('#qlog')?.value||'';const dt=$('#qdate')?.value||TODAY;
       try{await readLog(txt,dt,S.me||'anne');}catch(e){console.error(e);toast("I couldn't read that note. Enter it by hand.");logPreview({id:null,date:dt,person:S.me||'anne',raw:txt,entries:[{person:S.me||'anne',titleId:null,stageId:null,kind:'admin',hours:null,finished:false,note:txt.slice(0,120)}],payments:[],daysOff:[]});}
