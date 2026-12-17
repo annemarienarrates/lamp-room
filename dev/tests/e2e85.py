@@ -66,6 +66,9 @@ async def main():
     await pg.evaluate("Booth.state.side=null; Booth.state.tab='duet'; Booth._test.act('tools')"); await pg.wait_for_timeout(2500)
     sc2 = await pg.evaluate("(()=>{ const s=Booth._test.spliceCheck(); return {q:s.quietDone, w:s.warns.map(w=>[w.i, w.why.join(' | ')])}; })()")
     check(sc2["q"] and "mostly quiet" in dict(sc2["w"]).get(3, ""), "a mostly quiet line is caught once loudness is checked")
+    folded = await pg.evaluate("!(document.querySelector('.splice-check details')||{}).open")
+    check(folded, "the splice check list is folded under its summary")
+    await pg.evaluate("document.querySelector('.splice-check details').open = true"); await pg.wait_for_timeout(200)
     panel = await pg.evaluate("(document.querySelector('.splice-check')||{}).innerText||''"); print("panel:", panel.replace(chr(10)," | ")[:300])
     check("Splices:" in panel and "⚠" in panel and "Hear" in panel, "Collaborate shows the splice check with ▶ Hear on each one")
     # ▶ Hear plays from just before the line

@@ -472,7 +472,7 @@
       case "newlist": return takeNewList(x);
       case "resplice": return resplice(x);
       case "lplay": { const l = lineFor(theirRuns()[+x]); if (l) toggleAud("l:" + x, () => playLine(l, null, "l:" + x)); return; }
-      case "spplay": { const z = sparesFor(theirRuns()[+x])[+y], key = "sp:" + x + ":" + y; if (z) toggleAud(key, () => playLine(z, null, key)); return; }
+      case "spplay": { const d = duetData()[(theirRuns()[+x] || {}).r], z = d && d.spare && d.spare[+y], key = "sp:" + x + ":" + y; if (z) toggleAud(key, () => playLine(z, null, key)); return; }
       case "spuse": return useSpare(+x, +y);
       case "sphear": { const p = placedClip(theirRuns()[+x]); if (p) { seek(Math.max(0, B.audio.tracks[p.ti].clips[p.ci].at - 1.5)); togglePlay(true); } return; }
       case "lgo": { const p = placedClip(theirRuns()[+x]); if (p) seek(B.audio.tracks[p.ti].clips[p.ci].at); return; }
@@ -2001,10 +2001,10 @@
     const st = spliceCheck(); if (!st.total || !(st.ok + st.warns.length)) return "";
     if (!st.quietDone) setTimeout(spliceQuietFill, 0);
     const clean = !st.warns.length && !st.missing && !st.waiting;
-    return `<div class="bd-sec splice-check"><b>${clean ? "✓" : "⚠"} Splice check</b> <span class="muted">${esc(spliceSummary(st))}${st.quietDone ? "" : " · checking loudness…"}</span>
+    return `<div class="bd-sec splice-check"><details data-spcheck ${Store.lsGet("lr-spcheck") === "1" ? "open" : ""}><summary><b>${clean ? "✓" : "⚠"} Splice check</b> <span class="muted">${esc(spliceSummary(st))}${st.quietDone ? "" : " · checking loudness…"}</span></summary>
       ${st.warns.length ? st.warns.map(w => `<div class="co-line"><span class="n">${w.i + 1}</span><span>${esc(qt(short(w.x.text, 14)))}<br><i class="warn-t">${esc(w.why.join(" · "))}</i></span><span class="fx-chips"><button class="stu-btn" data-p="sphear:${w.i}" title="Play from just before this line, through the join">▶ Hear</button></span></div>`).join("")
         : clean ? `<div class="stu-note">Every line is in, in order, and looks like its line. Still worth a listen where it matters, but nothing stands out.</div>` : ""}
-      ${theirRuns().map((x, i) => [x, i]).filter(([x]) => !placedClip(x) && lineFor(x)).map(([x, i]) => `<div class="co-line"><span class="n">${i + 1}</span><span>${esc(qt(short(x.text, 14)))}<br><i>arrived, not spliced: put the playhead in the pause where it goes, then Place</i></span><span class="fx-chips"><button class="stu-btn" data-p="lin:${i}" ${B.rec || B.busy ? "disabled" : ""}>Place</button></span></div>`).join("")}</div>`;
+      ${theirRuns().map((x, i) => [x, i]).filter(([x]) => !placedClip(x) && lineFor(x)).map(([x, i]) => `<div class="co-line"><span class="n">${i + 1}</span><span>${esc(qt(short(x.text, 14)))}<br><i>arrived, not spliced: put the playhead in the pause where it goes, then Place</i></span><span class="fx-chips"><button class="stu-btn" data-p="lin:${i}" ${B.rec || B.busy ? "disabled" : ""}>Place</button></span></div>`).join("")}</details></div>`;
   }
   const slotOf = x => B.audio.markers.find(m => m.slot && m.slot.r === x.r && m.slot.from === x.from);
   function coTrack(r) {
@@ -2358,16 +2358,25 @@
     return got;
   }
   // spare pieces (stretches of their recording no line took) that fall where this line should be
-  function sparesFor(x) { const d = x && duetData()[x.r]; return ((d && d.spare) || []).filter(z => (z.prevFrom == null || z.prevFrom < x.from) && (z.nextFrom == null || z.nextFrom > x.from)); }
+  // nearby: between the lines around it; then every other unused piece (a take recorded out of order)
+  function sparesFor(x) {
+    const d = x && duetData()[x.r], all = ((d && d.spare) || []).map((z, k) => ({ z, k, near: (z.prevFrom == null || z.prevFrom < x.from) && (z.nextFrom == null || z.nextFrom > x.from) }));
+    return all.filter(o => o.near).concat(all.filter(o => !o.near));
+  }
+  // a line their file didn't have, or one with nothing at all: worth offering the unused pieces
+  const wantsSpare = x => { const d = duetData()[x.r]; return !!(d && d.spare && d.spare.length) && (((d.missing || []).includes(x.from)) || (!lineFor(x) && !placedClip(x))); };
   // use a spare piece as this line: it arrives, and is spliced in at its place
   async function useSpare(i, k) {
     if (B.rec || B.busy) return;
-    const x = theirRuns()[i], sp = sparesFor(x)[k], d = x && duetData()[x.r]; if (!sp || !d) return;
+    const x = theirRuns()[i], d = x && duetData()[x.r], sp = d && d.spare && d.spare[k]; if (!sp) return;
     pushUndo();
     d.spare = d.spare.filter(z => z !== sp); if (!d.spare.length) delete d.spare;
-    d.lines = d.lines.filter(l => l.from !== x.from).concat([{ n: d.lines.length + 1, file: sp.file, from: x.from, to: x.to, text: x.text, dur: sp.dur, hin: sp.hin || 0, hout: sp.hout || 0, src: sp.src }]);
+    const nl = { n: d.lines.length + 1, file: sp.file, from: x.from, to: x.to, text: x.text, dur: sp.dur, hin: sp.hin || 0, hout: sp.hout || 0, src: sp.src };
+    d.lines = d.lines.filter(l => l.from !== x.from).concat([nl]);
     d.missing = (d.missing || []).filter(f => f !== x.from);
-    await spliceAll(true);
+    const p = placedClip(x);
+    if (p) { swapClip(p.ti, p.ci, nl); edited(); renderSide(); }          // an old version is in the chapter: this piece takes its place
+    else await spliceAll(true);
     notice("🧩 That piece is now " + nm(x.r) + "'s line “" + short(x.text, 8) + "”, spliced in. Undo takes it back out.");
   }
   // placed lines whose newest version (from a re-send) isn't the one in the chapter
@@ -2443,7 +2452,7 @@
 
   // the long line lists fold away (open or closed, remembered per person)
   const coListOpen = () => Store.lsGet("lr-colist") === "1";
-  document.addEventListener("toggle", e => { const t = e.target; if (t && t.matches && t.matches("[data-colist]")) Store.lsSet("lr-colist", t.open ? "1" : "0"); }, true);
+  document.addEventListener("toggle", e => { const t = e.target; if (t && t.matches && t.matches("[data-colist]")) Store.lsSet("lr-colist", t.open ? "1" : "0"); if (t && t.matches && t.matches("[data-spcheck]")) Store.lsSet("lr-spcheck", t.open ? "1" : "0"); }, true);
   function duetTabHtml() {
     const dis = B.rec || B.busy ? "disabled" : "";
     if (!amLead()) {
@@ -2461,7 +2470,8 @@
     const arrived = runs.filter(x => lineFor(x)).length, placed = runs.filter(x => placedClip(x)).length, slots = runs.filter(x => !placedClip(x) && slotOf(x)).length, who = [...new Set(runs.map(x => x.r))].join(" & ");
     const nexts = [...new Set(runs.map(x => x.r))].map(r => [r, ((duetData()[r] || {}).next || { lines: [] }).lines.length]).filter(z => z[1]);
     const miss = [...new Set(runs.map(x => x.r))].map(r => [r, runs.filter(x => x.r === r && ((duetData()[r] || {}).missing || []).includes(x.from) && !lineFor(x)).length]).filter(z => z[1]);
-    return `${miss.map(([r, n]) => `<div class="bd-sec recut"><b>⚠ ${n} line${n === 1 ? "" : "s"} missing from ${esc(nm(r))}'s file</b><div class="stu-note">Their file had no take of ${n === 1 ? "this line" : "these lines"} (marked below). Listen to any 🧩 unused pieces shown under ${n === 1 ? "it" : "them"} first: one may be the line. Otherwise mark them as pickups and they go on ${esc(r)}'s list${isNarrator(r) ? "" : " for you to send"}.</div><div class="fx-chips"><button class="stu-btn stu-rec" data-p="miss:${esc(r)}" ${dis}>🔁 Mark as pickups</button></div></div>`).join("")}${nexts.map(([r, n]) => `<div class="bd-sec recut"><b>🔁 ${esc(nm(r))} sent new cuts (${n} line${n === 1 ? "" : "s"})</b><div class="stu-note">Their lines are already in this chapter, so nothing has changed yet. <b>Replace the list</b> makes the new cuts the ones listed here and leaves your placed clips as they are. <b>Re-splice with new cuts</b> takes all of ${esc(nm(r))}'s clips out and splices the new ones in afresh (your moves to their clips go; Undo brings them back).</div><div class="fx-chips"><button class="stu-btn" data-p="newlist:${esc(r)}" ${dis}>Replace the list</button><button class="stu-btn stu-rec" data-p="resplice:${esc(r)}" ${dis}>Re-splice with new cuts</button><button class="stu-btn quiet" data-p="recutkeep:${esc(r)}" ${dis}>Keep mine</button></div></div>`).join("")}<div class="bd-sec"><b>${esc(who)}'s lines</b>
+    const spareN = [...new Set(runs.map(x => x.r))].map(r => [r, ((duetData()[r] || {}).spare || []).length]).filter(z => z[1]);
+    return `${spareN.map(([r, n]) => `<div class="bd-sec"><b>🧩 ${n} unused piece${n === 1 ? "" : "s"} from ${esc(nm(r))}'s recording</b><div class="stu-note">Stretches no line took. Open <b>All lines</b> below: under each line their recording didn't have, listen and <b>Use this</b> if it's the one.</div></div>`).join("")}${miss.map(([r, n]) => `<div class="bd-sec recut"><b>⚠ ${n} line${n === 1 ? "" : "s"} missing from ${esc(nm(r))}'s file</b><div class="stu-note">Their file had no take of ${n === 1 ? "this line" : "these lines"} (marked below). Listen to any 🧩 unused pieces shown under ${n === 1 ? "it" : "them"} first: one may be the line. Otherwise mark them as pickups and they go on ${esc(r)}'s list${isNarrator(r) ? "" : " for you to send"}.</div><div class="fx-chips"><button class="stu-btn stu-rec" data-p="miss:${esc(r)}" ${dis}>🔁 Mark as pickups</button></div></div>`).join("")}${nexts.map(([r, n]) => `<div class="bd-sec recut"><b>🔁 ${esc(nm(r))} sent new cuts (${n} line${n === 1 ? "" : "s"})</b><div class="stu-note">Their lines are already in this chapter, so nothing has changed yet. <b>Replace the list</b> makes the new cuts the ones listed here and leaves your placed clips as they are. <b>Re-splice with new cuts</b> takes all of ${esc(nm(r))}'s clips out and splices the new ones in afresh (your moves to their clips go; Undo brings them back).</div><div class="fx-chips"><button class="stu-btn" data-p="newlist:${esc(r)}" ${dis}>Replace the list</button><button class="stu-btn stu-rec" data-p="resplice:${esc(r)}" ${dis}>Re-splice with new cuts</button><button class="stu-btn quiet" data-p="recutkeep:${esc(r)}" ${dis}>Keep mine</button></div></div>`).join("")}<div class="bd-sec"><b>${esc(who)}'s lines</b>
         <div class="co-chips"><span>${runs.length} in this chapter</span><span class="${arrived === runs.length ? "ok" : arrived ? "" : "warn"}">${arrived} arrived</span><span class="${placed ? "ok" : ""}">${placed} in</span>${slots ? `<span class="warn">${slots} slots waiting</span>` : ""}</div>
         ${spliceCheckHtml()}
         ${[...new Set(runs.map(x => x.r))].filter(r => !duetData()[r] && B.look && B.look[r] && B.look[r].ci === B.ci).map(r => `<div class="stu-note warn-note">Nothing from ${esc(nm(r))} yet. Looked in ${esc(B.look[r].text)}.</div>`).join("")}
@@ -2477,7 +2487,8 @@
         <label class="check"><input type="checkbox" data-p2="castwords" ${Store.lsGet("lr-castwords") !== "0" ? "checked" : ""}> Match lines by their words (handles retakes and missed lines; uses the proofer)</label></div>
       <div class="bd-sec"><details class="co-list" data-colist ${coListOpen() ? "open" : ""}><summary><b>All ${runs.length} line${runs.length === 1 ? "" : "s"}</b> <span class="muted">· ${placed} in${arrived < runs.length ? " · " + (runs.length - arrived) + " not arrived" : ""}</span></summary>${runs.map((x, i) => { const l = lineFor(x), p = placedClip(x), sl = !p && slotOf(x);
         return `<div class="co-line ${p ? "placed" : sl ? "slot" : ""}"><span class="n">${i + 1}</span><span>${esc(qt(short(x.text, 16)))}<br><i>${esc(nm(x.r))} · ${!l && !p && ((duetData()[x.r] || {}).missing || []).includes(x.from) ? '<b class="warn-t">missing from their file</b> · ' : ""}${p ? "in · " + clock(B.audio.tracks[p.ti].clips[p.ci].at) : sl ? "slot at " + clock(sl.t) : ""}${l ? (p || sl ? " · " : "") + l.dur.toFixed(1) + " s" + (l.check ? ' · <b class="warn-t">check</b>' : "") + (l.pk ? " · pickup" : "") : (p || sl ? "" : "") + (l ? "" : " not arrived")}</i></span>
-          <span class="fx-chips">${l ? audBtn("l:" + i, `data-p="lplay:${i}"`, "Listen") : ""}${p ? `<button class="stu-btn" data-p="lgo:${i}" title="Go to it">go</button><button class="stu-btn" data-p="lout:${i}" ${dis} title="Take it back out">↩</button>` : l ? `<button class="stu-btn" data-p="lin:${i}" ${dis} title="Put it in at the playhead (snaps to the pause)">Place</button>` : ""}<button class="stu-btn" data-p="lask:${i}" title="Mark as a pickup for ${esc(x.r)}">🔁</button></span>${!l && !p ? (sp => sp.length ? `<div class="co-spare stu-note">🧩 ${sp.length} unused piece${sp.length === 1 ? "" : "s"} where this line should be: ${sp.map((z, k) => `${audBtn("sp:" + i + ":" + k, `data-p="spplay:${i}:${k}"`, "Listen")} ${z.dur.toFixed(1)} s <button class="stu-btn" data-p="spuse:${i}:${k}" ${dis} title="This is the line: splice it in">Use this</button>`).join(" · ")}</div>` : "")(sparesFor(x)) : ""}</div>`; }).join("")}</details></div>
+          <span class="fx-chips">${l ? audBtn("l:" + i, `data-p="lplay:${i}"`, "Listen") : ""}${p ? `<button class="stu-btn" data-p="lgo:${i}" title="Go to it">go</button><button class="stu-btn" data-p="lout:${i}" ${dis} title="Take it back out">↩</button>` : l ? `<button class="stu-btn" data-p="lin:${i}" ${dis} title="Put it in at the playhead (snaps to the pause)">Place</button>` : ""}<button class="stu-btn" data-p="lask:${i}" title="Mark as a pickup for ${esc(x.r)}">🔁</button></span>${wantsSpare(x) ? (sp => { const pc = o => `${audBtn("sp:" + i + ":" + o.k, `data-p="spplay:${i}:${o.k}"`, "Listen")} ${o.z.dur.toFixed(1)} s <button class="stu-btn" data-p="spuse:${i}:${o.k}" ${dis} title="This is the line: ${p || l ? "it replaces the version you have" : "splice it in"}">Use this</button>`, near = sp.filter(o => o.near), far = sp.filter(o => !o.near);
+          return `<div class="co-spare stu-note">🧩 ${near.length ? "Unused piece" + (near.length === 1 ? "" : "s") + " where this line should be: " + near.map(pc).join(" · ") : "No unused piece right here."}${far.length ? `<br>Elsewhere in ${esc(nm(x.r))}'s recording: ` + far.map(pc).join(" · ") : ""}</div>`; })(sparesFor(x)) : ""}</div>`; }).join("")}</details></div>
       <div class="bd-sec"><b>While their lines play</b>
         <div class="fx-chips"><span class="stu-note">Their lines in my headphones</span><input type="range" min="0" max="100" step="5" data-dv="vol" value="${Math.round(coVol() * 100)}"><span class="stu-note">${Math.round(coVol() * 100)}%</span></div>
         <div class="fx-chips"><span class="stu-note">“Your turn” shows for</span><input class="stu-in pz" type="number" min="0.3" max="3" step="0.1" data-dv="turn" value="${turnSecs()}"><span class="stu-note">s</span></div>
