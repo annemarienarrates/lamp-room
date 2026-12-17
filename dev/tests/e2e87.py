@@ -1,5 +1,5 @@
 # (1) Bringing in a co-narrator's file from outside the Lamp Room: markers saved in the WAV (Audition's cue markers)
-# split it there, even with no pause between the lines. (2) Free look: scrolling the waveform while stopped keeps the
+# split it there, even with no pause between the lines, and only there (a breath mid-line never splits it). (2) Free look: scrolling the waveform while stopped keeps the
 # view where you scrolled; moving the playhead (or playing) brings it back. Made-up duet and audio only.
 from _env import *
 import asyncio, subprocess, sys
@@ -34,6 +34,16 @@ async def main():
     print("cast drop:", res)
     check(res["marks"] == n - 1, "the file's markers are read (%d)" % res["marks"])
     check(res["lines"] == n and all(1.5 < d < 2.5 for d in res["durs"]), "one continuous read is split at its markers into each line (%d pieces of about 2 s)" % res["lines"])
+    # each line read with a long breath in the middle: with markers, it's still one piece per line (a pause never splits it)
+    res2 = await pg.evaluate("""(async(n)=>{ const R=48000, per=3, x=new Float32Array(R*(per*n+1)); for(let k=0;k<n;k++){ const s=R*(0.5+per*k); for(let i=0;i<R*0.9;i++){ x[s+i]=0.3*Math.sin(i/7); x[s+R*1.9+i]=0.3*Math.sin(i/5); } }
+      const wav=new Uint8Array(await LRBench.wav({ch:[x],rate:R,bits:16}).arrayBuffer()); const cues=[]; for(let k=1;k<n;k++) cues.push(Math.round(R*(0.25+per*k)));
+      const cue=new DataView(new ArrayBuffer(12+24*cues.length)); [99,117,101,32].forEach((c,i)=>cue.setUint8(i,c)); cue.setUint32(4,4+24*cues.length,true); cue.setUint32(8,cues.length,true);
+      cues.forEach((s,k)=>{ const o=12+24*k; cue.setUint32(o,k+1,true); cue.setUint32(o+4,s,true); [100,97,116,97].forEach((c,i)=>cue.setUint8(o+8+i,c)); cue.setUint32(o+20,s,true); });
+      const out=new Uint8Array(wav.length+cue.byteLength); out.set(wav); out.set(new Uint8Array(cue.buffer), wav.length); new DataView(out.buffer).setUint32(4, out.length-8, true);
+      const f=new File([out],'tobin-breaths.wav',{type:'audio/wav'});
+      await Booth._test.castDrop('Tobin', f, false); const D=Booth._test.duetData().Tobin; return {lines:D.lines.length, spare:(D.spare||[]).length, durs:D.lines.map(l=>+l.dur.toFixed(2))}; })(%d)""" % n)
+    print("with breaths:", res2)
+    check(res2["lines"] == n and res2["spare"] == 0 and all(d > 2.5 for d in res2["durs"]), "a breath inside a marked line doesn't split it: one whole piece per line, nothing left over")
     # ---- free look ----
     await pg.evaluate("""(async()=>{ const B=Booth.state, R=48000, d=await Booth._test.dir(), x=new Float32Array(R*300); for(let i=0;i<x.length;i++) x[i]=0.2*Math.sin(i/9);
       const w=await (await d.getFileHandle('long.wav',{create:true})).createWritable(); await w.write(LRBench.wav({ch:[x],rate:R,bits:16})); await w.close();

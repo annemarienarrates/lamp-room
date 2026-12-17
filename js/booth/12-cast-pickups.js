@@ -108,8 +108,10 @@
       for (let ci = B.ci; ci < B.book.chapters.length; ci++) { const c = B.book.chapters[ci]; if (!c.included) continue; if (ci !== B.ci && !spill) break; runsIn(c).filter(z => z.r === r).forEach(run => targets.push({ ci, c, run })); }
       if (!targets.length) { toast(r + " has no lines here."); return; }
       busyNote("Finding " + r + "'s lines…");
-      let { segs, mode, clicks } = cutTakes(x, targets.length); const stamp = Date.now().toString(36), made = new Date().toISOString(), per = {};
-      segs = splitAtMarks(segs, await wavMarkers(file));                       // markers saved in the file (Audition) split there too
+      const marks = await wavMarkers(file), stamp = Date.now().toString(36), made = new Date().toISOString(), per = {};
+      let segs, mode, clicks = 0;
+      if (marks.length) { segs = cutAtMarks(x, marks); mode = "markers"; clicks = marks.length; }   // markers saved in the file decide the cuts
+      else ({ segs, mode, clicks } = cutTakes(x, targets.length));
       // which stretch is which line: by the words in it (retakes and skipped lines sort themselves out), or in order if it can't listen
       let pairs = null, byWords = false;
       if (window.LRProof && Store.lsGet("lr-castwords") !== "0") {
@@ -150,7 +152,7 @@
       const extra = segs.length - n;
       Store.saveBook(B.book); B.peaks = B.peaks || {}; loadPeaks();
       const checks = pairs.filter(p => segs[p[0]].check).length, chs = Object.keys(per).map(ci => B.book.chapters[ci].title.replace(/^Chapter\s+/i, "Ch ") + ": " + per[ci]).join(", ");
-      notice(`🎧 ${r}: ${n} line${n === 1 ? "" : "s"} cut ${mode === "clicks" ? "at " + clicks + " click" + (clicks === 1 ? "" : "s") : "at the pauses"}${byWords ? " and matched by their words" : ""} (${chs}).` +
+      notice(`🎧 ${r}: ${n} line${n === 1 ? "" : "s"} cut ${mode === "markers" ? "at your " + clicks + " marker" + (clicks === 1 ? "" : "s") : mode === "clicks" ? "at " + clicks + " click" + (clicks === 1 ? "" : "s") : "at the pauses"}${byWords ? " and matched by their words" : ""} (${chs}).` +
         (byWords ? (extra > 0 ? ` ${extra} extra take${extra === 1 ? "" : "s"} or stray bit${extra === 1 ? "" : "s"} left out (the last good take of each line is kept).` : "") : (segs.length > targets.length ? ` ${segs.length - targets.length} more stretch${segs.length - targets.length === 1 ? "" : "es"} than lines: listen to the last few.` : "")) +
         (missing.length ? ` <b>${missing.length} line${missing.length === 1 ? "" : "s"} missing</b> from the file: Collaborate lists them, with Mark as pickups.` : "") +
         (checks ? ` ${checks} marked “check”.` : "") + (B.audio.markers.some(m => m.slot) ? " Splice all fills your slots." : ""));
@@ -196,11 +198,20 @@
       return sr ? out.map(x => x / sr).sort((a, b) => a - b) : [];
     } catch (e) { return []; }
   }
-  // a marker inside a stretch of speech splits it there
-  function splitAtMarks(segs, marks) {
-    let out = segs.slice();
-    for (const m of marks) { const k = out.findIndex(s => s.a + 0.2 < m && m < s.b - 0.2); if (k >= 0) { const s = out[k]; out.splice(k, 1, Object.assign({}, s, { b: m - 0.03 }), Object.assign({}, s, { a: m + 0.03 })); } }
-    return out;
+  // A file with markers (Audition) is cut at the markers and nowhere else: each section is one take, trimmed to its speech.
+  // A pause inside a line never splits it, so a line read with a breath in the middle stays whole.
+  function cutAtMarks(x, marks) {
+    const R = LRAudio.RATE, hop = Math.round(R / 100), n = Math.floor(x.length / hop), env = new Float32Array(n), L = x.length / R;
+    for (let k = 0; k < n; k++) { let e = 0; for (let j = k * hop, m = j + hop; j < m; j++) e += x[j] * x[j]; env[k] = Math.sqrt(e / hop); }
+    const sorted = Float32Array.from(env).sort(), thr = Math.max(0.0035, Math.min(sorted[Math.floor(n * 0.1)] * 3.5, sorted[Math.floor(n * 0.9)] * 0.3));   // above the room, below the voice
+    const bounds = [0].concat(marks.filter(m => m > 0.05 && m < L - 0.05), [L]), segs = [];
+    for (let k = 0; k < bounds.length - 1; k++) {
+      const lo = bounds[k], hi = bounds[k + 1]; let f = Math.ceil(lo * 100), l = Math.min(n - 1, Math.floor(hi * 100) - 1);
+      while (f < l && env[f] < thr) f++; while (l > f && env[l] < thr) l--;
+      if (l - f < 15) continue;                                     // nothing said in this section
+      segs.push({ a: Math.max(lo, f * 0.01 - 0.12), b: Math.min(hi, (l + 1) * 0.01 + 0.25), check: "" });
+    }
+    return segs;
   }
   // my own lines, recorded somewhere else: cut, matched by words, laid on my track in reading order with word timing, so Send works as usual
   async function importMine(file) {
@@ -212,7 +223,7 @@
     try {
       const R = LRAudio.RATE, x = await decodeFile(file), marks = await wavMarkers(file), L0 = x.length / R;
       const targets = runs.map(run => ({ ci: B.ci, c: B.chap, run }));
-      let { segs, mode } = cutTakes(x, targets.length); segs = splitAtMarks(segs, marks);
+      let segs, mode; if (marks.length) { segs = cutAtMarks(x, marks); mode = "markers"; } else ({ segs, mode } = cutTakes(x, targets.length));
       let pairs = null;
       if (window.LRProof && Store.lsGet("lr-castwords") !== "0") {
         try { pairs = await matchByWords(i => x.slice(Math.round(segs[i].a * R), Math.round(segs[i].b * R)), segs, targets, B.readingAs); } catch (e) { console.warn(e); toast("Couldn't listen to the file (" + e.message + "), so lines were matched in order."); }
@@ -458,5 +469,5 @@
 
   window.Booth = { open, close, get state() { return B; }, ACTIONS, keyLabel: a => kl(a) };
   // Test hooks exist only in ?test mode, so the everyday app carries no back door.
-  if (/[?&]test\b/.test(location.search)) window.Booth._test = { dir: () => dir(), pkFromScript, pkLoadScript, pkDefaultName, pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, proofChapter, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, learnTone, addSpace, drawWave,  castDrop, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, gainSel, acxCheck, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, flub, applyPreset, punchAt, insertAt, insertWord, leadStatus, openChapter, spliceCheck, statsNow, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
+  if (/[?&]test\b/.test(location.search)) window.Booth._test = { dir: () => dir(), pkFromScript, pkLoadScript, pkDefaultName, pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, proofChapter, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, learnTone, addSpace, drawWave,  castDrop, placeSpare, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, gainSel, acxCheck, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, flub, applyPreset, punchAt, insertAt, insertWord, leadStatus, openChapter, spliceCheck, statsNow, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
 })();
