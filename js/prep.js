@@ -466,6 +466,21 @@
     if (want.length >= 4) return editDist(heard, want, want.length >= 8 ? 2 : 1) <= (want.length >= 8 ? 2 : 1);
     return false;
   }
+  // how a word sounds, roughly: for names and invented words Chrome can't spell ("Xylathra" heard as "zillah thra")
+  function soundKey(w) {
+    let s = String(w || "").toLowerCase().replace(/[^a-z]/g, "");
+    if (!s) return "";
+    s = s.replace(/^kn|^gn|^pn|^wr/, m => m[1]).replace(/^x/, "s").replace(/ph/g, "f").replace(/ck/g, "k").replace(/sch/g, "sk").replace(/(t|s)h/g, "$1").replace(/c(?=[eiy])/g, "s").replace(/[cq]/g, "k").replace(/x/g, "ks").replace(/z/g, "s").replace(/dg/g, "j").replace(/gh/g, "").replace(/v/g, "f").replace(/y/g, "i");
+    const first = s[0];
+    s = first + s.slice(1).replace(/[aeiouhw]/g, "");
+    return s.replace(/(.)\1+/g, "$1");
+  }
+  function soundsLike(heard, want) {
+    const a = soundKey(heard), b = soundKey(want);
+    if (!a || !b || b.length < 3) return false;
+    if (a === b) return true;
+    return b.length >= 4 && Math.abs(a.length - b.length) <= 1 && editDist(a, b, 1) <= 1;
+  }
   function makeFollower(toks, mineFlags, startPos) {
     const F = { pos: 0, toks, mine: mineFlags };
     const nextMine = i => { while (i < toks.length && !mineFlags[i]) i++; return i; };
@@ -474,37 +489,67 @@
     const sentEnd = i => { let k = nextMine(i); if (k >= toks.length) return toks.length; while (k < toks.length - 1 && mineFlags[k + 1] && toks[k + 1].p === toks[k].p && !toks[k].end) k++; return k + 1; };
     // manual pacing: the voice moves you through the sentence but never past its end; Next moves on
     F.manual = false; F.lim = sentEnd(F.pos);
-    F.set = i => { F.pos = nextMine(Math.max(0, Math.min(toks.length, i))); F.lim = sentEnd(F.pos); };
+    F.set = i => { F.pos = nextMine(Math.max(0, Math.min(toks.length, i))); F.lim = sentEnd(F.pos); F.heardTo = F.pos; };
     F.setManual = on => { F.manual = !!on; F.lim = sentEnd(F.pos); };
+    // Tight (per person): for readers Chrome mishears. Inside a sentence one heard word moves you on (up to three
+    // words ahead), names and invented words also match by how they sound, and glide() carries you along at your
+    // own pace while you're speaking. Moving into the next sentence still takes clearly heard words, as in Steady.
+    F.tight = false; F.setTight = on => { F.tight = !!on; };
+    // names and invented words: capitalised somewhere other than the start of a sentence
+    const odd = new Set();
+    toks.forEach((t, i) => { const prev = toks[i - 1]; if (t.k.length >= 4 && /^[\p{Lu}]/u.test(t.w.replace(/^[^\p{L}]+/u, "")) && prev && prev.p === t.p && !prev.end) odd.add(t.k); });
+    const isOdd = i => odd.has(toks[i].k);
+    const m = (h, i) => wordsMatch(h, toks[i].k) || (F.tight && isOdd(i) && soundsLike(h, toks[i].k));
+    F.heardTo = F.pos;   // how far recognition itself has got (glide runs ahead of it, never far)
+    F.glide = () => {
+      if (!F.tight || F.manual || F.pos >= toks.length) return false;
+      const nx = nextMine(F.pos + 1);
+      if (nx >= sentEnd(F.pos)) return false;              // never into the next sentence on its own
+      let lead = 0; for (let j = F.heardTo; j < nx; j++) if (mineFlags[j]) lead++;
+      if (lead > 6) return false;                           // and never far ahead of what was heard
+      F.pos = nx; return true;
+    };
     F.atEnd = () => F.manual && F.pos >= F.lim;
-    F.next = () => { const from = F.pos >= F.lim ? F.lim : F.pos; F.pos = nextMine(sentEnd(from) > from && F.pos < F.lim ? F.lim : from); F.lim = sentEnd(F.pos); return F.pos; };
+    F.next = () => { const from = F.pos >= F.lim ? F.lim : F.pos; F.pos = nextMine(sentEnd(from) > from && F.pos < F.lim ? F.lim : from); F.lim = sentEnd(F.pos); F.heardTo = F.pos; return F.pos; };
     // heard: array of recognised words (already split). Returns true if pos moved.
     // Rules (steady rather than eager):
     //   · the word you're due to read moves you on at once;
     //   · a word you've just read is a re-read, and moves nothing (re-reads used to match text further on and jump);
     //   · a word further ahead (past the next one, or into the next sentence) only counts when the next heard word
     //     agrees with what follows it there: two in a row, so a common word or a name can't drag the pacer ahead.
-    const accept = hit => { F.pos = F.manual && hit + 1 >= F.lim ? F.lim : nextMine(hit + 1); if (!F.manual) F.lim = sentEnd(F.pos); F.pend = null; };
+    const accept = hit => { const to = F.manual && hit + 1 >= F.lim ? F.lim : nextMine(hit + 1); F.heardTo = Math.max(F.heardTo, to); if (to > F.pos) F.pos = to; if (!F.manual) F.lim = sentEnd(F.pos); F.pend = null; };
     const recent = h => { let j = F.pos - 1, n = 0; while (j >= 0 && n < 8) { if (mineFlags[j]) { if (wordsMatch(h, toks[j].k)) return true; n++; } j--; } return false; };
+    // Tight: a name heard as two or three words ("zillah thra") — joined, does it sound like the word?
+    const joined = (keys, w, i) => { if (!F.tight || i >= toks.length || !isOdd(i)) return 0; for (let n = 2; n <= 3 && w + n <= keys.length; n++) if (soundsLike(keys.slice(w, w + n).join(""), toks[i].k)) return n; return 0; };
     F.pend = null;
     F.hear = heard => {
       let moved = false;
-      for (const raw of heard) {
-        const h = matchKey(raw); if (!h) continue;
-        if (F.pos < toks.length && wordsMatch(h, toks[F.pos].k) && !(F.manual && F.pos >= F.lim)) { accept(F.pos); moved = true; continue; }
-        if (F.pend != null) { const nx = nextMine(F.pend + 1); const ok = nx < toks.length && wordsMatch(h, toks[nx].k) && !(F.manual && nx >= F.lim); const at = F.pend; F.pend = null; if (ok) { accept(nx); moved = true; continue; } if (at != null && wordsMatch(h, toks[at].k)) { F.pend = at; continue; } }
+      const keys = heard.map(matchKey).filter(Boolean);
+      // where recognition is (glide may have run ahead): matching starts from there, so words the glide passed still count
+      const from0 = F.pos, at0 = F.tight ? Math.min(F.pos, F.heardTo) : F.pos;
+      if (at0 < F.pos) F.pos = at0;
+      for (let w = 0; w < keys.length; w++) {
+        const h = keys[w];
+        if (F.pos < toks.length && !(F.manual && F.pos >= F.lim)) {
+          if (m(h, F.pos)) { accept(F.pos); moved = true; continue; }
+          const n = joined(keys, w, F.pos); if (n) { accept(F.pos); moved = true; w += n - 1; continue; }
+        }
+        if (F.pend != null) { const nx = nextMine(F.pend + 1); const ok = nx < toks.length && m(h, nx) && !(F.manual && nx >= F.lim); const at = F.pend; F.pend = null; if (ok) { accept(nx); moved = true; continue; } if (at != null && m(h, at)) { F.pend = at; continue; } }
         if (recent(h)) continue;
         // look ahead over the next 14 of the reader's tokens for this word
         let i = F.pos, seen = 0, hit = -1;
         while (i < toks.length && seen < 14) {
-          if (mineFlags[i]) { if (wordsMatch(h, toks[i].k)) { hit = i; break; } seen++; }
+          if (mineFlags[i]) { if (m(h, i)) { hit = i; break; } seen++; }
           i++;
         }
         if (hit < 0 || (F.manual && hit >= F.lim)) continue;
         const crosses = hit >= sentEnd(F.pos);
-        if (seen <= 1 && !crosses) { accept(hit); moved = true; } else F.pend = hit;
+        if (!crosses && (seen <= 1 || (F.tight && seen <= 3))) { accept(hit); moved = true; } else F.pend = hit;
       }
-      return moved;
+      // the glide never goes back: if it was ahead of what was just heard, it stays where it was
+      if (F.pos < from0) F.pos = from0;
+      if (!F.manual) F.lim = sentEnd(F.pos);
+      return moved && F.pos > from0;
     };
     // start of the sentence containing token i (for the flub key): back over the reader's tokens to a sentence end,
     // a paragraph break, or a change of speaker
@@ -585,7 +630,7 @@
     return parts.map(p => ({ text: p.text, heading: /^h[1-3]$/i.test(p.tag) }));
   }
 
-  const Prep = { viewer: null, setPart, paraText, paraRuns, partOfColor, partLabel, colorName, colorCss, readerOf, partsInBook, wordsByReader, tokens, matchKey, makeFollower, wordsMatch, countWords, blocksFromPlainText, blocksFromPdfPages, linesFromPdfItems, blocksFromHtmlParts, cleanBlocks, detect, buildChapters, mergeChapters, splitChapter,
+  const Prep = { viewer: null, setPart, paraText, paraRuns, partOfColor, partLabel, colorName, colorCss, readerOf, partsInBook, wordsByReader, tokens, matchKey, makeFollower, wordsMatch, soundsLike, countWords, blocksFromPlainText, blocksFromPdfPages, linesFromPdfItems, blocksFromHtmlParts, cleanBlocks, detect, buildChapters, mergeChapters, splitChapter,
     __tokenizeForTest: tokenize, estimate, usFederalHolidays, isWorkday, workdaysUntil, addWorkdays, ymd, uid, METHOD_LABELS, SCENE_MARK };
   if (typeof module !== "undefined" && module.exports) module.exports = Prep; else root.Prep = Prep;
 })(typeof window !== "undefined" ? window : globalThis);

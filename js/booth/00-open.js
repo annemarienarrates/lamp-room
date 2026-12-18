@@ -116,7 +116,7 @@
     B.ci = ci; B.chap = B.book.chapters[ci];
     B.toks = Prep.tokens(B.chap);
     B.mine = B.toks.map(t => isMine(t, B.chap));
-    B.f = Prep.makeFollower(B.toks, B.mine, prog().pos || 0); B.f.setManual(pacerManual());
+    B.f = Prep.makeFollower(B.toks, B.mine, prog().pos || 0); B.f.setManual(pacerManual()); B.f.setTight(pacerTight());
     B.audio = audioOf(B.chap);
     B.playhead = null; B.sel = null; B.selTake = null; B.view = null; B.undo = []; B.redo = []; hidePartPop();
     B.track = Math.min(B.track, B.audio.tracks.length - 1);

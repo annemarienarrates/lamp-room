@@ -169,6 +169,7 @@
   }
 
   function pacerManual() { return Store.settings.pacer === "manual"; }
+  function pacerTight() { return Store.settings.pacerFit === "tight"; }
 
   // ======================= shared projects: share your takes, and bring in everyone's =======================
   // Everyone on a shared book shares their takes (whole tracks, with where every line sits) to the book's Drive folder,

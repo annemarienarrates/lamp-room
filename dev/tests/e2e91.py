@@ -17,7 +17,7 @@ async def main():
     await pg.goto(U+"#/library"); await pg.wait_for_timeout(900)
     far = await pg.evaluate("LL.addDays(LL.TODAY(), 200)")
     await pg.evaluate(f"""LL.put('titles','t-gale',{{kind:'narration',status:'active',name:'Glass Gale',client:'Harbor Lane Press',category:'A',rateModel:'pfh',rate:300,due:'{far}',software:0,color:'#4f7a8c',
-      stages:[{{id:'rec',type:'record',owner:'anne',words:150000}},{{id:'edit',type:'edit',owner:'anne',after:['rec']}},{{id:'deliver',type:'deliver',owner:'anne',after:['edit']}}]}})""")
+      stages:[{{id:'rec',type:'record',owner:'anne',words:600000}},{{id:'edit',type:'edit',owner:'anne',after:['rec']}},{{id:'deliver',type:'deliver',owner:'anne',after:['edit']}}]}})""")
     await pg.wait_for_timeout(300); await pg.goto(U+"#/almanac"); await pg.wait_for_timeout(1200)
     fin = await pg.evaluate("(LL.compute(), LL.S.sim.out['t-gale'].finish)")
     due = await pg.evaluate(f"LL.addDays('{fin}', -6)")

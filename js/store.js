@@ -24,7 +24,7 @@
   };
   // Look & feel belongs to a person, not the shared folder: each of you keeps your own on each computer
   // (and two people sharing one computer each keep theirs).
-  const PERSONAL = ["theme", "readFont", "confetti", "encouragement", "celebrations", "combo", "comboHidden", "calm", "goalEarn", "duet", "voiceWave", "confirmations", "progressNotes", "duetCues", "proofMode", "proofModel", "pacer", "proofIgnore", "editorRate", "cueTags", "cueWin", "cueMini"];
+  const PERSONAL = ["theme", "readFont", "confetti", "encouragement", "celebrations", "combo", "comboHidden", "calm", "goalEarn", "duet", "voiceWave", "confirmations", "progressNotes", "duetCues", "proofMode", "proofModel", "pacer", "pacerFit", "proofIgnore", "editorRate", "cueTags", "cueWin", "cueMini"];
   // browser-remembered things that are also personal (hotkeys, text size, track height, zoom, pre-roll…)
   const PERSONAL_LS = /^lr-(keys|tzoom|laneh|preroll|follow|pps|fxp|combo-best|last-book|opened|arch-open|done-open|grp-.*|dash-mode|dash-sort|xproof|xspace|matchlvl|castwords|heads-x|pkfx-.*|auphonic-svcname|colist|bench-fx|bench-book|mypk-.*)$/;
   const clone = v => v == null ? v : JSON.parse(JSON.stringify(v));
@@ -330,7 +330,7 @@
     // debounced save; call flush to force
     saveBook(book, now) {
       book.updated = new Date().toISOString();
-      clearTimeout(this._timers[book.id]);
+      if (now) clearTimeout(this._timers[book.id]);
       const run = async (flush) => {
         delete this._timers[book.id]; if (this._runs) delete this._runs[book.id];
         try { await this.writeBook(book, now || flush); this.lastError = null; document.dispatchEvent(new CustomEvent("lr-saved", { detail: book })); if (book.shared && book.sharedOwner === this.me() && this.sharedOpen[book.id]) this.writeProject(book).catch(e => console.warn("project", e)); }
@@ -338,9 +338,13 @@
       };
       if (now) return run();
       (this._runs = this._runs || {})[book.id] = run;
-      // edits close together are gathered into one save; while recording, every 30 s (and straight away on Stop)
+      // edits close together are gathered into one save; while recording, every 30 s (and straight away on Stop):
+      // the clock starts at the first change and later ones don't push it back, or a steady read would never save
       const rec = window.Booth && Booth.state && Booth.state.rec && Booth.state.book && Booth.state.book.id === book.id;
-      this._timers[book.id] = setTimeout(() => run(), rec ? 30000 : 1500);
+      if (rec && this._timers[book.id] && this._recDue && this._recDue[book.id]) return;
+      clearTimeout(this._timers[book.id]);
+      (this._recDue = this._recDue || {})[book.id] = rec;
+      this._timers[book.id] = setTimeout(() => { delete this._recDue[book.id]; run(); }, rec ? 30000 : 1500);
     },
     async createBook(book, originalFile) {
       const booksDir = await this.root.getDirectoryHandle("Books", { create: true });

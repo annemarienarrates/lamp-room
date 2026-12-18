@@ -87,11 +87,32 @@
     r.onend = () => { if (B && B.listening) setTimeout(() => { try { B.listening && r.start(); } catch (e) {} }, 250); };
     try { r.start(); B.recog = r; B.listening = true; } catch (e) { console.warn(e); }
   }
-  function heard(words) { const old = B.f.pos; if (B.f.hear(words)) { advanced(old, B.f.pos); markPos(true); renderStats(); } }
+  function heard(words) {
+    const old = B.f.pos, h0 = B.f.heardTo;
+    if (B.f.hear(words)) { advanced(old, B.f.pos); markPos(true); renderStats(); }
+    // your pace, from what Chrome actually heard (Tight glides at it)
+    const now = Date.now();
+    if (B.f.heardTo > h0) {
+      let n = 0; for (let i = h0; i < B.f.heardTo; i++) if (B.mine[i]) n++;
+      if (B.heardT && now - B.heardT < 5000 && n) { const r = n / ((now - B.heardT) / 1000); B.wps = Math.max(1.5, Math.min(4.5, (B.wps || 2.6) * 0.8 + r * 0.2)); }
+      B.heardT = now; B.moveT = now;
+    }
+  }
+  // Tight: while you're recording and the mic hears you, the highlight moves on at your pace when the words are late,
+  // within the sentence only (the follower decides how far)
+  function glide() {
+    if (!B || !B.rec || B.rec.paused || !B.f.tight || B.f.manual) return;
+    const now = Date.now();
+    if (B.mic && B.mic.isOpen && B.mic.level > -45) B.voiceT = now;
+    if (now - (B.voiceT || 0) > 400 || now - (B.moveT || 0) < 1000 / (B.wps || 2.6)) return;
+    const old = B.f.pos;
+    if (B.f.glide()) { B.moveT = now; advanced(old, B.f.pos); markPos(true); }
+  }
   function stopListening() { if (!B) return; B.listening = false; if (B.recog) { try { B.recog.stop(); } catch (e) {} B.recog = null; } }
   function sampleAnchor() {
+    glide();
     if (!B || !B.rec || B.rec.paused) return;
-    const w = B.f.pos; if (w === B.rec.lastW) return;
+    const w = B.f.tight ? B.f.heardTo : B.f.pos; if (w === B.rec.lastW) return;   // where your voice was heard, not where Tight glided
     const c = B.rec.clip, t = Math.max(B.rec.start, c.at + c.dur - SYNC_LAT);
     B.rec.anchors.push([t, w]); B.rec.lastW = w;
   }

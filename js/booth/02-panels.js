@@ -156,7 +156,7 @@
     if (t.id === "b-as") { if (Store.settings.narrators.some(n => n.name === t.value)) return Store.setMe(t.value); return switchReader(t.value); }
     if (t.dataset.pk) { const [k, f] = t.dataset.pk.split("."); B.fxp[k][f] = t.value; saveFxp(); renderSide(); return; }
     if (t.dataset.ch) { const st = trackSet()[B.fxTrack]; st.chain = LRFx.chainOf(st); const [g, f] = t.dataset.ch.split("."); if (f) st.chain[g][f] = t.type === "checkbox" ? t.checked : +t.value; else st.chain[g] = t.checked; Store.saveBook(B.book); chainChanged(); renderSide(); return; }
-    if (t.dataset.pref) { Store.settings[t.dataset.pref] = t.value; Store.saveSettings(); applyReadFont(); if (t.dataset.pref === "pacer") { B.f.setManual(t.value === "manual"); markPos(false); } if (t.dataset.pref === "theme") { document.documentElement.dataset.theme = t.value; B.col = null; drawWave(); } return; }
+    if (t.dataset.pref) { Store.settings[t.dataset.pref] = t.value; Store.saveSettings(); applyReadFont(); if (t.dataset.pref === "pacer") { B.f.setManual(t.value === "manual"); markPos(false); } if (t.dataset.pref === "pacerFit") B.f.setTight(t.value === "tight"); if (t.dataset.pref === "theme") { document.documentElement.dataset.theme = t.value; B.col = null; drawWave(); } return; }
   }
   function sideInput(e) {
     const t = e.target;
@@ -237,8 +237,9 @@
         <div class="stu-note">Your lines are lit; other readers' lines are dimmed, with the line before yours as a grey cue. Select words in the text to change who reads them.</div></div>
       <div class="bd-sec"><b>Reading</b>
         <label class="fxr"><span>Moving on</span><select class="stu-sel" data-pref="pacer"><option value="auto" ${S.pacer !== "manual" ? "selected" : ""}>Automatic: follows my voice into the next sentence</option><option value="manual" ${S.pacer === "manual" ? "selected" : ""}>Manual: I press Next (good for re-reading)</option></select></label>
+        <label class="fxr"><span>Following</span><select class="stu-sel" data-pref="pacerFit"><option value="steady" ${S.pacerFit !== "tight" ? "selected" : ""}>Steady: waits for clearly heard words</option><option value="tight" ${S.pacerFit === "tight" ? "selected" : ""}>Tight: keeps up through names and mumbles</option></select></label>
         <label class="fxr"><span>Proofing</span><select class="stu-sel" data-pref="proofMode">${[["off", "Off"], ["stop", "When I stop"], ["live", "Live, as I read"]].map(([v, l]) => `<option value="${v}" ${(S.proofMode || "off") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-        <div class="stu-note">Manual: the highlight stops at the end of each sentence, however often you re-read it. Next sentence (bottom right, or ${esc(kl("nextLine").replace("ArrowDown", "↓"))}) moves on.</div></div>
+        <div class="stu-note">Manual: the highlight stops at the end of each sentence, however often you re-read it. Next sentence (bottom right, or ${esc(kl("nextLine").replace("ArrowDown", "↓"))}) moves on. Tight: while you record, the highlight keeps moving at your pace when Chrome mishears a name or a mumble, and names match by how they sound; it still waits for clear words before the next sentence. Each of you has your own.</div></div>
       <div class="bd-sec"><b>Microphone</b><button class="stu-btn" data-p="mic">🎙 ${esc(B.mic.label ? B.mic.label.slice(0, 34) : "Choose microphone")}</button>
         ${B.mic.isOpen ? (inf => `<div class="stu-note">Capture: <b>${inf.mode === "direct" ? "direct" : inf.mode === "worklet" ? "audio worklet" : "fallback"}</b>${inf.rate ? " · mic at " + (inf.rate / 1000) + " kHz" : ""}${inf.rate && inf.rate !== LRAudio.RATE ? ' · <b class="warn-t">set it to 48 kHz in Audio MIDI Setup</b>' : ""} · ${inf.drops ? '<b class="warn-t">' + inf.drops + " dropout" + (inf.drops === 1 ? "" : "s") + " this session</b>" : "no dropouts"}</div>`)(B.mic.info) : ""}</div>
       <div class="bd-sec"><b>Look</b><label class="fxr"><span>Theme</span><select class="stu-sel" data-pref="theme">${window.LR_THEMES.map(([k, l]) => [k, l.split(" — ")[0]]).map(([k, l]) => `<option value="${k}" ${(S.theme || "ledger") === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
@@ -305,7 +306,7 @@
         const pi = +el.parentNode.dataset.p, ri = +el.dataset.ri, p = c.paras[pi], txt = el.textContent;
         if (typeof p === "string") c.paras[pi] = txt; else p.r[ri][0] = txt;
         c.words = Prep.countWords(c.paras.map(Prep.paraText).join(" "));
-        B.toks = Prep.tokens(c); B.mine = B.toks.map(t => isMine(t, c)); const pos = B.f.pos; B.f = Prep.makeFollower(B.toks, B.mine, pos); B.f.setManual(pacerManual());
+        B.toks = Prep.tokens(c); B.mine = B.toks.map(t => isMine(t, c)); const pos = B.f.pos; B.f = Prep.makeFollower(B.toks, B.mine, pos); B.f.setManual(pacerManual()); B.f.setTight(pacerTight());
         Store.saveBook(B.book); bookCounts(); renderStats();
       });
       return;

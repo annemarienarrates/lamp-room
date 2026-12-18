@@ -185,7 +185,7 @@
     refreshReaders();
   }
   function refreshReaders() {
-    const pos = B.f.pos; B.toks = Prep.tokens(B.chap); B.mine = B.toks.map(t => isMine(t, B.chap)); B.f = Prep.makeFollower(B.toks, B.mine, pos); B.f.setManual(pacerManual());
+    const pos = B.f.pos; B.toks = Prep.tokens(B.chap); B.mine = B.toks.map(t => isMine(t, B.chap)); B.f = Prep.makeFollower(B.toks, B.mine, pos); B.f.setManual(pacerManual()); B.f.setTight(pacerTight());
     B.runsCache = null; const wrap = $("#ms-wrap"), top = wrap ? wrap.scrollTop : 0;
     Store.saveBook(B.book); renderManuscript(); if (wrap) wrap.scrollTop = top; renderSide(); renderStats();
   }
@@ -196,7 +196,7 @@
     let part = "n";
     if (who !== "__n") { part = Object.keys(parts).find(k => k !== "n" && parts[k] === who); if (!part) { part = "r:" + who; parts[part] = who; } }
     Prep.setPart(B.chap, from, to, part);
-    const pos = B.f.pos; B.toks = Prep.tokens(B.chap); B.mine = B.toks.map(t => isMine(t, B.chap)); B.f = Prep.makeFollower(B.toks, B.mine, pos); B.f.setManual(pacerManual());
+    const pos = B.f.pos; B.toks = Prep.tokens(B.chap); B.mine = B.toks.map(t => isMine(t, B.chap)); B.f = Prep.makeFollower(B.toks, B.mine, pos); B.f.setManual(pacerManual()); B.f.setTight(pacerTight());
     // stay where you are on the page (R, or recording, brings you back to your line)
     const wrap = $("#ms-wrap"), top = wrap ? wrap.scrollTop : 0;
     Store.saveBook(B.book); bookCounts(); B.holdScroll = true; try { renderManuscript(); } finally { B.holdScroll = false; } if (wrap) wrap.scrollTop = top; renderStats();
