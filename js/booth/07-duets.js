@@ -290,12 +290,13 @@
         if (pieces.length !== runs.length && window.LRProof && Store.lsGet("lr-castwords") !== "0") {
           try { busyNote("Listening to your pieces…"); pairs = await matchByWords(i => render(pieces[i].a, pieces[i].b - pieces[i].a), pieces, runs.map(run => ({ run })), who); how = "words"; } catch (e) { console.warn(e); }
         }
+        const jn = pairs ? joinTails(pairs, pieces, runs.map(run => ({ run }))) : null;   // two quotes back to back, cut apart: one line
         if (!pairs) { pairs = pieces.slice(0, runs.length).map((p, i) => [i, i]); if (pieces.length !== runs.length) pieces.forEach(p => { p.check = "count off"; }); }
-        for (const [k, ri] of pairs) { const p = pieces[k]; Object.assign(spans[ri], { a: Math.max(p.lo + 0.03, p.a - 0.12), b: Math.min(p.hi - 0.03, p.b + 0.2), cut: true, guess: false, check: p.check }); }
+        for (const [k, ri] of pairs) { const p = pieces[k], q = pieces[(jn && jn.joined.get(k)) ?? k]; Object.assign(spans[ri], { a: Math.max(p.lo + 0.03, p.a - 0.12), b: Math.min(q.hi - 0.03, q.b + 0.2), cut: true, guess: false, check: p.check }); }
         // pieces no line took (a stray bit, a take the listener missed): sent as spares, with where they fall, so the lead
         // can hear them next to a line that didn't arrive instead of asking for a pickup
         const byPiece = pairs.slice().sort((p, q) => p[0] - q[0]);
-        pieces.forEach((p, k) => { if (pairs.some(q => q[0] === k)) return; const pr = byPiece.filter(q => q[0] < k).pop(), nx = byPiece.find(q => q[0] > k);
+        pieces.forEach((p, k) => { if (pairs.some(q => q[0] === k) || (jn && jn.used.has(k))) return; const pr = byPiece.filter(q => q[0] < k).pop(), nx = byPiece.find(q => q[0] > k);
           spares.push({ a: Math.max(p.lo + 0.03, p.a - 0.12), b: Math.min(p.hi - 0.03, p.b + 0.2), prevFrom: pr ? runs[pr[1]].from : null, nextFrom: nx ? runs[nx[1]].from : null }); });
       }
       // a line far too short for its words can't be that line (the splice check's own rule)

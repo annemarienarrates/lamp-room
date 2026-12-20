@@ -2230,12 +2230,13 @@
         if (pieces.length !== runs.length && window.LRProof && Store.lsGet("lr-castwords") !== "0") {
           try { busyNote("Listening to your pieces…"); pairs = await matchByWords(i => render(pieces[i].a, pieces[i].b - pieces[i].a), pieces, runs.map(run => ({ run })), who); how = "words"; } catch (e) { console.warn(e); }
         }
+        const jn = pairs ? joinTails(pairs, pieces, runs.map(run => ({ run }))) : null;   // two quotes back to back, cut apart: one line
         if (!pairs) { pairs = pieces.slice(0, runs.length).map((p, i) => [i, i]); if (pieces.length !== runs.length) pieces.forEach(p => { p.check = "count off"; }); }
-        for (const [k, ri] of pairs) { const p = pieces[k]; Object.assign(spans[ri], { a: Math.max(p.lo + 0.03, p.a - 0.12), b: Math.min(p.hi - 0.03, p.b + 0.2), cut: true, guess: false, check: p.check }); }
+        for (const [k, ri] of pairs) { const p = pieces[k], q = pieces[(jn && jn.joined.get(k)) ?? k]; Object.assign(spans[ri], { a: Math.max(p.lo + 0.03, p.a - 0.12), b: Math.min(q.hi - 0.03, q.b + 0.2), cut: true, guess: false, check: p.check }); }
         // pieces no line took (a stray bit, a take the listener missed): sent as spares, with where they fall, so the lead
         // can hear them next to a line that didn't arrive instead of asking for a pickup
         const byPiece = pairs.slice().sort((p, q) => p[0] - q[0]);
-        pieces.forEach((p, k) => { if (pairs.some(q => q[0] === k)) return; const pr = byPiece.filter(q => q[0] < k).pop(), nx = byPiece.find(q => q[0] > k);
+        pieces.forEach((p, k) => { if (pairs.some(q => q[0] === k) || (jn && jn.used.has(k))) return; const pr = byPiece.filter(q => q[0] < k).pop(), nx = byPiece.find(q => q[0] > k);
           spares.push({ a: Math.max(p.lo + 0.03, p.a - 0.12), b: Math.min(p.hi - 0.03, p.b + 0.2), prevFrom: pr ? runs[pr[1]].from : null, nextFrom: nx ? runs[nx[1]].from : null }); });
       }
       // a line far too short for its words can't be that line (the splice check's own rule)
@@ -4049,14 +4050,15 @@
         try { pairs = await matchByWords(i => x.slice(Math.round(segs[i].a * LRAudio.RATE), Math.round(segs[i].b * LRAudio.RATE)), segs, targets, r); byWords = true; }
         catch (e) { console.warn(e); toast("Couldn't listen to the file (" + e.message + "), so lines were matched in order."); }
       }
+      const jn = byWords ? joinTails(pairs, segs, targets) : null;
       if (!pairs) pairs = segs.slice(0, targets.length).map((s, i) => [i, i]);
       const missing = targets.filter((t, j) => !pairs.some(p => p[1] === j));
       for (const t of targets) { const a = t.c === B.chap ? B.audio : (t.c.audio = t.c.audio || {}, t.c.audio[B.readingAs] = T().normalize(t.c.audio[B.readingAs])); const du = a.duet = a.duet || {}, rec = du[r] = du[r] || { lines: [] }; rec.missing = (rec.missing || []).filter(f => f !== t.run.from); }
       for (const t of missing) { const a = t.c === B.chap ? B.audio : t.c.audio[B.readingAs]; a.duet[r].missing.push(t.run.from); }
       const n = pairs.length;
       for (let k = 0; k < n; k++) {
-        const [si, ti0] = pairs[k], i = k;
-        const { ci, c, run } = targets[ti0], s = segs[si], d = await Store.chapterAudioDir(B.book, c);
+        const [si, ti0] = pairs[k], i = k, end = jn && jn.joined.get(si);
+        const { ci, c, run } = targets[ti0], s = end != null ? { a: segs[si].a, b: segs[end].b, check: segs[si].check } : segs[si], d = await Store.chapterAudioDir(B.book, c);
         const name = "co-" + r.replace(/[^\w-]+/g, "") + "-" + stamp + "-" + String(i + 1).padStart(3, "0") + ".wav";
         const L0 = x.length / LRAudio.RATE, hin = Math.min(0.5, s.a), hout = Math.min(0.5, L0 - s.b);
         await writeSeg(d, name, x, s.a - Math.max(0, hin), s.b + Math.max(0, hout)); const dur = s.b - s.a;
@@ -4071,7 +4073,7 @@
       // heard next to them (and used) before anyone asks for a pickup
       const byPiece = pairs.slice().sort((p, q) => p[0] - q[0]), spares = {};
       for (let si = 0; si < segs.length; si++) {
-        if (pairs.some(p => p[0] === si)) continue;
+        if (pairs.some(p => p[0] === si) || (jn && jn.used.has(si))) continue;
         const pr = byPiece.filter(p => p[0] < si).pop(), nx = byPiece.find(p => p[0] > si), home = targets[(pr || nx || [0, 0])[1]];
         if (!home) continue;
         const s = segs[si], d = await Store.chapterAudioDir(B.book, home.c), name = "co-" + r.replace(/[^\w-]+/g, "") + "-" + stamp + "-spare-" + String(si + 1).padStart(3, "0") + ".wav";
@@ -4103,7 +4105,40 @@
     for (let i = 1; i <= S; i++) for (let j = 1; j <= N; j++) { const v = sc[i - 1][j - 1]; F[i][j] = Math.max(F[i - 1][j], F[i][j - 1], v >= 0.45 ? F[i - 1][j - 1] + v + i * 1e-4 : -1); }
     const pairs = []; let i = S, j = N;
     while (i > 0 && j > 0) { const v = sc[i - 1][j - 1]; if (v >= 0.45 && Math.abs(F[i][j] - (F[i - 1][j - 1] + v + i * 1e-4)) < 1e-9) { pairs.push([i - 1, j - 1]); i--; j--; } else if (F[i][j] === F[i - 1][j]) i--; else j--; }
-    return pairs.reverse();
+    pairs.reverse(); pairs.heard = heard; pairs.words = words;
+    return pairs;
+  }
+  // One "line" is everything a reader says until someone else speaks, so two quotes back to back are one line. Read with a
+  // pause (or a click) between them, they arrive as two pieces, and only the first was matched. The pieces straight after a
+  // line's piece, before the next line's, join it when they finish that line: together they fit its length, and (when they
+  // were listened to) the extra piece's words are the rest of the line, not the same words again (a retake), and not
+  // the next line's. Returns { joined: piece → last piece of its line, used: every piece a line took }.
+  function joinTails(pairs, segs, targets) {
+    const dur = i => segs[i].b - segs[i].a, nw = j => targets[j].run.text.split(/\s+/).filter(Boolean).length;
+    const rates = pairs.map(([si, j]) => nw(j) / Math.max(0.3, dur(si))).filter(v => v > 0.8 && v < 6).sort((a, b) => a - b);
+    const wps = rates.length ? Math.max(1.5, Math.min(4, rates[Math.floor(rates.length / 2)])) : 2.4;
+    const H = pairs.heard, W = pairs.words, used = new Set(pairs.map(p => p[0])), joined = new Map();
+    const by = pairs.slice().sort((p, q) => p[0] - q[0]);
+    by.forEach(([si, j], k) => {
+      const stop = k + 1 < by.length ? by[k + 1][0] : segs.length, want = nw(j) / wps;
+      let total = dur(si), last = si, upTo = H && W ? Math.max(-1, ...LRProof.matches(W[j], H[si]).map(m => m.i)) : -1;
+      if (total >= want * 0.8) return;                                   // the line's piece is already long enough
+      for (let t = si + 1; t < stop && !used.has(t); t++) {
+        if (segs[t].a - segs[last].b > 4) break;                         // a long gap: a separate take, not the rest of the line
+        if (total + dur(t) > want * (H ? 1.5 : 1.3)) break;              // too long together: a retake, or more than this line
+        if (H && W) {
+          const h = H[t]; if (h.length < 2) break;
+          const m = LRProof.matches(W[j], h), fit = m.length / h.length;
+          if (fit < 0.6 || Math.min(...m.map(z => z.i)) < upTo - 1) break;       // not this line's words, or the same words again
+          const nx = by[k + 1] && W[by[k + 1][1]]; if (nx && LRProof.matches(nx, h).length > m.length) break;   // the next line's
+          upTo = Math.max(upTo, ...m.map(z => z.i));
+        }
+        total += dur(t); last = t; used.add(t);
+        if (total >= want * 0.8) break;
+      }
+      if (last !== si) joined.set(si, last);
+    });
+    return { joined, used };
   }
   async function markMissing(r) {
     const runs = theirRuns().filter(x => x.r === r && ((duetData()[r] || {}).missing || []).includes(x.from) && !lineFor(x));
@@ -4159,12 +4194,13 @@
       if (window.LRProof && Store.lsGet("lr-castwords") !== "0") {
         try { pairs = await matchByWords(i => x.slice(Math.round(segs[i].a * R), Math.round(segs[i].b * R)), segs, targets, B.readingAs); } catch (e) { console.warn(e); toast("Couldn't listen to the file (" + e.message + "), so lines were matched in order."); }
       }
+      const jn = pairs ? joinTails(pairs, segs, targets) : null;
       if (!pairs) pairs = segs.slice(0, targets.length).map((s, i) => [i, i]);
       pairs.sort((p, q) => p[1] - q[1]);
       const d = await Store.chapterAudioDir(B.book, B.chap), stamp = Date.now().toString(36), clips = [], anchors = [];
       let at = 0.5, last = -1;
       for (let k = 0; k < pairs.length; k++) {
-        const [si, ti] = pairs[k], s = segs[si], run = targets[ti].run, h0 = Math.min(0.15, s.a), h1 = Math.min(0.15, L0 - s.b);
+        const [si, ti] = pairs[k], end = jn && jn.joined.get(si), s = end != null ? { a: segs[si].a, b: segs[end].b } : segs[si], run = targets[ti].run, h0 = Math.min(0.15, s.a), h1 = Math.min(0.15, L0 - s.b);
         busyNote("Placing your lines… " + (k + 1) + " / " + pairs.length);
         const piece = x.slice(Math.round((s.a - h0) * R), Math.round((s.b + h1) * R)), name = "imp-" + stamp + "-" + String(k + 1).padStart(3, "0") + ".wav";
         const w = await LRAudio.WavWriter.create(d, name, R); w.push(piece); await w.close();
