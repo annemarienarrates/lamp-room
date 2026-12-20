@@ -1,8 +1,8 @@
 # ✂ marks decide the cuts (made-up duet, a synthetic read): Jack reads each of his lines as a burst of sound, with a
 # flub before line 2 and an extra ✂ mark between the flub and the retake, and a ✂ after every line but the last one
 # has none (it ends at the end of the recording). One piece more than lines, so the pieces are matched by their words
-# (listening faked): line 2 gets the retake, not the flub. With the extra mark gone (as many pieces as lines) they go in
-# order without listening; with listening off and the count off, in order and marked "check". Anne's Re-splice, with nothing new sent, says so
+# (listening faked): line 2 gets the retake, not the flub. With the extra mark gone (as many pieces as lines, and word
+# timing agreeing) they go in order without listening; with listening off and the count off, word timing places them. Anne's Re-splice, with nothing new sent, says so
 # instead of splicing the same audio again; after Jack sends again, it swaps the new cuts in, even when Drive has put
 # the new send's index in "lines (1).json" and the old one back under "lines.json".
 from _env import *
@@ -54,8 +54,9 @@ async def main():
     # listening off and one piece too many: in order, every line marked check
     await pg.evaluate("(()=>{Booth.state.audio.markers=window._mk; Store.lsSet ? Store.lsSet('lr-castwords','0') : localStorage.setItem('lr-castwords','0');})()")
     await pg.evaluate("Booth._test.sendLines()"); await pg.wait_for_function("!Booth.state.busy", timeout=60000); await pg.wait_for_timeout(300)
-    s3 = await pg.evaluate("[Booth.state.sent.how, (Booth.state.sent.checks||[]).length]"); print("no listening, count off:", s3)
-    if s3[0] != "order" or s3[1] != n: ERR.append("without listening and with the count off, the lines go in order, each marked check")
+    s3 = await pg.evaluate("[Booth.state.sent.how, Booth.state.sent.n]"); print("no listening, count off:", s3)
+    pk3 = await pg.evaluate("""(async()=>{ const d=await Store.duetDir(Booth.state.book, Booth.state.chap, 'Jack', false); return JSON.parse(await (await (await d.getFileHandle('lines.json')).getFile()).text()).lines.map(l=>+(l.dur).toFixed(2)); })()""")
+    if s3[0] != "timing" or s3[1] != n or not (pk3[1] > 0.95): ERR.append("without listening and with the count off, word timing places each line (line 2 gets its retake, not the flub)")
     await pg.evaluate("(()=>{ Store.lsSet ? Store.lsSet('lr-castwords','1') : localStorage.setItem('lr-castwords','1'); })()")
     await pg.evaluate("""(()=>{ const R=Booth._test.myRuns(); window._n=0; LRProof._mock = async ()=>{ const k=window._n++; return k===0?R[0].text:k===1?R[1].text.split(/\\s+/).slice(0,3).join(' '):R[Math.min(R.length-1,k-1)].text; }; })()""")
     await pg.evaluate("Booth._test.sendLines()"); await pg.wait_for_function("!Booth.state.busy", timeout=60000); await pg.wait_for_timeout(300)

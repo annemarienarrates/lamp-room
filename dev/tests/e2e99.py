@@ -1,6 +1,6 @@
 # The whole book in one go (made-up duet, synthetic reads): Jack's "Send every chapter" sends each chapter he's recorded,
-# with a report; a chapter whose pieces don't match its lines and can't be listened to isn't sent in order (that would
-# shift every line after a split one), it's reported instead. Anne's "Re-splice every chapter" brings each send in,
+# with a report; a chapter whose pieces don't match its lines, can't be listened to and has no word timing isn't sent
+# in order (that would shift every line after a split one), it's reported instead. Anne's "Re-splice every chapter" brings each send in,
 # splices lines not in yet, swaps in new cuts after a re-send, and reports a line that has no recording as missing (and
 # the chapter shows it under ⚠ missing, ready to mark as a pickup).
 from _env import *
@@ -45,7 +45,8 @@ async def main():
     # the second chapter also gets a ✂ mark that makes the pieces one more than the lines; listening off: not sent
     await pg.evaluate("Store.lsSet('lr-castwords','0')")
     await pg.goto(U+f"#/booth/{bid}/{jch[1]}"); await pg.wait_for_selector("#booth-dock"); await pg.wait_for_timeout(800)
-    await pg.evaluate("(()=>{ const B=Booth.state; B.audio.markers=[{id:'c1',t:2.9,w:0,ctx:'',note:'✂ line ends',cut:true,done:true},{id:'c2',t:6.9,w:0,ctx:'',note:'✂ line ends',cut:true,done:true}]; Store.saveBook(B.book,true); })()")
+    # (and no word timing to check the marks by: follow-along was off)
+    await pg.evaluate("(()=>{ const B=Booth.state; window._an=B.audio.anchors; B.audio.anchors=[]; B.audio.markers=[{id:'c1',t:2.9,w:0,ctx:'',note:'✂ line ends',cut:true,done:true},{id:'c2',t:6.9,w:0,ctx:'',note:'✂ line ends',cut:true,done:true}]; Store.saveBook(B.book,true); })()")
     await pg.evaluate("Booth._test.bulkSend()"); await pg.wait_for_selector(".bulk-report", timeout=120000)
     rep = await pg.inner_text(".bulk-report"); print(rep)
     check("Not sent" in rep and "couldn't be listened to" in rep, "a chapter whose pieces can't be matched isn't sent in order, it's reported")
@@ -53,7 +54,7 @@ async def main():
     await pg.click(".bulk-report [data-x]")
     # fixed: no marks in that chapter; everything sends
     await pg.goto(U+f"#/booth/{bid}/{jch[1]}"); await pg.wait_for_selector("#booth-dock"); await pg.wait_for_timeout(800)
-    await pg.evaluate("(()=>{ const B=Booth.state; B.audio.markers=[]; Store.saveBook(B.book,true); })()")
+    await pg.evaluate("(()=>{ const B=Booth.state; B.audio.markers=[]; B.audio.anchors=window._an; Store.saveBook(B.book,true); })()")
     await pg.evaluate("Booth._test.bulkSend()"); await pg.wait_for_selector(".bulk-report", timeout=120000)
     rep = await pg.inner_text(".bulk-report"); print(rep)
     check("Not sent" not in rep, "both chapters sent")

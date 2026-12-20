@@ -288,18 +288,64 @@
         const bounds = [0].concat(cuts.filter(t => t > 0.05 && t < L - 0.05), [L]), pieces = [];
         const loud = (lo, hi) => { let f = Math.round(lo / 0.01), l = Math.min(E.env.length - 1, Math.round(hi / 0.01) - 1); while (f < l && E.env[f] < E.thr) f++; while (l > f && E.env[l] < E.thr) l--; return l - f < 15 ? null : [f * 0.01, (l + 1) * 0.01]; };
         for (let k = 0; k < bounds.length - 1; k++) { const s2 = loud(bounds[k], bounds[k + 1]); if (s2) pieces.push({ lo: bounds[k], hi: bounds[k + 1], a: s2[0], b: s2[1] }); }
-        let pairs = null; how = "order";
-        if (pieces.length !== runs.length && window.LRProof && Store.lsGet("lr-castwords") !== "0") {
+        // Word timing (follow-along) says roughly where each line was read. The ✂ marks cut; the timing checks them: a
+        // missed ✂ leaves two lines in one piece (split at the pause between them), and a line the listener can't make
+        // out ("Mm,") takes the piece its timing points to. A line is "not found" only with no piece and no timing.
+        // a line's reading: from the first to the last moment follow-along was inside it (a one-word line: when it moved past)
+        const tA = [], tB = [];
+        runs.forEach((x, i) => { const inRun = A.filter(p => p[1] > x.from && p[1] <= x.to + 1); if (inRun.length) { tA[i] = inRun[0][0]; tB[i] = inRun[inRun.length - 1][0]; } else { tA[i] = tB[i] = heardAt(x.from); } });
+        const mid = i => tA[i] != null && tB[i] != null ? (tA[i] + tB[i]) / 2 : null;
+        const pieceOf = t => pieces.findIndex(p => t >= p.lo && t < p.hi);
+        const timedN = runs.filter((_, i) => mid(i) != null).length;
+        const orderOK = pieces.length === runs.length && runs.every((_, i) => mid(i) == null || pieceOf(mid(i)) === i);
+        let pairs = null, jn = null; how = "order";
+        if (orderOK) pairs = pieces.map((p, i) => [i, i]);
+        else if (window.LRProof && Store.lsGet("lr-castwords") !== "0") {
           try { busyNote("Listening to your pieces…"); pairs = await matchByWords(i => render(pieces[i].a, pieces[i].b - pieces[i].a), pieces, runs.map(run => ({ run })), who); how = "words"; } catch (e) { console.warn(e); }
+          if (pairs) jn = joinTails(pairs, pieces, runs.map(run => ({ run })));   // two quotes back to back, cut apart: one line
         }
-        const jn = pairs ? joinTails(pairs, pieces, runs.map(run => ({ run }))) : null;   // two quotes back to back, cut apart: one line
-        if (!pairs && opts.bulk && pieces.length !== runs.length) { const e = new Error(pieces.length + " pieces for " + runs.length + " lines, and they couldn't be listened to"); e.skip = true; throw e; }
-        if (!pairs) { pairs = pieces.slice(0, runs.length).map((p, i) => [i, i]); if (pieces.length !== runs.length) pieces.forEach(p => { p.check = "count off"; }); }
-        for (const [k, ri] of pairs) { const p = pieces[k], q = pieces[(jn && jn.joined.get(k)) ?? k]; Object.assign(spans[ri], { a: Math.max(p.lo + 0.03, p.a - 0.12), b: Math.min(q.hi - 0.03, q.b + 0.2), cut: true, guess: false, check: p.check }); }
+        if (!pairs && timedN >= runs.length * 0.8) { pairs = []; how = "timing"; }
+        if (!pairs && opts.bulk) { const e = new Error(pieces.length + " pieces for " + runs.length + " lines, and they couldn't be listened to"); e.skip = true; throw e; }
+        if (!pairs) { pairs = pieces.slice(0, runs.length).map((p, i) => [i, i]); pieces.forEach(p => { p.check = "count off"; }); }
+        const usedP = new Set(pairs.map(z => z[0])); if (jn) jn.used.forEach(k => usedP.add(k));
+        const ends = new Map(pairs.map(([k]) => [k, (jn && jn.joined.get(k)) ?? k]));            // a line's piece → its last piece (joins)
+        const own = new Map(pairs.map(([k, ri]) => [ri, k]));
+        const setSpan = (ri, a, b, check) => Object.assign(spans[ri], { a, b, cut: true, guess: false, check });
+        for (const [k, ri] of pairs) { const p = pieces[k], q = pieces[ends.get(k)]; setSpan(ri, Math.max(p.lo + 0.03, p.a - 0.12), Math.min(q.hi - 0.03, q.b + 0.2), p.check); }
+        if (how !== "order") {
+          const overl = (i, k) => tA[i] == null || tB[i] == null || (Math.min(tA[i], tB[i]) < pieces[k].hi && Math.max(tA[i], tB[i]) > pieces[k].lo);
+          // the listener gave a line a piece nowhere near where it was read: not trusted (a retake overlaps its reading, so stays)
+          for (const [k, ri] of pairs.slice()) if (!overl(ri, k)) { own.delete(ri); spans[ri].a = spans[ri].b = null; if (!pairs.some(z => z[0] === k && own.get(z[1]) === k)) { for (let z = k; z <= ends.get(k); z++) usedP.delete(z); ends.delete(k); } }
+          const inPiece = pieces.map(() => []); runs.forEach((_, i) => { const m = mid(i); if (m == null) return; const k = pieceOf(m); if (k >= 0) inPiece[k].push(i); });
+          // the longest pause between two lines read in one piece (no pause: halfway between, and say so)
+          const splitAt = (t0, t1, lo, hi) => {
+            const f0 = Math.max(Math.round(lo / 0.01), Math.round(Math.min(t0, t1) / 0.01) - 30), f1 = Math.min(Math.round(hi / 0.01), Math.round(Math.max(t0, t1) / 0.01) + 30);
+            let best = null, run0 = -1; for (let f = f0; f <= f1 + 1; f++) { const q = f <= f1 && E.env[f] < E.thr; if (q && run0 < 0) run0 = f; if (!q && run0 >= 0) { if (!best || f - run0 > best[1] - best[0]) best = [run0, f]; run0 = -1; } }
+            return best && best[1] - best[0] >= 10 ? { t: (best[0] + best[1]) / 2 * 0.01 } : { t: Math.max(lo, Math.min(hi, (t0 + t1) / 2)), none: true };
+          };
+          pieces.forEach((p, k) => {
+            const orphans = inPiece[k].filter(i => !own.has(i)); if (!orphans.length) return;
+            // the piece is a later part of another line (a join): that line ends before it, and the piece is free
+            for (const [k0, last] of ends) if (k0 < k && last >= k) { const ri = pairs.find(z => z[0] === k0)[1]; if (own.get(ri) !== k0) continue; spans[ri].b = Math.min(pieces[k - 1].hi - 0.03, pieces[k - 1].b + 0.2); ends.set(k0, k - 1); for (let z = k; z <= last; z++) usedP.delete(z); }
+            const holders = pairs.filter(z => z[0] === k && own.get(z[1]) === k).map(z => z[1]);
+            const group = [...new Set(holders.concat(orphans))].sort((x, y) => runs[x].from - runs[y].from);
+            let lo = p.lo;
+            group.forEach((ri, g) => {
+              const nx = group[g + 1], cut2 = nx != null ? splitAt(tB[ri] != null ? tB[ri] : mid(ri), tA[nx] != null ? tA[nx] : mid(nx), lo, p.hi) : { t: p.hi };
+              const s2 = loud(lo, cut2.t);
+              if (s2) { setSpan(ri, Math.max(lo + 0.02, s2[0] - 0.12), Math.min(cut2.t - 0.02, s2[1] + 0.2), cut2.none || (g && group[g - 1] != null && spans[group[g - 1]].noPause) ? "split by word timing (no pause between lines)" : undefined); own.set(ri, k); }
+              if (cut2.none) spans[ri].noPause = true;
+              lo = cut2.t;
+            });
+            usedP.add(k);
+          });
+        }
+        // a line no piece belongs to isn't guessed at: it's reported as not found
+        runs.forEach((_, i) => { if (!own.has(i)) { spans[i].a = null; spans[i].b = null; } });
         // pieces no line took (a stray bit, a take the listener missed): sent as spares, with where they fall, so the lead
         // can hear them next to a line that didn't arrive instead of asking for a pickup
-        const byPiece = pairs.slice().sort((p, q) => p[0] - q[0]);
-        pieces.forEach((p, k) => { if (pairs.some(q => q[0] === k) || (jn && jn.used.has(k))) return; const pr = byPiece.filter(q => q[0] < k).pop(), nx = byPiece.find(q => q[0] > k);
+        const byPiece = [...own].map(([ri, k]) => [k, ri]).sort((p, q) => p[0] - q[0]);
+        pieces.forEach((p, k) => { if (usedP.has(k)) return; const pr = byPiece.filter(q => q[0] < k).pop(), nx = byPiece.find(q => q[0] > k);
           spares.push({ a: Math.max(p.lo + 0.03, p.a - 0.12), b: Math.min(p.hi - 0.03, p.b + 0.2), prevFrom: pr ? runs[pr[1]].from : null, nextFrom: nx ? runs[nx[1]].from : null }); });
       }
       // a line far too short for its words can't be that line (the splice check's own rule)
