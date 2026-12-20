@@ -55,6 +55,12 @@ async def main():
     check(d["l1"] and abs(d["l1"] - w1/2.5) < 1.0, "line 2 is its own full take, not joined to the stumble before it")
     check(d["lines"] == info["runs"], "every line arrived")
     check(len(d["spare"]) == 1 and d["spare"][0] < 2.0, "only the stumble is left over as an unused piece")
+    # the unused pieces fold away, and stay folded
+    await pg.evaluate("Booth.state.side=null; Booth.state.tab='duet'; Booth._test.act('tools')"); await pg.wait_for_timeout(500)
+    check(await pg.evaluate("!!document.querySelector('details[data-fold=spares][open]')"), "the unused pieces show, open")
+    await pg.click("details[data-fold=spares] > summary"); await pg.wait_for_timeout(200)
+    await pg.evaluate("Booth._test.renderSide()"); await pg.wait_for_timeout(200)
+    check(await pg.evaluate("!!document.querySelector('details[data-fold=spares]') && !document.querySelector('details[data-fold=spares][open]')"), "folded away, they stay folded when the panel redraws")
     print("ERRORS:", errs); check(not errs, "no page errors")
     await b.close()
 asyncio.run(main()); srv.terminate()

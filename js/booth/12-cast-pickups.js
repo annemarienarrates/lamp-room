@@ -489,7 +489,8 @@
     const mine = pkMine().filter(q => q.status !== "cancelled");
     if (mine.length) {
       const by = {}; mine.forEach(q => (by[q.to] = by[q.to] || []).push(q));
-      h += `<div class="bd-sec pk-sec"><b>Asked of others</b>` + Object.keys(by).map(r => {
+      const waitingAll = mine.filter(q => q.status === "open" && !Store.pickupReply(B.book, q)).length;
+      h += `<div class="bd-sec pk-sec"><details class="fold" data-fold="pkothers" ${foldOpen("pkothers") ? "open" : ""}><summary><b>Asked of others</b> <span class="muted">· ${waitingAll ? waitingAll + " waiting" : "nothing waiting"}</span></summary>` + Object.keys(by).map(r => {
         const qs = by[r].sort((a, b) => chIndex(a.chapterId) - chIndex(b.chapterId) || a.w0 - b.w0), waiting = qs.filter(q => q.status === "open" && !Store.pickupReply(B.book, q)).length;
         return `<div class="pk-who"><b>${esc(nm(r))}</b> <span class="muted">${waiting ? waiting + " waiting" : "nothing waiting"}</span>${isNarrator(r) ? "" : `<div class="fx-chips"><button class="stu-btn" data-p="pkcopy:${esc(r)}" ${waiting ? "" : "disabled"}>📋 Copy the list</button><button class="stu-btn" data-p="pkdrop:${esc(r)}" ${dis} ${waiting ? "" : "disabled"}>🎧 Drop in their pickups…</button></div>`}</div>` +
           qs.map(q => { const rep = Store.pickupReply(B.book, q), here = q.chapterId === B.chap.id, st = q.status === "in" ? "in" : rep ? "arrived" : "waiting";
@@ -497,7 +498,7 @@
             const at = st === "in" && here ? pkClipOf(q) : null, lost = st === "in" && here && !at;
             return `<div class="co-line ${st === "in" && !lost ? "placed" : st === "arrived" ? "" : "slot"}"><span class="n">${lost ? "⚠" : st === "in" ? "✓" : st === "arrived" ? "⬇" : "…"}</span><span>${esc(qt(short(q.text, 14)))}<br><i>${esc(q.chapter || "")} · ${at ? "in at " + clock(at.c.at) : lost ? "<b class=\"warn-t\">not in the chapter now</b> (replaced later)" : st}${q.note ? " · “" + esc(short(q.note, 10)) + "”" : ""}</i></span>
               <span class="fx-chips">${at ? `<button class="stu-btn" data-p="pkgo:${q.id}" title="Go to it: selects it on its track and plays it in place">go</button>` : ""}${lost && rep ? `<button class="stu-btn stu-rec" data-p="pkagain:${q.id}" ${dis}>Put in again</button>` : ""}${rep ? audBtn("pk:" + q.id, `data-p="pkplay:${q.id}"`, "Listen") : ""}${st === "arrived" ? (here ? `<button class="stu-btn stu-rec" data-p="pkin" ${dis}>Put in</button>` : `<button class="stu-btn" data-ci="${chIndex(q.chapterId)}" title="Open that chapter: it goes in">go</button>`) : ""}${q.status === "open" ? `<button class="stu-btn" data-p="pkcancel:${q.id}" title="Never mind">✕</button>` : ""}</span></div>`; }).join("");
-      }).join("") + `</div>`;
+      }).join("") + `</details></div>`;
     }
     return h;
   }

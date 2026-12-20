@@ -831,10 +831,10 @@ body.booth-on #presence { top: 8px; }
 .head-x:hover { opacity: 1; color: var(--ink); }
 .pk-fx { display: flex; align-items: center; gap: 8px; margin: 8px 0 2px; font-size: 13px; color: var(--muted); } .pk-fx select { flex: 1; }
 /* Collaborate: folded line lists and the More… options */
-.co-list > summary, .co-more > summary { cursor: pointer; list-style: none; }
-.co-list > summary::-webkit-details-marker, .co-more > summary::-webkit-details-marker { display: none; }
-.co-list > summary::before { content: "▸ "; color: var(--muted); } .co-list[open] > summary::before { content: "▾ "; }
-.co-list[open] > summary { margin-bottom: 6px; }
+.co-list > summary, .co-more > summary, .fold > summary { cursor: pointer; list-style: none; }
+.co-list > summary::-webkit-details-marker, .co-more > summary::-webkit-details-marker, .fold > summary::-webkit-details-marker { display: none; }
+.co-list > summary::before, .fold > summary::before { content: "▸ "; color: var(--muted); } .co-list[open] > summary::before, .fold[open] > summary::before { content: "▾ "; }
+.co-list[open] > summary, .fold[open] > summary { margin-bottom: 6px; }
 .co-more { margin-top: 6px; } .co-more > summary { font-size: 12px; color: var(--muted); }
 .co-more > summary:hover { color: var(--ink); }
 

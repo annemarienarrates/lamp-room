@@ -2443,10 +2443,10 @@
   function sparesHtml(r, dis) {
     const d = duetData()[r], sp = (d && d.spare) || []; if (!sp.length) return "";
     const runs = theirRuns(), txt = f => { const x = runs.find(z => z.r === r && z.from === f); return x ? "“" + short(x.text, 5) + "”" : null; }, tg = spareTargets(r);
-    return `<div class="bd-sec"><b>🧩 ${sp.length} unused piece${sp.length === 1 ? "" : "s"} from ${esc(nm(r))}'s recording</b><div class="stu-note">Stretches no line took. Listen; put the playhead where one goes and <b>Place</b> it (it snaps to the pause), or make it a line their recording didn't have.</div>
+    return `<div class="bd-sec"><details class="fold" data-fold="spares" ${foldOpen("spares") ? "open" : ""}><summary><b>🧩 ${sp.length} unused piece${sp.length === 1 ? "" : "s"} from ${esc(nm(r))}'s recording</b></summary><div class="stu-note">Stretches no line took. Listen; put the playhead where one goes and <b>Place</b> it (it snaps to the pause), or make it a line their recording didn't have.</div>
       ${sp.map((z, k) => { const a = txt(z.prevFrom), b = txt(z.nextFrom);
         return `<div class="co-line"><span class="n">🧩</span><span>${z.dur.toFixed(1)} s<br><i>${a && b ? "between " + esc(a) + " and " + esc(b) : a ? "after " + esc(a) : b ? "before " + esc(b) : "in their recording"}</i></span>
-          <span class="fx-chips">${audBtn("sp:" + r + ":" + k, `data-p="spplay:${esc(r)}:${k}"`, "Listen")}<button class="stu-btn" data-p="spplace:${esc(r)}:${k}" ${dis} title="Put it on ${esc(nm(r))}'s track at the playhead">Place</button>${tg.length ? `<select class="stu-in" data-spuse="${esc(r)}:${k}" ${dis}><option value="">Use as line…</option>${tg.map(([x, i]) => `<option value="${i}">${i + 1}. ${esc(short(x.text, 6))}</option>`).join("")}</select>` : ""}</span></div>`; }).join("")}</div>`;
+          <span class="fx-chips">${audBtn("sp:" + r + ":" + k, `data-p="spplay:${esc(r)}:${k}"`, "Listen")}<button class="stu-btn" data-p="spplace:${esc(r)}:${k}" ${dis} title="Put it on ${esc(nm(r))}'s track at the playhead">Place</button>${tg.length ? `<select class="stu-in" data-spuse="${esc(r)}:${k}" ${dis}><option value="">Use as line…</option>${tg.map(([x, i]) => `<option value="${i}">${i + 1}. ${esc(short(x.text, 6))}</option>`).join("")}</select>` : ""}</span></div>`; }).join("")}</details></div>`;
   }
   // placed lines whose newest version (from a re-send) isn't the one in the chapter
   // a send you've already swapped in (or chosen to keep yours over) stays quiet until a newer one arrives
@@ -2594,7 +2594,9 @@
 
   // the long line lists fold away (open or closed, remembered per person)
   const coListOpen = () => Store.lsGet("lr-colist") === "1";
-  document.addEventListener("toggle", e => { const t = e.target; if (t && t.matches && t.matches("[data-colist]")) Store.lsSet("lr-colist", t.open ? "1" : "0"); if (t && t.matches && t.matches("[data-spcheck]")) Store.lsSet("lr-spcheck", t.open ? "1" : "0"); }, true);
+  // sections you can fold away (each remembered per person): data-fold="name", open unless you folded it
+  const foldOpen = k => Store.lsGet("lr-fold-" + k) !== "0";
+  document.addEventListener("toggle", e => { const t = e.target; if (t && t.matches && t.matches("[data-fold]")) Store.lsSet("lr-fold-" + t.dataset.fold, t.open ? "1" : "0"); if (t && t.matches && t.matches("[data-colist]")) Store.lsSet("lr-colist", t.open ? "1" : "0"); if (t && t.matches && t.matches("[data-spcheck]")) Store.lsSet("lr-spcheck", t.open ? "1" : "0"); }, true);
   function duetTabHtml() {
     const dis = B.rec || B.busy ? "disabled" : "";
     if (!amLead()) {
@@ -4426,7 +4428,8 @@
     const mine = pkMine().filter(q => q.status !== "cancelled");
     if (mine.length) {
       const by = {}; mine.forEach(q => (by[q.to] = by[q.to] || []).push(q));
-      h += `<div class="bd-sec pk-sec"><b>Asked of others</b>` + Object.keys(by).map(r => {
+      const waitingAll = mine.filter(q => q.status === "open" && !Store.pickupReply(B.book, q)).length;
+      h += `<div class="bd-sec pk-sec"><details class="fold" data-fold="pkothers" ${foldOpen("pkothers") ? "open" : ""}><summary><b>Asked of others</b> <span class="muted">· ${waitingAll ? waitingAll + " waiting" : "nothing waiting"}</span></summary>` + Object.keys(by).map(r => {
         const qs = by[r].sort((a, b) => chIndex(a.chapterId) - chIndex(b.chapterId) || a.w0 - b.w0), waiting = qs.filter(q => q.status === "open" && !Store.pickupReply(B.book, q)).length;
         return `<div class="pk-who"><b>${esc(nm(r))}</b> <span class="muted">${waiting ? waiting + " waiting" : "nothing waiting"}</span>${isNarrator(r) ? "" : `<div class="fx-chips"><button class="stu-btn" data-p="pkcopy:${esc(r)}" ${waiting ? "" : "disabled"}>📋 Copy the list</button><button class="stu-btn" data-p="pkdrop:${esc(r)}" ${dis} ${waiting ? "" : "disabled"}>🎧 Drop in their pickups…</button></div>`}</div>` +
           qs.map(q => { const rep = Store.pickupReply(B.book, q), here = q.chapterId === B.chap.id, st = q.status === "in" ? "in" : rep ? "arrived" : "waiting";
@@ -4434,7 +4437,7 @@
             const at = st === "in" && here ? pkClipOf(q) : null, lost = st === "in" && here && !at;
             return `<div class="co-line ${st === "in" && !lost ? "placed" : st === "arrived" ? "" : "slot"}"><span class="n">${lost ? "⚠" : st === "in" ? "✓" : st === "arrived" ? "⬇" : "…"}</span><span>${esc(qt(short(q.text, 14)))}<br><i>${esc(q.chapter || "")} · ${at ? "in at " + clock(at.c.at) : lost ? "<b class=\"warn-t\">not in the chapter now</b> (replaced later)" : st}${q.note ? " · “" + esc(short(q.note, 10)) + "”" : ""}</i></span>
               <span class="fx-chips">${at ? `<button class="stu-btn" data-p="pkgo:${q.id}" title="Go to it: selects it on its track and plays it in place">go</button>` : ""}${lost && rep ? `<button class="stu-btn stu-rec" data-p="pkagain:${q.id}" ${dis}>Put in again</button>` : ""}${rep ? audBtn("pk:" + q.id, `data-p="pkplay:${q.id}"`, "Listen") : ""}${st === "arrived" ? (here ? `<button class="stu-btn stu-rec" data-p="pkin" ${dis}>Put in</button>` : `<button class="stu-btn" data-ci="${chIndex(q.chapterId)}" title="Open that chapter: it goes in">go</button>`) : ""}${q.status === "open" ? `<button class="stu-btn" data-p="pkcancel:${q.id}" title="Never mind">✕</button>` : ""}</span></div>`; }).join("");
-      }).join("") + `</div>`;
+      }).join("") + `</details></div>`;
     }
     return h;
   }

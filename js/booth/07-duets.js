@@ -531,10 +531,10 @@
   function sparesHtml(r, dis) {
     const d = duetData()[r], sp = (d && d.spare) || []; if (!sp.length) return "";
     const runs = theirRuns(), txt = f => { const x = runs.find(z => z.r === r && z.from === f); return x ? "“" + short(x.text, 5) + "”" : null; }, tg = spareTargets(r);
-    return `<div class="bd-sec"><b>🧩 ${sp.length} unused piece${sp.length === 1 ? "" : "s"} from ${esc(nm(r))}'s recording</b><div class="stu-note">Stretches no line took. Listen; put the playhead where one goes and <b>Place</b> it (it snaps to the pause), or make it a line their recording didn't have.</div>
+    return `<div class="bd-sec"><details class="fold" data-fold="spares" ${foldOpen("spares") ? "open" : ""}><summary><b>🧩 ${sp.length} unused piece${sp.length === 1 ? "" : "s"} from ${esc(nm(r))}'s recording</b></summary><div class="stu-note">Stretches no line took. Listen; put the playhead where one goes and <b>Place</b> it (it snaps to the pause), or make it a line their recording didn't have.</div>
       ${sp.map((z, k) => { const a = txt(z.prevFrom), b = txt(z.nextFrom);
         return `<div class="co-line"><span class="n">🧩</span><span>${z.dur.toFixed(1)} s<br><i>${a && b ? "between " + esc(a) + " and " + esc(b) : a ? "after " + esc(a) : b ? "before " + esc(b) : "in their recording"}</i></span>
-          <span class="fx-chips">${audBtn("sp:" + r + ":" + k, `data-p="spplay:${esc(r)}:${k}"`, "Listen")}<button class="stu-btn" data-p="spplace:${esc(r)}:${k}" ${dis} title="Put it on ${esc(nm(r))}'s track at the playhead">Place</button>${tg.length ? `<select class="stu-in" data-spuse="${esc(r)}:${k}" ${dis}><option value="">Use as line…</option>${tg.map(([x, i]) => `<option value="${i}">${i + 1}. ${esc(short(x.text, 6))}</option>`).join("")}</select>` : ""}</span></div>`; }).join("")}</div>`;
+          <span class="fx-chips">${audBtn("sp:" + r + ":" + k, `data-p="spplay:${esc(r)}:${k}"`, "Listen")}<button class="stu-btn" data-p="spplace:${esc(r)}:${k}" ${dis} title="Put it on ${esc(nm(r))}'s track at the playhead">Place</button>${tg.length ? `<select class="stu-in" data-spuse="${esc(r)}:${k}" ${dis}><option value="">Use as line…</option>${tg.map(([x, i]) => `<option value="${i}">${i + 1}. ${esc(short(x.text, 6))}</option>`).join("")}</select>` : ""}</span></div>`; }).join("")}</details></div>`;
   }
   // placed lines whose newest version (from a re-send) isn't the one in the chapter
   // a send you've already swapped in (or chosen to keep yours over) stays quiet until a newer one arrives
@@ -682,7 +682,9 @@
 
   // the long line lists fold away (open or closed, remembered per person)
   const coListOpen = () => Store.lsGet("lr-colist") === "1";
-  document.addEventListener("toggle", e => { const t = e.target; if (t && t.matches && t.matches("[data-colist]")) Store.lsSet("lr-colist", t.open ? "1" : "0"); if (t && t.matches && t.matches("[data-spcheck]")) Store.lsSet("lr-spcheck", t.open ? "1" : "0"); }, true);
+  // sections you can fold away (each remembered per person): data-fold="name", open unless you folded it
+  const foldOpen = k => Store.lsGet("lr-fold-" + k) !== "0";
+  document.addEventListener("toggle", e => { const t = e.target; if (t && t.matches && t.matches("[data-fold]")) Store.lsSet("lr-fold-" + t.dataset.fold, t.open ? "1" : "0"); if (t && t.matches && t.matches("[data-colist]")) Store.lsSet("lr-colist", t.open ? "1" : "0"); if (t && t.matches && t.matches("[data-spcheck]")) Store.lsSet("lr-spcheck", t.open ? "1" : "0"); }, true);
   function duetTabHtml() {
     const dis = B.rec || B.busy ? "disabled" : "";
     if (!amLead()) {
