@@ -102,6 +102,8 @@
       case "recutkeep": return keepRecut(x);
       case "newlist": return takeNewList(x);
       case "resplice": return resplice(x);
+      case "bulksend": return bulkSend();
+      case "bulkresplice": return bulkResplice();
       case "lplay": { const l = lineFor(theirRuns()[+x]); if (l) toggleAud("l:" + x, () => playLine(l, null, "l:" + x)); return; }
       case "spplay": { const d = duetData()[x], z = d && d.spare && d.spare[+y], key = "sp:" + x + ":" + y; if (z) toggleAud(key, () => playLine(z, null, key)); return; }
       case "spplace": return placeSpare(x, +y);
