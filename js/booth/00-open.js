@@ -107,7 +107,7 @@
   }
   const len = () => T().length(B.audio);
   async function dir() { return Store.chapterAudioDir(B.book, B.chap); }
-  async function mix() { return LRAudio.mixer(await dir(), B.audio, trackSet(), { tone: await toneBuf() }); }
+  async function mix() { return LRAudio.mixer(await dir(), B.audio, trackSet(), {}); }
 
   async function openChapter(ci) {
     if (B.busy === "send") { toast("Sending your lines… the chapter changes once it's done."); while (B && B.busy === "send") await new Promise(r => setTimeout(r, 200)); if (!B) return; }

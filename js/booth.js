@@ -105,7 +105,7 @@
   }
   const len = () => T().length(B.audio);
   async function dir() { return Store.chapterAudioDir(B.book, B.chap); }
-  async function mix() { return LRAudio.mixer(await dir(), B.audio, trackSet(), { tone: await toneBuf() }); }
+  async function mix() { return LRAudio.mixer(await dir(), B.audio, trackSet(), {}); }
 
   async function openChapter(ci) {
     if (B.busy === "send") { toast("Sending your lines… the chapter changes once it's done."); while (B && B.busy === "send") await new Promise(r => setTimeout(r, 200)); if (!B) return; }
@@ -270,7 +270,7 @@
     undo: ["Undo", "Ctrl+Z"], redo: ["Redo", "Ctrl+Shift+Z"], cut: ["Cut selection", "Ctrl+X"], copy: ["Copy selection", "Ctrl+C"], paste: ["Paste at the playhead (insert)", "Ctrl+V"],
     pasteOver: ["Paste over (replace)", "Ctrl+Shift+V"], del: ["Delete the selection, or the selected take", "Delete"], selAll: ["Select the whole chapter", "Ctrl+A"],
     selToStart: ["Select from the playhead to the start", "Shift+Home"], selToEnd: ["Select from the playhead to the end", "Shift+End"],
-    split: ["Split the take at the playhead", "B"], addSpace: ["Add space at the playhead (room tone if learned)", "G"], track: ["Next track", "T"], addTrack: ["Add a track", "Shift+T"],
+    split: ["Split the take at the playhead", "B"], addSpace: ["Add space at the playhead", "G"], track: ["Next track", "T"], addTrack: ["Add a track", "Shift+T"],
     smaller: ["Shorter tracks", "["], bigger: ["Taller tracks", "]"], zoomOut: ["Zoom out (time)", "-"], zoomIn: ["Zoom in (time)", "="],
     textSmaller: ["Smaller manuscript text", "Ctrl+-"], textBigger: ["Larger manuscript text", "Ctrl+="],
     nextLine: ["Jump to your next line", "ArrowDown"], prevLine: ["Back to your previous line", "ArrowUp"],
@@ -444,9 +444,6 @@
       case "takego": { const tr = B.audio.tracks[+x], c = tr && tr.clips[+y]; if (!c) return; selectTake(+x, +y); return seek(c.at); }
       case "takeplay": { const c = B.audio.tracks[+x].clips[+y]; B.sel = { a: c.at, b: c.at + c.dur }; B.track = +x; return togglePlay(true); }
       case "takedel": return deleteTake(+x, +y);
-      case "gain": return gainSel(+x);
-      case "gainReset": return gainSel(null);
-      case "acx": return acxCheck();
       case "mic": return chooseMic();
       case "send": return (async () => { await sendLines(); if (B.book.shared && await sharedH(false) && !assembled()) await sendToShared(true); })();
       case "sendcopy": return pickCopyFolder();
@@ -484,9 +481,6 @@
       case "castdrop": return castDropPick(x);
       case "fzset": return setFades(+($("#fz-in") || {}).value || 0, +($("#fz-out") || {}).value || 0);
       case "fzreset": return resetGainFades();
-      case "addspace": return addSpace();
-      case "tonelearn": return learnTone();
-      case "toneplay": return playTone();
       case "pzprev": await evenPauses(true); return renderSide();
       case "pzapply": return evenPauses(false);
       case "pkrec": { const q = pkForMe().find(z => z.id === x); if (q) pickupRecorder(q); return; }
@@ -523,7 +517,6 @@
     if (t.dataset.p2 === "omatch") { Store.lsSet("lr-matchlvl", t.checked ? "1" : "0"); return; }
     if (t.dataset.dv) { const k = t.dataset.dv, d = Store.settings.duet = Object.assign({}, Store.settings.duet || {}); d[k] = k === "clean" ? t.checked : k === "vol" ? (+t.value || 0) / 100 : Math.max(0.3, +t.value || 0.8); Store.saveSettings(); if (k !== "vol" || e.type === "change") renderSide(); return; }
     if (t.dataset.pz) { const v = Math.max(0, parseFloat(t.value) || 0); setPause(t.dataset.pz, v); B.pausePreview = null; renderSide(); return; }
-    if (t.dataset.pzc === "fill") { B.book.toneFill = t.checked; Store.saveBook(B.book); return; }
     if (t.dataset.pzc === "onComplete") { setPause("onComplete", t.checked); return; }
     if (t.id === "b-as") { if (Store.settings.narrators.some(n => n.name === t.value)) return Store.setMe(t.value); return switchReader(t.value); }
     if (t.dataset.pk) { const [k, f] = t.dataset.pk.split("."); B.fxp[k][f] = t.value; saveFxp(); renderSide(); return; }
@@ -593,16 +586,8 @@
       return `<div class="alt-row"><span><b>${clock(a.a)}</b> · T${a.track + 1} · ${clock(a.len)}<br><i class="muted">${esc(txt)}</i></span><span class="fx-chips"><button class="stu-btn" data-p="altswap:${a.id}" ${dis}>🔁 Swap</button><button class="stu-btn" data-p="altdel:${a.id}" ${dis} title="Forget this kept take">✕</button></span></div>`; }).join("");
     return h + `</div>`;
   }
-  function levelsTabHtml() {
-    const dis = B.rec || B.busy ? "disabled" : "", a = B.acx && B.acx.ci === B.ci ? B.acx : null;
-    const chip = (ok, label, val) => `<span class="acx ${ok ? "ok" : "bad"}">${ok ? "✓" : "✕"} ${label} <b>${val}</b></span>`;
-    return spacingHtml() + `<div class="bd-sec"><b>Gain</b><div class="stu-note">Raises or lowers ${B.sel ? "the selection" : B.selTake ? "the selected take" : "a selection or take (select one first)"} on track ${B.track + 1}. Nothing is re-recorded or rewritten.</div>
-        <div class="fx-chips">${[-6, -3, -1, 1, 3, 6].map(v => `<button class="stu-btn" data-p="gain:${v}" ${dis} ${B.sel || B.selTake ? "" : "disabled"}>${v > 0 ? "+" : ""}${v} dB</button>`).join("")}<button class="stu-btn" data-p="gainReset" ${dis} ${B.sel || B.selTake ? "" : "disabled"}>Reset</button></div></div>
-      <div class="bd-sec"><b>ACX check</b><div class="stu-note">Measures this chapter as it will export (all tracks, track sound included): loudness between −23 and −18 dB RMS, peaks at or under −3 dB, room tone at or under −60 dB.</div>
-        ${a ? `<div class="fx-chips">${chip(a.rms >= -23 && a.rms <= -18, "RMS", a.rms.toFixed(1) + " dB")}${chip(a.peak <= -3, "Peak", a.peak.toFixed(1) + " dB")}${chip(a.floor <= -60, "Noise floor", a.floor.toFixed(1) + " dB")}</div>
-          <div class="stu-note">${a.rms < -23 ? "Too quiet overall — Auphonic will level it, or raise the gain. " : a.rms > -18 ? "Louder than ACX allows on average. " : ""}${a.peak > -3 ? "Some peaks are too hot. " : ""}${a.floor > -60 ? "The room tone is noisy; check the room and gain. " : ""}${a.rms >= -23 && a.rms <= -18 && a.peak <= -3 && a.floor <= -60 ? "Passes." : ""}</div>` : ""}
-        <div class="fx-chips"><button class="stu-btn" data-p="acx" ${dis} ${len() ? "" : "disabled"}>${B.busy === "acx" ? "Checking…" : "Check this chapter"}</button></div></div>`;
-  }
+  function levelsTabHtml() { return spacingHtml(); }
+
   function micTabHtml() {
     const S = Store.settings, readers = [...new Set([B.readingAs, ...S.narrators.map(n => n.name)])];
     return `<div class="bd-sec"><b>Reading as</b><select class="stu-sel" id="b-as" ${B.rec ? "disabled" : ""}>${readers.map(nm => `<option ${nm === B.readingAs ? "selected" : ""}>${esc(nm)}</option>`).join("")}</select>
@@ -1666,10 +1651,8 @@
   // text near where we expect to be, and only the matched span is compared. (Going by follow-along's timing alone put
   // the wrong sentences side by side wherever it had drifted: whole correct sentences came back as "extra".)
   async function proofWindow(x, a, ctx, live) {
-    const b = a + x.length / LRAudio.RATE, an = ctx.anchors, mask = ctx.mask || ctx.mine;
-    let wA, wB;
-    if (ctx.seq) { wA = ctx.cur; wB = ctx.cur + 240; }                                    // the whole chapter: carry on from the last window
-    else { wA = wordAtA(an, a); wB = wordAtA(an, b); if (wA == null) wA = ctx.pos0; if (wB == null) wB = ctx.pos1 != null ? ctx.pos1 : wA + 80; wA -= 30; wB += 40; }
+    const b = a + x.length / LRAudio.RATE, an = ctx.anchors, mask = ctx.mine;
+    let wA = wordAtA(an, a), wB = wordAtA(an, b); if (wA == null) wA = ctx.pos0; if (wB == null) wB = ctx.pos1 != null ? ctx.pos1 : wA + 80; wA -= 30; wB += 40;
     const lo = Math.max(0, wA - 6), hi = Math.min(ctx.toks.length - 1, wB + 15), text = [];
     for (let i = lo; i <= hi; i++) if (mask[i]) text.push({ w: ctx.toks[i].w, i });
     if (!text.length) return 0;
@@ -1677,7 +1660,6 @@
     const m = LRProof.matches(text, hw);
     if (m.length < Math.max(3, hw.length * 0.35)) return 0;                               // couldn't tell where this is: no guesses
     const i0 = m[0].i, i1 = m[m.length - 1].i;
-    if (ctx.seq) ctx.cur = Math.max(ctx.cur, i1 - 12);
     const issues = LRProof.align(text.filter(t => t.i >= i0 && t.i <= i1), heard, proofIgnore(ctx.book))
       .filter(it => !(it.kind === "misread" && it.from !== it.to && it.text.split(" ").length > 6 && it.heard.split(" ").length > 6));   // a long mismatch is lost place, not a misread
     let n = 0;
@@ -1685,7 +1667,7 @@
       if (ctx.audio.markers.some(mk => mk.proof && mk.proof.from <= it.to && mk.proof.to >= it.from)) continue;
       const near = m.find(z => z.i >= it.from) || m[m.length - 1], t = a + (b - a) * near.h / Math.max(1, hw.length);
       const ctxTxt = ctx.toks.slice(Math.max(0, it.from - 4), it.to + 4).map(z => z.w).join(" ");
-      const who = ctx.whose ? ctx.whose(it.from) : "", pre = who ? "Proof (" + who + "'s line)" : "Proof";
+      const pre = "Proof";
       const note = it.kind === "missed" ? pre + ": skipped “" + it.text + "”" : it.kind === "extra" ? pre + ": extra “" + it.heard + "”" : pre + ": heard “" + it.heard + "” for “" + it.text + "”";
       ctx.audio.markers.push({ id: Prep.uid(), t, w: it.from, ctx: ctxTxt, note, proof: it, auto: true, done: false }); n++;
     }
@@ -1719,18 +1701,6 @@
     const open = B.audio.markers.filter(m => m.proof && !m.done && m.t >= r.start - 0.5).length;
     if (open) notice("🔎 Proof: " + open + " spot" + (open === 1 ? "" : "s") + " to check in that take, underlined in the text. Tools ▸ Pickups lists them.");
     else if (n != null) notice("🔎 Proof: that take matches your text ✓");
-  }
-  // the whole chapter as it will export: every track and every voice, against everyone's words. A flag on a co-narrator's
-  // line says whose it is. Returns the open flags.
-  async function proofChapter(onP) {
-    if (!(await ensureStudio())) return 0;
-    const clips = B.audio.tracks.flatMap(tr => tr.clips), L = len(); if (!clips.length || !L) return 0;
-    const ctx = proofCtx(null), d = await dir();
-    ctx.seq = true; ctx.cur = 0; ctx.mask = B.toks.map(() => true);
-    ctx.whose = i => { const r = Prep.readerOf(B.toks[i].part, B.chap, B.book); return r && r !== B.readingAs ? nm(r) : ""; };
-    for (let t = 0; t < L - 0.5; t += 28) { const n = Math.min(30, L - t); await proofWindow(await LRAudio.renderRange(d, clips, t, n), t, ctx, false); onP && onP(Math.min(1, (t + 30) / L)); }
-    applyProofMarks(); renderSide(); renderTransport();
-    return B.audio.markers.filter(mk => mk.proof && !mk.done).length;
   }
   function applyProofMarks() {
     const ms = $("#ms"); if (!ms) return; ms.querySelectorAll(".w.proof").forEach(e => e.classList.remove("proof")); ms.querySelectorAll(".w.pk").forEach(e => e.classList.remove("pk"));
@@ -2740,29 +2710,7 @@
     edited(); renderSide();
     notice("🗑 Take deleted" + (shared ? " (left as silence so the other tracks stay in sync)" : "") + ". Undo brings it back.");
   }
-  function gainSel(db) {
-    if (B.rec) return; let ti = B.track, a, b;
-    if (B.sel) { a = B.sel.a; b = B.sel.b; } else if (B.selTake) { const c = B.audio.tracks[B.selTake.ti].clips[B.selTake.ci]; ti = B.selTake.ti; a = c.at; b = c.at + c.dur; } else return;
-    pushUndo(); T().splitAt(B.audio, ti, a); T().splitAt(B.audio, ti, b);
-    for (const c of B.audio.tracks[ti].clips) if (c.at >= a - 1e-6 && c.at + c.dur <= b + 1e-6) { const g = db == null ? 0 : Math.max(-30, Math.min(24, (c.g || 0) + db)); if (g) c.g = g; else delete c.g; }
-    const keep = B.sel; edited(); B.sel = keep; renderTransport(); renderSide();
-    if (B.player.playing) chainChanged();
-  }
-  async function acxCheck() {
-    if (B.busy || !len()) return; B.busy = "acx"; renderSide();
-    try {
-      const render = await mix(), L = len(), R = RATE(), CH = 10, win = Math.round(R * 0.5);
-      let ss = 0, n = 0, pk = 0, wss = 0, wn = 0; const wins = [];
-      for (let t = 0; t < L; t += CH) {
-        const x = await render(t, Math.min(CH, L - t));
-        for (let i = 0; i < x.length; i++) { const v = x[i], a = v < 0 ? -v : v; ss += v * v; if (a > pk) pk = a; wss += v * v; if (++wn === win) { wins.push(Math.sqrt(wss / win)); wss = 0; wn = 0; } }
-        n += x.length; busyNote("Checking… " + Math.round(100 * Math.min(1, (t + CH) / L)) + "%");
-      }
-      const db = v => 20 * Math.log10(Math.max(v, 1e-9)), live = wins.filter(v => v > 1e-6).sort((x, y) => x - y);
-      B.acx = { ci: B.ci, rms: db(Math.sqrt(ss / Math.max(1, n))), peak: db(pk), floor: live.length ? db(live[0]) : -120 };
-    } catch (e) { toast("Check failed: " + e.message); }
-    B.busy = null; busyNote(""); renderSide();
-  }
+
 
   // ======================= who reads what: select words, pick a reader =======================
   function readersForPop() {
@@ -3203,7 +3151,6 @@
     const S = Store.settings, pat = (window.LRCredits && LRCredits.pattern(B.book)) || (S.namePattern && S.namePattern !== "{book} - {nn} - {chapter}" ? S.namePattern : "{seq}_{name}");
     const toShared = !!B.expShared; B.expShared = false;
     const st = B.exp = B.exp || { fmt: localStorage.getItem("lr-xfmt") || "wav", dest: "folder" };
-    st.proof = Store.lsGet("lr-xproof") === "1"; st.space = Store.lsGet("lr-xspace") === "1";
     const ov = document.createElement("div"); ov.className = "overlay";
     const draw = () => {
       const base = LRExport.fileName(st.pat || pat, B.book, B.chap, B.ci), ext = st.fmt === "mp3" ? ".mp3" : ".wav", aup = st.fmt === "auphonic";
@@ -3216,9 +3163,6 @@
         <label style="display:flex;margin-top:8px">Naming pattern<input id="xpat" value="${esc(st.pat || pat)}"></label>
         <p class="small muted">{book} {chapter} {title} {n} {nn} {nnn}. ${B.audio.tracks.length > 1 && !(aup && st.multi) ? "All audible tracks are mixed down at their volumes. " : ""}${!aup && st.fmt !== "mp3" && B.audio.markers.some(m => m.note) ? "Named markers are written into the WAV." : ""}</p>
         ${aup ? aupPanel(st) : ""}
-        <div class="xbefore"><div class="section-label">Before it exports</div>
-          <label class="check"><input type="checkbox" id="xproof" ${st.proof ? "checked" : ""}> 🔎 Proof the chapter: listen through all of it (every voice, spliced lines too) and flag anything misread first</label>
-          <label class="check"><input type="checkbox" id="xspace" ${st.space ? "checked" : ""}> ⏱ Even out pauses: ${pz().head} s head, ${pz().heading} s after the heading, ${pz().scene} s at scene breaks, ${pz().tail} s tail, long gaps down to ${pz().cap} s</label></div>
         <div id="xmsg"></div>
         <div class="row ${aup ? "hidden" : ""}" style="margin-top:6px"><label class="check"><input type="radio" name="xd" value="folder" ${st.dest === "folder" ? "checked" : ""}> Your exports folder for this book (Studio ▸ book ▸ exports ▸ ${esc(safeName(B.readingAs || Store.me() || "Me"))})</label><label class="check"><input type="radio" name="xd" value="choose" ${st.dest === "choose" ? "checked" : ""}> Choose where to save…</label></div>
         <div id="xprog" class="bar hidden" style="margin-top:12px"><i style="width:0;background:var(--accent)"></i></div>
@@ -3226,35 +3170,9 @@
       $$("[data-f]", ov).forEach(b => b.onclick = () => { st.fmt = b.dataset.f; localStorage.setItem("lr-xfmt", st.fmt); draw(); });
       $("#xpat", ov).onchange = e => { st.pat = e.target.value; Store.settings.namePattern = e.target.value; Store.saveSettings(); draw(); };
       $$("[name=xd]", ov).forEach(r => r.onchange = () => { st.dest = r.value; });
-      $("#xproof", ov).onchange = e => { st.proof = e.target.checked; Store.lsSet("lr-xproof", st.proof ? "1" : "0"); };
-      $("#xspace", ov).onchange = e => { st.space = e.target.checked; Store.lsSet("lr-xspace", st.space ? "1" : "0"); };
       $("[data-x]", ov).onclick = () => ov.remove();
-      $("#xgo", ov).onclick = () => before($("#xname", ov).value.trim() || base, ext, false);
+      $("#xgo", ov).onclick = () => { const name = $("#xname", ov).value.trim() || base; return st.fmt === "auphonic" ? goAuphonic(name) : go(name, ext); };
       if (aup) wireAup(st, draw);
-    };
-    // the ticks first: even the pauses, proof the chapter (and stop to review if it found anything)
-    const before = async (name, ext, anyway) => {
-      const msg = $("#xmsg", ov), bt = $("#xgo", ov), bar = $("#xprog", ov), fill = $("#xprog i", ov);
-      if (!anyway && (st.space || st.proof)) {
-        bt.disabled = true;
-        try {
-          if (st.space) { bt.textContent = "Evening out pauses…"; await evenPauses(false); }
-          if (st.proof) {
-            bt.textContent = "Proofing…"; bar.classList.remove("hidden");
-            const n = await proofChapter(p => { fill.style.width = Math.round(p * 100) + "%"; });
-            bar.classList.add("hidden"); fill.style.width = "0";
-            if (n) {
-              msg.innerHTML = `<div class="xwarn"><b>🔎 ${n} spot${n === 1 ? "" : "s"} to check</b> before this goes out. They're underlined in the text and listed in Pickups.<div class="row" style="margin-top:8px"><button class="btn primary" data-rev>Review them</button><button class="btn" data-anyway>Export anyway</button></div></div>`;
-              $("[data-rev]", msg).onclick = () => { ov.remove(); B.side = null; B.tab = "pickups"; act("tools"); };
-              $("[data-anyway]", msg).onclick = () => { msg.innerHTML = ""; before(name, ext, true); };
-              bt.disabled = false; bt.textContent = "Export " + ext.slice(1).toUpperCase(); return;
-            }
-            msg.innerHTML = `<div class="small" style="color:var(--good);margin:6px 0">🔎 Proofed: it matches your text ✓</div>`;
-          }
-        } catch (e) { toast("Couldn't finish the checks: " + e.message + ". Exporting anyway is up to you."); bt.disabled = false; bt.textContent = "Export " + ext.slice(1).toUpperCase(); return; }
-        bt.disabled = false;
-      }
-      return st.fmt === "auphonic" ? goAuphonic(name) : go(name, ext);
     };
     // ---- Auphonic: one file, or a track per reader; it comes back to Studio ▸ Mastered on its own ----
     const goAuphonic = async name => {
@@ -3273,7 +3191,7 @@
           const narr = Prep.readerOf("n", B.chap, B.book), d = await dir(), tracks = [];
           for (const r of aupReaders()) {
             const audioR = { tracks: B.audio.tracks.map((t, ti) => ({ clips: t.clips.filter(c => ownerOf(c, ti) === r) })), pad: B.audio.pad || 0, markers: [] };
-            const render = LRAudio.mixer(d, audioR, trackSet(), { tone: r === narr ? await toneBuf() : null, end: L });
+            const render = LRAudio.mixer(d, audioR, trackSet(), { end: L });
             const id = (Store.castName(B.book, r) || r).replace(/[^\w .-]+/g, "").trim() || r;
             tracks.push({ id, file: await write(render, name + " - " + id + ".flac", id), presetUuid: (st.aupBy || {})[r] || main });
           }
@@ -3478,43 +3396,8 @@
   function addSpace(sec) {
     if (B.rec) return; sec = sec || pz().space; const t = B.playhead != null ? B.playhead : len();
     pushUndo(); T().insertGap(B.audio, t, sec); B.playhead = t + sec; edited();
-    notice("Added " + sec.toFixed(2) + " s at " + clock(t) + (toneOn() ? ", filled with your room tone." : ". Teach it your room tone (Levels) and gaps fill with it."));
+    notice("Added " + sec.toFixed(2) + " s at " + clock(t) + ".");
   }
-  // ---- room tone: per reader, a few seconds of your room, kept in the Studio folder ----
-  const toneRec = () => ((B.book.roomTone || {})[B.readingAs]) || null;
-  const toneOn = () => !!toneRec() && B.book.toneFill !== false;
-  async function toneBuf() {
-    const r = toneRec(); if (!r || B.book.toneFill === false) return null;
-    if (B.tone && B.tone.key === r.file + r.made) return B.tone.buf;
-    try { const bd = await Store.studio.getDirectoryHandle(B.book.folder, { create: true }), f = await (await bd.getFileHandle(r.file)).getFile(), x = await LRAudio.readPCM(f, 0, f.size / (LRAudio.RATE * 3));
-      B.tone = { key: r.file + r.made, buf: LRAudio.loopTone(x) }; return B.tone.buf; } catch (e) { return null; }
-  }
-  async function learnTone() {
-    if (B.rec || B.busy) return; if (!(await ensureStudio())) return;
-    B.busy = "tone"; renderSide();
-    try {
-      const d = await dir(), tr = B.audio.tracks[B.track] || B.audio.tracks[0]; let a, b;
-      if (B.sel && B.sel.b - B.sel.a >= 0.8) { a = B.sel.a; b = Math.min(B.sel.b, B.sel.a + 10); }
-      else {   // the quietest 1.5 s of this track that is still recording (not an empty gap)
-        const L = T().trackLen(tr); if (L < 3) { toast("Record a little first (or select a few seconds of silence) so there's room tone to learn from."); return; }
-        const x = await LRAudio.renderRange(d, tr.clips, 0, L), hop = 480, n = Math.floor(x.length / hop), e = new Float32Array(n);
-        for (let k = 0; k < n; k++) { let s2 = 0; for (let j = k * hop; j < (k + 1) * hop; j++) s2 += x[j] * x[j]; e[k] = Math.sqrt(s2 / hop); }
-        const W = 150; let best = -1, bv = Infinity, sum = 0, dead = 0;
-        for (let k = 0; k < n; k++) { sum += e[k]; if (e[k] < 1e-6) dead++; if (k >= W) { sum -= e[k - W]; if (e[k - W] < 1e-6) dead--; } if (k >= W - 1 && !dead && sum < bv) { bv = sum; best = k - W + 1; } }
-        if (best < 0) { toast("Couldn't find a stretch of quiet room in this chapter. Select one by hand (about 2 s between sentences) and try again."); return; }
-        a = best * 0.01 + 0.15; b = a + 1.2;
-      }
-      const x = await LRAudio.renderRange(d, tr.clips, a, b - a);
-      let s2 = 0; for (const v of x) s2 += v * v; const db = 20 * Math.log10(Math.sqrt(s2 / Math.max(1, x.length)) + 1e-9);
-      if (db > -40) { toast("That stretch is too loud for room tone (" + db.toFixed(0) + " dB): pick a pause with no breath or words in it."); return; }
-      const bd = await Store.studio.getDirectoryHandle(B.book.folder, { create: true }), name = "roomtone-" + B.readingAs.replace(/[^\w-]+/g, "") + ".wav";
-      const w = await LRAudio.WavWriter.create(bd, name, LRAudio.RATE); w.push(x); await w.close();
-      B.book.roomTone = B.book.roomTone || {}; B.book.roomTone[B.readingAs] = { file: name, made: new Date().toISOString(), db: +db.toFixed(1), dur: +(b - a).toFixed(2) };
-      Store.saveBook(B.book); B.tone = null; notice("🔇 Room tone learned (" + db.toFixed(0) + " dB, " + (b - a).toFixed(1) + " s). Gaps now fill with it when you play and export.");
-    } catch (e) { toast("Couldn't learn room tone: " + e.message); }
-    finally { B.busy = null; renderSide(); }
-  }
-  async function playTone() { const t = await toneBuf(); if (!t) { toast("No room tone yet."); return; } stopLine(); const n = Math.min(t.length * 3, LRAudio.RATE * 4), x = new Float32Array(n); for (let i = 0; i < n; i++) x[i] = t[i % t.length]; const ctx = new AudioContext({ sampleRate: LRAudio.RATE }), buf = ctx.createBuffer(1, n, LRAudio.RATE); buf.copyToChannel(x, 0); const s = ctx.createBufferSource(); s.buffer = buf; s.connect(ctx.destination); s.start(); B.coPlay = ctx; }
   // ---- pauses: find them in what's actually recorded (all tracks, no room tone), then set each to its length ----
   async function findPauses() {
     const L = len(); if (!L) return null;
@@ -3587,15 +3470,10 @@
     finally { B.busy = null; busyNote(""); renderSide(); }
   }
   function spacingHtml() {
-    const dis = B.rec || B.busy ? "disabled" : "", S = pz(), tr = toneRec(), tg = targetClip(), num = (k, v, st, mn) => `<input class="stu-in pz" type="number" step="${st || 0.1}" min="${mn || 0}" data-pz="${k}" value="${v}">`;
+    const dis = B.rec || B.busy ? "disabled" : "", S = pz(), tg = targetClip(), num = (k, v, st, mn) => `<input class="stu-in pz" type="number" step="${st || 0.1}" min="${mn || 0}" data-pz="${k}" value="${v}">`;
     return `<div class="bd-sec"><b>Fades</b><div class="stu-note">Drag the white dots at a take's bottom corners, or set them here for ${tg ? "the " + (B.selTake ? "selected take" : "take at the playhead") : "a take (select one first)"}. Every cut already gets an 8 ms fade so it never clicks.</div>
         <div class="fx-chips"><span class="stu-note">In</span><input class="stu-in pz" type="number" step="10" min="0" id="fz-in" value="${tg && tg.c.fi ? Math.round(tg.c.fi * 1000) : 0}"><span class="stu-note">ms · Out</span><input class="stu-in pz" type="number" step="10" min="0" id="fz-out" value="${tg && tg.c.fo ? Math.round(tg.c.fo * 1000) : 0}"><span class="stu-note">ms</span>
         <button class="stu-btn" data-p="fzset" ${dis} ${tg ? "" : "disabled"}>Set</button><button class="stu-btn" data-p="fzreset" ${dis} ${tg ? "" : "disabled"}>Reset gain &amp; fades</button></div></div>
-      <div class="bd-sec"><b>Spacing by hand</b><div class="stu-note">Drag either edge of a take: everything after it moves along on every track (in to tighten a pause, out to open it up as far as the recording goes). Hold ⌥ to trim just that take. Edges snap to other takes and markers.</div>
-        <div class="fx-chips"><button class="stu-btn" data-p="addspace" ${dis}>＋ Add ${S.space} s at the playhead (${esc(kl("addSpace"))})</button><span class="stu-note">length</span>${num("space", S.space, 0.1, 0.1)}<span class="stu-note">s</span></div></div>
-      <div class="bd-sec"><b>Room tone</b><div class="stu-note">${tr ? `Learned ${new Date(tr.made).toLocaleDateString()} · ${tr.db} dB.` : "Not learned yet."} Gaps between takes, added space and the tail fill with it when you play and export, so nothing drops to dead silence. Select a quiet pause to learn from, or let it find one.</div>
-        <div class="fx-chips"><button class="stu-btn" data-p="tonelearn" ${dis}>${B.busy === "tone" ? "Listening…" : B.sel ? "Learn from the selection" : "Learn from this chapter"}</button>${tr ? `<button class="stu-btn" data-p="toneplay">▶ Listen</button>` : ""}</div>
-        <label class="check"><input type="checkbox" data-pzc="fill" ${B.book.toneFill !== false ? "checked" : ""} ${tr ? "" : "disabled"}> Fill gaps with room tone</label></div>
       <div class="bd-sec"><b>Even out pauses</b><div class="stu-note">Sets the head, the pause after the chapter heading, scene breaks and the tail to your lengths, and shortens any other pause that runs long. Shorter pauses are left alone. Uses follow-along's word timing to find the heading and the scene breaks.</div>
         <div class="pz-grid"><span>Head</span>${num("head", S.head)}<span>After the heading</span>${num("heading", S.heading)}<span>Scene breaks</span>${num("scene", S.scene)}<span>Tail</span>${num("tail", S.tail)}<span>Any other pause, at most</span>${num("cap", S.cap)}</div>
         ${B.pausePreview && B.pausePreview.ci === B.ci ? `<div class="stu-note pz-sum">${B.pausePreview.applied ? "Done: " : "Plan: "}${esc(B.pausePreview.summary)}</div>` : ""}
@@ -4517,5 +4395,5 @@
 
   window.Booth = { open, close, get state() { return B; }, ACTIONS, keyLabel: a => kl(a) };
   // Test hooks exist only in ?test mode, so the everyday app carries no back door.
-  if (/[?&]test\b/.test(location.search)) window.Booth._test = { dir: () => dir(), pkFromScript, pkLoadScript, pkDefaultName, pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, proofChapter, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, learnTone, addSpace, drawWave,  castDrop, placeSpare, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, gainSel, acxCheck, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, glide, flub, applyPreset, bulkSend, bulkResplice, placedClip, punchAt, insertAt, insertWord, leadStatus, openChapter, spliceCheck, statsNow, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
+  if (/[?&]test\b/.test(location.search)) window.Booth._test = { dir: () => dir(), pkFromScript, pkLoadScript, pkDefaultName, pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, addSpace, drawWave,  castDrop, placeSpare, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, glide, flub, applyPreset, bulkSend, bulkResplice, placedClip, punchAt, insertAt, insertWord, leadStatus, openChapter, spliceCheck, statsNow, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
 })();

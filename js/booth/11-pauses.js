@@ -26,43 +26,8 @@
   function addSpace(sec) {
     if (B.rec) return; sec = sec || pz().space; const t = B.playhead != null ? B.playhead : len();
     pushUndo(); T().insertGap(B.audio, t, sec); B.playhead = t + sec; edited();
-    notice("Added " + sec.toFixed(2) + " s at " + clock(t) + (toneOn() ? ", filled with your room tone." : ". Teach it your room tone (Levels) and gaps fill with it."));
+    notice("Added " + sec.toFixed(2) + " s at " + clock(t) + ".");
   }
-  // ---- room tone: per reader, a few seconds of your room, kept in the Studio folder ----
-  const toneRec = () => ((B.book.roomTone || {})[B.readingAs]) || null;
-  const toneOn = () => !!toneRec() && B.book.toneFill !== false;
-  async function toneBuf() {
-    const r = toneRec(); if (!r || B.book.toneFill === false) return null;
-    if (B.tone && B.tone.key === r.file + r.made) return B.tone.buf;
-    try { const bd = await Store.studio.getDirectoryHandle(B.book.folder, { create: true }), f = await (await bd.getFileHandle(r.file)).getFile(), x = await LRAudio.readPCM(f, 0, f.size / (LRAudio.RATE * 3));
-      B.tone = { key: r.file + r.made, buf: LRAudio.loopTone(x) }; return B.tone.buf; } catch (e) { return null; }
-  }
-  async function learnTone() {
-    if (B.rec || B.busy) return; if (!(await ensureStudio())) return;
-    B.busy = "tone"; renderSide();
-    try {
-      const d = await dir(), tr = B.audio.tracks[B.track] || B.audio.tracks[0]; let a, b;
-      if (B.sel && B.sel.b - B.sel.a >= 0.8) { a = B.sel.a; b = Math.min(B.sel.b, B.sel.a + 10); }
-      else {   // the quietest 1.5 s of this track that is still recording (not an empty gap)
-        const L = T().trackLen(tr); if (L < 3) { toast("Record a little first (or select a few seconds of silence) so there's room tone to learn from."); return; }
-        const x = await LRAudio.renderRange(d, tr.clips, 0, L), hop = 480, n = Math.floor(x.length / hop), e = new Float32Array(n);
-        for (let k = 0; k < n; k++) { let s2 = 0; for (let j = k * hop; j < (k + 1) * hop; j++) s2 += x[j] * x[j]; e[k] = Math.sqrt(s2 / hop); }
-        const W = 150; let best = -1, bv = Infinity, sum = 0, dead = 0;
-        for (let k = 0; k < n; k++) { sum += e[k]; if (e[k] < 1e-6) dead++; if (k >= W) { sum -= e[k - W]; if (e[k - W] < 1e-6) dead--; } if (k >= W - 1 && !dead && sum < bv) { bv = sum; best = k - W + 1; } }
-        if (best < 0) { toast("Couldn't find a stretch of quiet room in this chapter. Select one by hand (about 2 s between sentences) and try again."); return; }
-        a = best * 0.01 + 0.15; b = a + 1.2;
-      }
-      const x = await LRAudio.renderRange(d, tr.clips, a, b - a);
-      let s2 = 0; for (const v of x) s2 += v * v; const db = 20 * Math.log10(Math.sqrt(s2 / Math.max(1, x.length)) + 1e-9);
-      if (db > -40) { toast("That stretch is too loud for room tone (" + db.toFixed(0) + " dB): pick a pause with no breath or words in it."); return; }
-      const bd = await Store.studio.getDirectoryHandle(B.book.folder, { create: true }), name = "roomtone-" + B.readingAs.replace(/[^\w-]+/g, "") + ".wav";
-      const w = await LRAudio.WavWriter.create(bd, name, LRAudio.RATE); w.push(x); await w.close();
-      B.book.roomTone = B.book.roomTone || {}; B.book.roomTone[B.readingAs] = { file: name, made: new Date().toISOString(), db: +db.toFixed(1), dur: +(b - a).toFixed(2) };
-      Store.saveBook(B.book); B.tone = null; notice("🔇 Room tone learned (" + db.toFixed(0) + " dB, " + (b - a).toFixed(1) + " s). Gaps now fill with it when you play and export.");
-    } catch (e) { toast("Couldn't learn room tone: " + e.message); }
-    finally { B.busy = null; renderSide(); }
-  }
-  async function playTone() { const t = await toneBuf(); if (!t) { toast("No room tone yet."); return; } stopLine(); const n = Math.min(t.length * 3, LRAudio.RATE * 4), x = new Float32Array(n); for (let i = 0; i < n; i++) x[i] = t[i % t.length]; const ctx = new AudioContext({ sampleRate: LRAudio.RATE }), buf = ctx.createBuffer(1, n, LRAudio.RATE); buf.copyToChannel(x, 0); const s = ctx.createBufferSource(); s.buffer = buf; s.connect(ctx.destination); s.start(); B.coPlay = ctx; }
   // ---- pauses: find them in what's actually recorded (all tracks, no room tone), then set each to its length ----
   async function findPauses() {
     const L = len(); if (!L) return null;
@@ -135,15 +100,10 @@
     finally { B.busy = null; busyNote(""); renderSide(); }
   }
   function spacingHtml() {
-    const dis = B.rec || B.busy ? "disabled" : "", S = pz(), tr = toneRec(), tg = targetClip(), num = (k, v, st, mn) => `<input class="stu-in pz" type="number" step="${st || 0.1}" min="${mn || 0}" data-pz="${k}" value="${v}">`;
+    const dis = B.rec || B.busy ? "disabled" : "", S = pz(), tg = targetClip(), num = (k, v, st, mn) => `<input class="stu-in pz" type="number" step="${st || 0.1}" min="${mn || 0}" data-pz="${k}" value="${v}">`;
     return `<div class="bd-sec"><b>Fades</b><div class="stu-note">Drag the white dots at a take's bottom corners, or set them here for ${tg ? "the " + (B.selTake ? "selected take" : "take at the playhead") : "a take (select one first)"}. Every cut already gets an 8 ms fade so it never clicks.</div>
         <div class="fx-chips"><span class="stu-note">In</span><input class="stu-in pz" type="number" step="10" min="0" id="fz-in" value="${tg && tg.c.fi ? Math.round(tg.c.fi * 1000) : 0}"><span class="stu-note">ms · Out</span><input class="stu-in pz" type="number" step="10" min="0" id="fz-out" value="${tg && tg.c.fo ? Math.round(tg.c.fo * 1000) : 0}"><span class="stu-note">ms</span>
         <button class="stu-btn" data-p="fzset" ${dis} ${tg ? "" : "disabled"}>Set</button><button class="stu-btn" data-p="fzreset" ${dis} ${tg ? "" : "disabled"}>Reset gain &amp; fades</button></div></div>
-      <div class="bd-sec"><b>Spacing by hand</b><div class="stu-note">Drag either edge of a take: everything after it moves along on every track (in to tighten a pause, out to open it up as far as the recording goes). Hold ⌥ to trim just that take. Edges snap to other takes and markers.</div>
-        <div class="fx-chips"><button class="stu-btn" data-p="addspace" ${dis}>＋ Add ${S.space} s at the playhead (${esc(kl("addSpace"))})</button><span class="stu-note">length</span>${num("space", S.space, 0.1, 0.1)}<span class="stu-note">s</span></div></div>
-      <div class="bd-sec"><b>Room tone</b><div class="stu-note">${tr ? `Learned ${new Date(tr.made).toLocaleDateString()} · ${tr.db} dB.` : "Not learned yet."} Gaps between takes, added space and the tail fill with it when you play and export, so nothing drops to dead silence. Select a quiet pause to learn from, or let it find one.</div>
-        <div class="fx-chips"><button class="stu-btn" data-p="tonelearn" ${dis}>${B.busy === "tone" ? "Listening…" : B.sel ? "Learn from the selection" : "Learn from this chapter"}</button>${tr ? `<button class="stu-btn" data-p="toneplay">▶ Listen</button>` : ""}</div>
-        <label class="check"><input type="checkbox" data-pzc="fill" ${B.book.toneFill !== false ? "checked" : ""} ${tr ? "" : "disabled"}> Fill gaps with room tone</label></div>
       <div class="bd-sec"><b>Even out pauses</b><div class="stu-note">Sets the head, the pause after the chapter heading, scene breaks and the tail to your lengths, and shortens any other pause that runs long. Shorter pauses are left alone. Uses follow-along's word timing to find the heading and the scene breaks.</div>
         <div class="pz-grid"><span>Head</span>${num("head", S.head)}<span>After the heading</span>${num("heading", S.heading)}<span>Scene breaks</span>${num("scene", S.scene)}<span>Tail</span>${num("tail", S.tail)}<span>Any other pause, at most</span>${num("cap", S.cap)}</div>
         ${B.pausePreview && B.pausePreview.ci === B.ci ? `<div class="stu-note pz-sum">${B.pausePreview.applied ? "Done: " : "Plan: "}${esc(B.pausePreview.summary)}</div>` : ""}

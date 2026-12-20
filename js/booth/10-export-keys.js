@@ -33,7 +33,6 @@
     const S = Store.settings, pat = (window.LRCredits && LRCredits.pattern(B.book)) || (S.namePattern && S.namePattern !== "{book} - {nn} - {chapter}" ? S.namePattern : "{seq}_{name}");
     const toShared = !!B.expShared; B.expShared = false;
     const st = B.exp = B.exp || { fmt: localStorage.getItem("lr-xfmt") || "wav", dest: "folder" };
-    st.proof = Store.lsGet("lr-xproof") === "1"; st.space = Store.lsGet("lr-xspace") === "1";
     const ov = document.createElement("div"); ov.className = "overlay";
     const draw = () => {
       const base = LRExport.fileName(st.pat || pat, B.book, B.chap, B.ci), ext = st.fmt === "mp3" ? ".mp3" : ".wav", aup = st.fmt === "auphonic";
@@ -46,9 +45,6 @@
         <label style="display:flex;margin-top:8px">Naming pattern<input id="xpat" value="${esc(st.pat || pat)}"></label>
         <p class="small muted">{book} {chapter} {title} {n} {nn} {nnn}. ${B.audio.tracks.length > 1 && !(aup && st.multi) ? "All audible tracks are mixed down at their volumes. " : ""}${!aup && st.fmt !== "mp3" && B.audio.markers.some(m => m.note) ? "Named markers are written into the WAV." : ""}</p>
         ${aup ? aupPanel(st) : ""}
-        <div class="xbefore"><div class="section-label">Before it exports</div>
-          <label class="check"><input type="checkbox" id="xproof" ${st.proof ? "checked" : ""}> 🔎 Proof the chapter: listen through all of it (every voice, spliced lines too) and flag anything misread first</label>
-          <label class="check"><input type="checkbox" id="xspace" ${st.space ? "checked" : ""}> ⏱ Even out pauses: ${pz().head} s head, ${pz().heading} s after the heading, ${pz().scene} s at scene breaks, ${pz().tail} s tail, long gaps down to ${pz().cap} s</label></div>
         <div id="xmsg"></div>
         <div class="row ${aup ? "hidden" : ""}" style="margin-top:6px"><label class="check"><input type="radio" name="xd" value="folder" ${st.dest === "folder" ? "checked" : ""}> Your exports folder for this book (Studio ▸ book ▸ exports ▸ ${esc(safeName(B.readingAs || Store.me() || "Me"))})</label><label class="check"><input type="radio" name="xd" value="choose" ${st.dest === "choose" ? "checked" : ""}> Choose where to save…</label></div>
         <div id="xprog" class="bar hidden" style="margin-top:12px"><i style="width:0;background:var(--accent)"></i></div>
@@ -56,35 +52,9 @@
       $$("[data-f]", ov).forEach(b => b.onclick = () => { st.fmt = b.dataset.f; localStorage.setItem("lr-xfmt", st.fmt); draw(); });
       $("#xpat", ov).onchange = e => { st.pat = e.target.value; Store.settings.namePattern = e.target.value; Store.saveSettings(); draw(); };
       $$("[name=xd]", ov).forEach(r => r.onchange = () => { st.dest = r.value; });
-      $("#xproof", ov).onchange = e => { st.proof = e.target.checked; Store.lsSet("lr-xproof", st.proof ? "1" : "0"); };
-      $("#xspace", ov).onchange = e => { st.space = e.target.checked; Store.lsSet("lr-xspace", st.space ? "1" : "0"); };
       $("[data-x]", ov).onclick = () => ov.remove();
-      $("#xgo", ov).onclick = () => before($("#xname", ov).value.trim() || base, ext, false);
+      $("#xgo", ov).onclick = () => { const name = $("#xname", ov).value.trim() || base; return st.fmt === "auphonic" ? goAuphonic(name) : go(name, ext); };
       if (aup) wireAup(st, draw);
-    };
-    // the ticks first: even the pauses, proof the chapter (and stop to review if it found anything)
-    const before = async (name, ext, anyway) => {
-      const msg = $("#xmsg", ov), bt = $("#xgo", ov), bar = $("#xprog", ov), fill = $("#xprog i", ov);
-      if (!anyway && (st.space || st.proof)) {
-        bt.disabled = true;
-        try {
-          if (st.space) { bt.textContent = "Evening out pauses…"; await evenPauses(false); }
-          if (st.proof) {
-            bt.textContent = "Proofing…"; bar.classList.remove("hidden");
-            const n = await proofChapter(p => { fill.style.width = Math.round(p * 100) + "%"; });
-            bar.classList.add("hidden"); fill.style.width = "0";
-            if (n) {
-              msg.innerHTML = `<div class="xwarn"><b>🔎 ${n} spot${n === 1 ? "" : "s"} to check</b> before this goes out. They're underlined in the text and listed in Pickups.<div class="row" style="margin-top:8px"><button class="btn primary" data-rev>Review them</button><button class="btn" data-anyway>Export anyway</button></div></div>`;
-              $("[data-rev]", msg).onclick = () => { ov.remove(); B.side = null; B.tab = "pickups"; act("tools"); };
-              $("[data-anyway]", msg).onclick = () => { msg.innerHTML = ""; before(name, ext, true); };
-              bt.disabled = false; bt.textContent = "Export " + ext.slice(1).toUpperCase(); return;
-            }
-            msg.innerHTML = `<div class="small" style="color:var(--good);margin:6px 0">🔎 Proofed: it matches your text ✓</div>`;
-          }
-        } catch (e) { toast("Couldn't finish the checks: " + e.message + ". Exporting anyway is up to you."); bt.disabled = false; bt.textContent = "Export " + ext.slice(1).toUpperCase(); return; }
-        bt.disabled = false;
-      }
-      return st.fmt === "auphonic" ? goAuphonic(name) : go(name, ext);
     };
     // ---- Auphonic: one file, or a track per reader; it comes back to Studio ▸ Mastered on its own ----
     const goAuphonic = async name => {
@@ -103,7 +73,7 @@
           const narr = Prep.readerOf("n", B.chap, B.book), d = await dir(), tracks = [];
           for (const r of aupReaders()) {
             const audioR = { tracks: B.audio.tracks.map((t, ti) => ({ clips: t.clips.filter(c => ownerOf(c, ti) === r) })), pad: B.audio.pad || 0, markers: [] };
-            const render = LRAudio.mixer(d, audioR, trackSet(), { tone: r === narr ? await toneBuf() : null, end: L });
+            const render = LRAudio.mixer(d, audioR, trackSet(), { end: L });
             const id = (Store.castName(B.book, r) || r).replace(/[^\w .-]+/g, "").trim() || r;
             tracks.push({ id, file: await write(render, name + " - " + id + ".flac", id), presetUuid: (st.aupBy || {})[r] || main });
           }

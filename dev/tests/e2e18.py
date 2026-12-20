@@ -32,13 +32,9 @@ async def main():
     await pg.click("[data-p=pzapply]"); await pg.wait_for_timeout(3000)
     r = await pg.evaluate("(async()=>{const P=await Booth._test.findPauses();return {L:+P.L.toFixed(2),head:+P.first.toFixed(2),tail:+(P.L-P.last).toFixed(2),pauses:P.pauses.map(p=>+(p.b-p.a).toFixed(2)),pad:Booth.state.audio.pad}})()")
     print("after:", r)
-    # room tone, add space, export length includes pad
-    await pg.click("[data-p=tonelearn]"); await pg.wait_for_timeout(2500)
-    print("tone:", await pg.evaluate("JSON.stringify(Booth.state.book.roomTone)"))
+    # add space, export length includes pad
     L0 = await pg.evaluate("Booth._test.len()"); await pg.evaluate("Booth._test.seek(5)"); await pg.keyboard.press("g"); await pg.wait_for_timeout(500)
     print("G add space:", round(L0,2), "->", round(await pg.evaluate("Booth._test.len()"),2))
-    x = await pg.evaluate("(async()=>{const m=await Booth._test.mix();const y=await m(5.05,0.4);let s=0;for(const v of y)s+=v*v;return Math.sqrt(s/y.length)})()")
-    print("room tone in the added gap (rms):", round(x,5))
     # fades and edge drag with the mouse
     await pg.evaluate("Booth._test.selectTake(0,0)"); await pg.fill("#fz-in","300") if await pg.query_selector("#fz-in") else None
     await pg.evaluate("Booth.state.view.pps=40; Booth.state.view.t0=0; Booth._test.drawWave&&0")

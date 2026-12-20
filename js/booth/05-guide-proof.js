@@ -119,10 +119,8 @@
   // text near where we expect to be, and only the matched span is compared. (Going by follow-along's timing alone put
   // the wrong sentences side by side wherever it had drifted: whole correct sentences came back as "extra".)
   async function proofWindow(x, a, ctx, live) {
-    const b = a + x.length / LRAudio.RATE, an = ctx.anchors, mask = ctx.mask || ctx.mine;
-    let wA, wB;
-    if (ctx.seq) { wA = ctx.cur; wB = ctx.cur + 240; }                                    // the whole chapter: carry on from the last window
-    else { wA = wordAtA(an, a); wB = wordAtA(an, b); if (wA == null) wA = ctx.pos0; if (wB == null) wB = ctx.pos1 != null ? ctx.pos1 : wA + 80; wA -= 30; wB += 40; }
+    const b = a + x.length / LRAudio.RATE, an = ctx.anchors, mask = ctx.mine;
+    let wA = wordAtA(an, a), wB = wordAtA(an, b); if (wA == null) wA = ctx.pos0; if (wB == null) wB = ctx.pos1 != null ? ctx.pos1 : wA + 80; wA -= 30; wB += 40;
     const lo = Math.max(0, wA - 6), hi = Math.min(ctx.toks.length - 1, wB + 15), text = [];
     for (let i = lo; i <= hi; i++) if (mask[i]) text.push({ w: ctx.toks[i].w, i });
     if (!text.length) return 0;
@@ -130,7 +128,6 @@
     const m = LRProof.matches(text, hw);
     if (m.length < Math.max(3, hw.length * 0.35)) return 0;                               // couldn't tell where this is: no guesses
     const i0 = m[0].i, i1 = m[m.length - 1].i;
-    if (ctx.seq) ctx.cur = Math.max(ctx.cur, i1 - 12);
     const issues = LRProof.align(text.filter(t => t.i >= i0 && t.i <= i1), heard, proofIgnore(ctx.book))
       .filter(it => !(it.kind === "misread" && it.from !== it.to && it.text.split(" ").length > 6 && it.heard.split(" ").length > 6));   // a long mismatch is lost place, not a misread
     let n = 0;
@@ -138,7 +135,7 @@
       if (ctx.audio.markers.some(mk => mk.proof && mk.proof.from <= it.to && mk.proof.to >= it.from)) continue;
       const near = m.find(z => z.i >= it.from) || m[m.length - 1], t = a + (b - a) * near.h / Math.max(1, hw.length);
       const ctxTxt = ctx.toks.slice(Math.max(0, it.from - 4), it.to + 4).map(z => z.w).join(" ");
-      const who = ctx.whose ? ctx.whose(it.from) : "", pre = who ? "Proof (" + who + "'s line)" : "Proof";
+      const pre = "Proof";
       const note = it.kind === "missed" ? pre + ": skipped “" + it.text + "”" : it.kind === "extra" ? pre + ": extra “" + it.heard + "”" : pre + ": heard “" + it.heard + "” for “" + it.text + "”";
       ctx.audio.markers.push({ id: Prep.uid(), t, w: it.from, ctx: ctxTxt, note, proof: it, auto: true, done: false }); n++;
     }
@@ -172,18 +169,6 @@
     const open = B.audio.markers.filter(m => m.proof && !m.done && m.t >= r.start - 0.5).length;
     if (open) notice("🔎 Proof: " + open + " spot" + (open === 1 ? "" : "s") + " to check in that take, underlined in the text. Tools ▸ Pickups lists them.");
     else if (n != null) notice("🔎 Proof: that take matches your text ✓");
-  }
-  // the whole chapter as it will export: every track and every voice, against everyone's words. A flag on a co-narrator's
-  // line says whose it is. Returns the open flags.
-  async function proofChapter(onP) {
-    if (!(await ensureStudio())) return 0;
-    const clips = B.audio.tracks.flatMap(tr => tr.clips), L = len(); if (!clips.length || !L) return 0;
-    const ctx = proofCtx(null), d = await dir();
-    ctx.seq = true; ctx.cur = 0; ctx.mask = B.toks.map(() => true);
-    ctx.whose = i => { const r = Prep.readerOf(B.toks[i].part, B.chap, B.book); return r && r !== B.readingAs ? nm(r) : ""; };
-    for (let t = 0; t < L - 0.5; t += 28) { const n = Math.min(30, L - t); await proofWindow(await LRAudio.renderRange(d, clips, t, n), t, ctx, false); onP && onP(Math.min(1, (t + 30) / L)); }
-    applyProofMarks(); renderSide(); renderTransport();
-    return B.audio.markers.filter(mk => mk.proof && !mk.done).length;
   }
   function applyProofMarks() {
     const ms = $("#ms"); if (!ms) return; ms.querySelectorAll(".w.proof").forEach(e => e.classList.remove("proof")); ms.querySelectorAll(".w.pk").forEach(e => e.classList.remove("pk"));

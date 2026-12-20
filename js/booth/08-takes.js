@@ -115,29 +115,7 @@
     edited(); renderSide();
     notice("🗑 Take deleted" + (shared ? " (left as silence so the other tracks stay in sync)" : "") + ". Undo brings it back.");
   }
-  function gainSel(db) {
-    if (B.rec) return; let ti = B.track, a, b;
-    if (B.sel) { a = B.sel.a; b = B.sel.b; } else if (B.selTake) { const c = B.audio.tracks[B.selTake.ti].clips[B.selTake.ci]; ti = B.selTake.ti; a = c.at; b = c.at + c.dur; } else return;
-    pushUndo(); T().splitAt(B.audio, ti, a); T().splitAt(B.audio, ti, b);
-    for (const c of B.audio.tracks[ti].clips) if (c.at >= a - 1e-6 && c.at + c.dur <= b + 1e-6) { const g = db == null ? 0 : Math.max(-30, Math.min(24, (c.g || 0) + db)); if (g) c.g = g; else delete c.g; }
-    const keep = B.sel; edited(); B.sel = keep; renderTransport(); renderSide();
-    if (B.player.playing) chainChanged();
-  }
-  async function acxCheck() {
-    if (B.busy || !len()) return; B.busy = "acx"; renderSide();
-    try {
-      const render = await mix(), L = len(), R = RATE(), CH = 10, win = Math.round(R * 0.5);
-      let ss = 0, n = 0, pk = 0, wss = 0, wn = 0; const wins = [];
-      for (let t = 0; t < L; t += CH) {
-        const x = await render(t, Math.min(CH, L - t));
-        for (let i = 0; i < x.length; i++) { const v = x[i], a = v < 0 ? -v : v; ss += v * v; if (a > pk) pk = a; wss += v * v; if (++wn === win) { wins.push(Math.sqrt(wss / win)); wss = 0; wn = 0; } }
-        n += x.length; busyNote("Checking… " + Math.round(100 * Math.min(1, (t + CH) / L)) + "%");
-      }
-      const db = v => 20 * Math.log10(Math.max(v, 1e-9)), live = wins.filter(v => v > 1e-6).sort((x, y) => x - y);
-      B.acx = { ci: B.ci, rms: db(Math.sqrt(ss / Math.max(1, n))), peak: db(pk), floor: live.length ? db(live[0]) : -120 };
-    } catch (e) { toast("Check failed: " + e.message); }
-    B.busy = null; busyNote(""); renderSide();
-  }
+
 
   // ======================= who reads what: select words, pick a reader =======================
   function readersForPop() {
