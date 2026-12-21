@@ -46,8 +46,8 @@ async def main():
     await pg.evaluate("(async()=>{ Store.sharedOpen[Booth.state.book.id] = await Store.root.getDirectoryHandle('FakeShared',{create:true}); })()")
     await pg.evaluate(WATCH); await pg.evaluate("Booth._test.sendLines()"); await pg.wait_for_function("!Booth.state.busy", timeout=60000); await pg.wait_for_timeout(400)
     said = await pg.evaluate("window._said.join(' || ')"); print("connected:", said[:240])
-    check("LINES SENT" in said and "shared folder ▸ Lines" in said, "a send that reached the shared folder says where it went")
-    got = await pg.evaluate("(async()=>{ const d=await Store.sharedLinesDir(Booth.state.book, Booth.state.chap, 'Tobin', false); return JSON.parse(await (await (await d.getFileHandle('lines.json')).getFile()).text()).lines.length; })()")
+    check("TAKES SENT" in said and "shared folder ▸ Lines" in said, "a send that reached the shared folder says where it went")
+    got = await pg.evaluate("(async()=>{ const d=await Store.sharedLinesDir(Booth.state.book, Booth.state.chap, 'Tobin', false); return JSON.parse(await (await (await d.getFileHandle('lines.json')).getFile()).text()).pieces.length; })()")
     check(got == n, "the shared folder has the send (%d lines)" % got)
     # moving to another chapter while a send is cutting: the send stays this chapter's, and the move waits for it
     c0 = await pg.evaluate("Booth.state.chap.id")
@@ -66,18 +66,18 @@ async def main():
     look = await pg.evaluate("(Booth.state.look||{}).Tobin && Booth.state.look.Tobin.text || ''"); print("locked look:", look)
     check("locked on this computer" in look, "a locked shared folder is named in where it looked")
     # recordings Drive hasn't downloaded yet: the index is there, the WAVs can't be read
-    await pg.evaluate("(async()=>{ Store.sharedOpen[Booth.state.book.id] = await Store.root.getDirectoryHandle('FakeShared',{create:true}); window._gf=FileSystemFileHandle.prototype.getFile; FileSystemFileHandle.prototype.getFile=function(){ if (/-line-\\d+\\.wav$/.test(this.name)) return Promise.reject(new DOMException('cloud placeholder','NotReadableError')); return window._gf.call(this); }; })()")
+    await pg.evaluate("(async()=>{ Store.sharedOpen[Booth.state.book.id] = await Store.root.getDirectoryHandle('FakeShared',{create:true}); window._gf=FileSystemFileHandle.prototype.getFile; FileSystemFileHandle.prototype.getFile=function(){ if (/-piece-\\d+\\.wav$/.test(this.name)) return Promise.reject(new DOMException('cloud placeholder','NotReadableError')); return window._gf.call(this); }; })()")
     await pg.evaluate("Booth._test.bringLines(null,true)"); await pg.wait_for_timeout(500)
     look = await pg.evaluate("(Booth.state.look||{}).Tobin && Booth.state.look.Tobin.text || ''"); print("not downloaded:", look)
-    print("duet Tobin:", await pg.evaluate("JSON.stringify(Booth._test.duetData().Tobin||null).slice(0,200)")); check("none of its recordings could be read yet" in look and not await pg.evaluate("!!(Booth._test.duetData().Tobin||{lines:[]}).lines.length"), "a send Drive hasn't downloaded yet is reported, not half-brought")
+    print("duet Tobin:", await pg.evaluate("JSON.stringify(Booth._test.duetData().Tobin||null).slice(0,200)")); check("can't all be read yet" in look and not await pg.evaluate("!!(Booth._test.duetData().Tobin||{lines:[]}).lines.length"), "a send Drive hasn't downloaded yet is reported, not half-brought")
     await pg.evaluate("(()=>{ FileSystemFileHandle.prototype.getFile=window._gf; })()")
     await pg.evaluate("Booth._test.bringLines(null,true)"); await pg.wait_for_timeout(500)
     check(await pg.evaluate("Booth._test.duetData().Tobin ? Booth._test.duetData().Tobin.lines.length : 0") == n, "once downloaded, all the lines come in")
-    # a send stamped with the wrong chapter (an older version's bug) but in this chapter's folder, with this chapter's words: taken
+    # a send stamped with another chapter, in this chapter's folder: not taken, and said so
     await pg.evaluate("(async()=>{ delete Booth._test.duetData().Tobin; const d=await Store.sharedLinesDir(Booth.state.book, Booth.state.chap, 'Tobin', false), p=JSON.parse(await (await (await d.getFileHandle('lines.json')).getFile()).text()); p.chapterId=Booth.state.book.chapters[1].id; p.chapter=Booth.state.book.chapters[1].title; p.made=new Date().toISOString(); const w=await (await d.getFileHandle('lines.json')).createWritable(); await w.write(JSON.stringify(p)); await w.close(); })()")
     await pg.evaluate("Booth._test.bringLines(null,true)"); await pg.wait_for_timeout(500)
     look = await pg.evaluate("(Booth.state.look||{}).Tobin && Booth.state.look.Tobin.text || ''"); print("mis-stamped:", look)
-    check("so taken" in look and await pg.evaluate("Booth._test.duetData().Tobin ? Booth._test.duetData().Tobin.lines.length : 0") == n, "a mis-stamped send whose words are this chapter's comes in")
+    check("for another chapter" in look and not await pg.evaluate("!!Booth._test.duetData().Tobin"), "a send stamped with another chapter isn't taken, and the look says why")
     # the Studio folder locked since Chrome restarted: said plainly, nothing half-done
     await pg.evaluate("(()=>{ delete Booth._test.duetData().Tobin; window._ss=Store.studioStatus; Store.studioStatus=async()=>'needs-permission'; })()")
     got2 = await pg.evaluate("Booth._test.bringLines(null,true)"); await pg.wait_for_timeout(300)

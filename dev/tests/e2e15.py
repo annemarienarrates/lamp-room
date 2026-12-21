@@ -46,13 +46,13 @@ async def main():
     await pg.select_option("[data-tab]","duet"); await pg.wait_for_timeout(300)
     await pg.screenshot(path="shots/c-duet.png")
     n0 = await pg.evaluate("Booth._test.len()")
-    # the panel: Splice all and the outside-recording drop come before the folded list; folder loading is under More…
-    lay = await pg.evaluate("""(()=>{const secs=[...document.querySelectorAll('.bd-sec')].map(s=>s.querySelector('b,summary')?.innerText||''); const list=document.querySelector('.co-list'), more=document.querySelector('.co-more');
-      return {secs, listOpen: list && list.open, loadInMore: !!(more && more.querySelector('[data-p=bringfrom]')), mainRow: [...document.querySelectorAll('[data-p=spliceall]')].length};})()""")
+    # the panel: Splice all and the cast-file drop come before the folded list; no folder loading, no whole-book buttons here
+    lay = await pg.evaluate("""(()=>{const secs=[...document.querySelectorAll('.bd-sec')].map(s=>s.querySelector('b,summary')?.innerText||''); const list=document.querySelector('.co-list');
+      return {secs, listOpen: list && list.open, gone: !document.querySelector('[data-p=bringfrom],[data-p=bulkresplice],[data-p=bulksend]'), mainRow: [...document.querySelectorAll('[data-p=spliceall]')].length};})()""")
     print("collaborate layout:", lay)
-    if lay["listOpen"] or not lay["loadInMore"]: errs.append("list should start folded and Load from a folder sit under More…")
-    order = [x for x in lay["secs"] if "outside" in x.lower() or x.startswith("All ")]
-    if not order or "outside" not in order[0].lower(): errs.append("the outside-recording section should come before the list")
+    if lay["listOpen"] or not lay["gone"]: errs.append("list should start folded, with no Load from a folder or whole-book buttons")
+    order = [x for x in lay["secs"] if "cast member" in x.lower() or x.startswith("All ")]
+    if not order or "cast member" not in order[0].lower(): errs.append("the cast-file section should come before the list")
     await pg.click(".co-list > summary"); await pg.wait_for_timeout(300)
     await pg.click("[data-p='lin:0']"); await pg.wait_for_timeout(600)
     if not await pg.evaluate("document.querySelector('.co-list').open"): errs.append("the list should stay open once opened")

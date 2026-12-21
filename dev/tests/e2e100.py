@@ -1,7 +1,6 @@
-# ✂ marks checked by word timing (made-up duet, synthetic read, listening faked): (1) a missed ✂ leaves two lines in one
-# piece: each still gets its own audio, split at the pause between them; (2) a one-word line the listener can't make
-# out (it hears nothing) takes the piece its timing points to; (3) two lines with no pause between them in one piece are
-# split by timing and marked to check. Nothing that was read is reported "not found".
+# ✂ marks stay honest (made-up duet, Jack reading his lines): re-recording over a take removes the ✂ that was under it
+# (one left there would cut the new read in two) and keeps the one pressed during the new take; moving a take carries
+# its ✂ along; two ✂ with nothing said between them add no extra take, and drawing them is safe.
 from _env import *
 import asyncio, subprocess, sys
 from playwright.async_api import async_playwright
@@ -13,45 +12,44 @@ def check(ok, what):
   if not ok: ERR.append(what)
 async def main():
   async with async_playwright() as p:
-    b = await p.chromium.launch(executable_path=CHROME, args=["--no-sandbox"])
-    ctx = await b.new_context(viewport={"width":1440,"height":900}); pg = await ctx.new_page()
+    b = await p.chromium.launch(executable_path=CHROME, args=["--no-sandbox","--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"])
+    ctx = await b.new_context(permissions=["microphone"], viewport={"width":1440,"height":900}); pg = await ctx.new_page()
     errs=[]; pg.on("pageerror", lambda e: errs.append(str(e))); pg.on("dialog", lambda d: asyncio.ensure_future(d.accept()))
     await pg.goto(U+"#/import"); await pg.wait_for_timeout(500)
     await pg.set_input_files("#file",FIX+"/duet.docx"); await pg.wait_for_selector("#create")
-    await pg.fill("#it","Timing Duet"); await pg.click("#create"); await pg.wait_for_selector("table.ch"); await pg.wait_for_timeout(400)
+    await pg.fill("#it","Cut Duet"); await pg.click("#create"); await pg.wait_for_selector("table.ch"); await pg.wait_for_timeout(400)
     bid = await pg.evaluate("Store.books[0].id")
-    await pg.evaluate("(()=>{const b=Store.books[0]; b.parts=Object.assign({}, b.parts, {n:'Anne', f:'Anne', m:'Jack'}); Store.saveBook(b,true);})()")
+    await pg.evaluate("(()=>{const b=Store.books[0]; b.parts=Object.assign({}, b.parts, {n:'Anne', f:'Anne', m:'Jack'}); Store.settings.narrators=[{name:'Anne',pace:4035},{name:'Jack',pace:2000}]; Store.saveBook(b,true);})()")
     await pg.evaluate("localStorage.setItem('lr-me','Jack')"); await pg.goto(U+"#/library"); await pg.wait_for_timeout(300)
     await pg.goto(U+f"#/booth/{bid}/0"); await pg.wait_for_selector("#booth-dock"); await pg.wait_for_timeout(900)
     await pg.evaluate("Store.studioStatus()"); await pg.wait_for_timeout(300)
-    # line k read as a burst of (words / 2.5) s, 1.2 s apart; follow-along as it really runs: inside the line, then on to the
-    # next line the moment the last word is heard. ✂ after every line except: none after line 2 (missed), two after
-    # line 5 (an extra one), and lines 8 and 9 read with no pause and no ✂ between them.
-    MAKE = """(async()=>{ const B=Booth.state, R=48000, rs=Booth._test.myRuns(), n=rs.length;
-      const dur=r=>Math.max(0.5, r.text.split(/\\s+/).length/2.5), at=[]; let t=1;
-      rs.forEach((r,k)=>{ at.push(t); t += dur(r) + (k===7 ? 0.0 : 1.2); });
-      const L=t+1, x=new Float32Array(Math.ceil(R*L));
-      rs.forEach((r,k)=>{ for(let i=Math.round(at[k]*R);i<Math.round((at[k]+dur(r))*R);i++) x[i]=0.4*Math.sin(i/9)*(0.6+0.4*Math.sin(i/2000)); });
-      const d=await Booth._test.dir(), w=await (await d.getFileHandle('tm.wav',{create:true})).createWritable(); await w.write(LRBench.wav({ch:[x],rate:R,bits:16})); await w.close();
-      B.audio.tracks[0].clips=[{file:'tm.wav',at:0,off:0,dur:L}]; B.audio.anchors=[]; B.audio.markers=[];
-      rs.forEach((r,k)=>{ const e=at[k]+dur(r); if (r.to>r.from) B.audio.anchors.push([at[k]+0.25, r.from+1], [e-0.1, r.to]); const nx=rs[k+1]; B.audio.anchors.push([e+0.05, nx?nx.from:r.to+1]);
-        const mk=t=>B.audio.markers.push({id:'c'+k+'-'+t,t,w:r.to,ctx:'',note:'✂ line ends',cut:true,done:true});
-        if (k===1 || k===7 || k===n-1) return; mk(e+0.5); if (k===4) mk(e+0.8); });
-      B.audio.anchors.sort((a,b)=>a[0]-b[0]); Store.saveBook(B.book,true); Booth._test.edited();
-      return { n, words: rs.map(r=>r.text.split(/\\s+/).length), dur: rs.map(dur) }; })()"""
-    info = await pg.evaluate(MAKE); print(info)
-    # the listener: hears each piece as the line it holds, except a one-word line (it hears nothing there)
-    await pg.evaluate("""(()=>{ const R=Booth._test.myRuns(); window._n=0; LRProof._mock=async(x)=>{ const k=window._n++; return ''; }; })()""")
-    await pg.evaluate("Booth._test.sendLines()"); await pg.wait_for_function("!Booth.state.busy", timeout=60000); await pg.wait_for_timeout(500)
-    sent = await pg.evaluate("Booth.state.sent"); print("sent:", {k: sent.get(k) for k in ["n","how","notFound","checks"]})
-    pack = await pg.evaluate("""(async()=>{ const d=await Store.duetDir(Booth.state.book, Booth.state.chap, 'Jack', false); return JSON.parse(await (await (await d.getFileHandle('lines.json')).getFile()).text()).lines.map(l=>[l.n, +(l.dur).toFixed(2), l.check||'']); })()""")
-    print("lines:", pack)
-    n = info["n"]
-    check(sent["n"] == n and not sent.get("notFound"), "every line is sent, none reported not found (listener heard nothing at all)")
-    durs = [l[1] for l in pack]
-    good = [abs(durs[k] - info["dur"][k]) < 0.8 for k in range(n)]
-    check(all(good[k] for k in range(n) if k not in (7, 8)), "each line has just its own audio: the two in the missed-✂ piece split apart, the extra-✂ bit left out")
-    check("no pause" in pack[7][2] or "no pause" in pack[8][2], "two lines read with no pause between them are split by timing and marked to check")
+    # a first take with its ✂, then re-read over it from the start, pressing C once during the new take
+    await pg.evaluate("Booth.state.prerollSec=0"); await pg.evaluate("Booth._test.recordToggle()"); await pg.wait_for_function("Booth.state.rec && !Booth.state.rec.paused", timeout=15000)
+    await pg.wait_for_timeout(2500); await pg.keyboard.press("c"); await pg.wait_for_timeout(300); await pg.evaluate("Booth._test.stopRecording()"); await pg.wait_for_timeout(800)
+    first = await pg.evaluate("Booth.state.audio.markers.filter(m=>m.cut).map(m=>[m.id, +m.t.toFixed(2)])"); print("first take's ✂:", first)
+    await pg.evaluate("Booth._test.punchAt(0.3)"); await pg.wait_for_function("Booth.state.rec && !Booth.state.rec.paused", timeout=15000)
+    await pg.wait_for_timeout(1500); await pg.keyboard.press("c"); await pg.wait_for_timeout(1700); await pg.evaluate("Booth._test.stopRecording()"); await pg.wait_for_timeout(800)
+    after = await pg.evaluate("Booth.state.audio.markers.filter(m=>m.cut).map(m=>[m.id, +m.t.toFixed(2)])"); print("after re-reading over it:", after)
+    check(first and first[0][0] not in [x[0] for x in after], "the ✂ under the take you re-read is gone")
+    check(len(after) == 1, "the ✂ you pressed during the new take stays (and only that one)")
+    # move a take: its ✂ comes along
+    mv = await pg.evaluate("""(()=>{ const B=Booth.state, c=B.audio.tracks[0].clips[0], m=B.audio.markers.find(z=>z.cut); m.t=c.at+c.dur; const t0=m.t;
+      LRTimeline.moveClip(B.audio, 0, 0, 0, c.at+10); return [t0, m.t]; })()""")
+    print("moved take, its ✂:", mv); check(abs(mv[1] - mv[0] - 10) < 0.01, "a moved take carries its ✂ along")
+    # two ✂ a hair apart: no extra take (a synthetic read: three bursts, a ✂ after the first two)
+    await pg.evaluate("""(async()=>{ const B=Booth.state, R=48000, x=new Float32Array(R*8);
+      for (const a of [1,3.5,6]) for(let i=Math.round(a*R);i<Math.round((a+1)*R);i++) x[i]=0.4*Math.sin(i/9);
+      const d=await Booth._test.dir(), w=await (await d.getFileHandle('synth.wav',{create:true})).createWritable(); await w.write(LRBench.wav({ch:[x],rate:R,bits:16})); await w.close();
+      B.audio.tracks.forEach(t=>t.clips=[]); B.audio.tracks[0].clips=[{file:'synth.wav',at:0,off:0,dur:8}];
+      B.audio.markers=[{id:'k1',t:2.6,w:0,ctx:'',note:'✂',cut:true,done:true},{id:'k2',t:5.1,w:0,ctx:'',note:'✂',cut:true,done:true}]; Store.saveBook(B.book,true); Booth._test.edited(); })()""")
+    await pg.evaluate("Booth._test.sendLines()"); await pg.wait_for_function("!Booth.state.busy", timeout=60000); await pg.wait_for_timeout(300)
+    n0 = await pg.evaluate("Booth.state.sent.n")
+    await pg.evaluate("(()=>{ const B=Booth.state; B.audio.markers.push({id:'k3',t:2.75,w:0,ctx:'',note:'✂',cut:true,done:true}); })()")
+    await pg.evaluate("Booth._test.sendLines()"); await pg.wait_for_function("!Booth.state.busy", timeout=60000); await pg.wait_for_timeout(300)
+    n1 = await pg.evaluate("Booth.state.sent.n"); print("takes, single ✂ then double ✂:", n0, n1)
+    check(n0 == 3 and n1 == 3, "three reads make three takes, and a second ✂ with nothing said before it adds none")
+    # ✂ marks are drawn as their own flag
+    await pg.evaluate("Booth._test.drawWave && Booth._test.drawWave()"); await pg.wait_for_timeout(200)
     print("ERRORS:", errs); check(not errs, "no page errors")
     await b.close()
 asyncio.run(main()); srv.terminate()

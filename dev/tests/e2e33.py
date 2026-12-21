@@ -37,7 +37,7 @@ async def main():
     await pg.evaluate("(()=>{const rs=Booth._test.myRuns(); Booth.state.audio.anchors=[]; rs.forEach((x,k)=>{const t0=0.35+1.2*k; Booth.state.audio.anchors.push([t0+0.15, x.from+1]); Booth.state.audio.anchors.push([t0+0.6, x.to+1]);});})()")
     await pg.evaluate("Store.sharedHandle(Store.books[0], true)")
     await pg.evaluate("Booth._test.sendLines()"); await pg.wait_for_function("!Booth.state.busy", timeout=60000); await pg.wait_for_timeout(500)
-    shl = await pg.evaluate("(async()=>{try{const b=Store.books[0]; const d=await Store.sharedLinesDir(b, b.chapters[0], 'Jack', false); const f=await (await d.getFileHandle('lines.json')).getFile(); return JSON.parse(await f.text()).lines.length;}catch(e){return 'none: '+e.message}})()")
+    shl = await pg.evaluate("(async()=>{try{const b=Store.books[0]; const d=await Store.sharedLinesDir(b, b.chapters[0], 'Jack', false); const f=await (await d.getFileHandle('lines.json')).getFile(); return JSON.parse(await f.text()).pieces.length;}catch(e){return 'none: '+e.message}})()")
     print("line pack in the shared folder:", shl, "of", n)
     if shl != n: ERR.append("line pack not in the shared folder")
     # take the Library copy away: Anne must get the lines from the shared folder (as a co-narrator in another Library would)

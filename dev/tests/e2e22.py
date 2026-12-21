@@ -58,7 +58,7 @@ async def main():
     await jack_send("again")
     pack = await pg.evaluate("(async()=>{const b=Store.books[0]; const d=await Store.duetDir(b,b.chapters[0],'Jack',false); const o=[]; for await (const [n] of d.entries()) o.push(n); return o.sort();})()")
     print("Jack's pack after re-send:", len(pack), "files", pack[:2], "…")
-    if "lines.json" not in pack or any(n.startswith("line-") for n in pack) or len(set(n.split("-line-")[0] for n in pack if n.endswith(".wav"))) != 1: errs.append("re-send should leave one fresh set of files and its lines.json")
+    if "lines.json" not in pack or any(n.startswith("piece-") for n in pack) or len(set(n.split("-piece-")[0] for n in pack if n.endswith(".wav"))) != 1: errs.append("re-send should leave one fresh set of files and its lines.json")
     await pg.evaluate("localStorage.setItem('lr-me','Anne')"); await pg.goto(U+"#/library"); await pg.wait_for_timeout(300)
     await pg.goto(U+f"#/booth/{bid}/0"); await pg.wait_for_selector("#booth-dock"); await pg.wait_for_timeout(1800)
     await pg.evaluate("Booth._test.bringLines(null,true)"); await pg.wait_for_timeout(600)

@@ -76,9 +76,7 @@
       case "takedel": return deleteTake(+x, +y);
       case "mic": return chooseMic();
       case "send": return (async () => { await sendLines(); if (B.book.shared && await sharedH(false) && !assembled()) await sendToShared(true); })();
-      case "sendcopy": return pickCopyFolder();
       case "bring": return bringLines();
-      case "bringfrom": return pickLinesFolder();
       case "spliceall": return spliceAll();
       case "oall": return bringOriginals(false);
       case "oone": return bringOriginals(true);
@@ -102,8 +100,8 @@
       case "bulksend": return bulkSend();
       case "bulkresplice": return bulkResplice();
       case "lplay": { const l = lineFor(theirRuns()[+x]); if (l) toggleAud("l:" + x, () => playLine(l, null, "l:" + x)); return; }
-      case "spplay": { const d = duetData()[x], z = d && d.spare && d.spare[+y], key = "sp:" + x + ":" + y; if (z) toggleAud(key, () => playLine(z, null, key)); return; }
-      case "spplace": return placeSpare(x, +y);
+      case "ofix": return orderFix(x, +y, z0);
+      case "ofixclear": return orderClear(x);
       case "sphear": { const p = placedClip(theirRuns()[+x]); if (p) { seek(Math.max(0, B.audio.tracks[p.ti].clips[p.ci].at - 1.5)); togglePlay(true); } return; }
       case "lgo": { const p = placedClip(theirRuns()[+x]); if (p) seek(B.audio.tracks[p.ti].clips[p.ci].at); return; }
       case "lout": return unplace(theirRuns()[+x]);
@@ -141,9 +139,8 @@
     if (voiceChange(t)) return;
     if (t.dataset.tab != null) { if (t.value === "__more") B.allTabs = true; else if (t.value === "__fewer") B.allTabs = false; else B.tab = t.value; renderSide(); t.blur(); return; }
     if (t.dataset.duet) { setDuetOpt(t.dataset.duet, t.checked); renderSide(); return; }
-    if (t.dataset.spuse) { const [r, k] = t.dataset.spuse.split(":"); if (t.value !== "") useSpare(r, +k, +t.value); return; }
+    if (t.dataset.ofix) { const [r, f] = t.dataset.ofix.split(":"); if (t.value) orderFix(r, +f, t.value); return; }
     if (t.dataset.p2 === "ocorr") { B.book.corrections = t.checked; Store.saveBook(B.book, true); renderSide(); return; }
-    if (t.dataset.p2 === "castwords") { Store.lsSet("lr-castwords", t.checked ? "1" : "0"); return; }
     if (t.dataset.p2 === "omatch") { Store.lsSet("lr-matchlvl", t.checked ? "1" : "0"); return; }
     if (t.dataset.dv) { const k = t.dataset.dv, d = Store.settings.duet = Object.assign({}, Store.settings.duet || {}); d[k] = k === "clean" ? t.checked : k === "vol" ? (+t.value || 0) / 100 : Math.max(0.3, +t.value || 0.8); Store.saveSettings(); if (k !== "vol" || e.type === "change") renderSide(); return; }
     if (t.dataset.pz) { const v = Math.max(0, parseFloat(t.value) || 0); setPause(t.dataset.pz, v); B.pausePreview = null; renderSide(); return; }

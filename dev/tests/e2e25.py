@@ -17,12 +17,12 @@ async def main():
     bid = await pg.evaluate("Store.books.find(b=>b.title==='Cast Test').id")
     await pg.goto(U+f"#/booth/{bid}/0"); await pg.wait_for_timeout(1500)
     print("tool tabs:", await pg.evaluate("(()=>{Booth.state.side=null;Booth._test.act('tools');return [...document.querySelectorAll('.bd-tabsel option')].map(o=>o.text)})()"))
-    # the "listening" is faked: stretch 0 = line 0, stretch 1 = line 0 again (a retake), stretch 2 = line 2 (line 1 skipped), the rest noise
-    await pg.evaluate("""(()=>{const R=Booth._test.runsIn(Booth.state.chap).filter(x=>x.r==='Cast 1'); window._n=0;
-      LRProof._mock = async ()=>{ const k=window._n++; return k===0?R[0].text:k===1?R[0].text:k===2?R[2].text:'um'; }; })()""")
+    # in order: three stretches for three lines; then line 2 is marked "not recorded" (Empty), so the rest re-flow and it's missing
     r = await pg.evaluate(f"(async()=>Booth._test.castDrop('Cast 1', await {FILE('cast1_pauses.wav','c1p.wav')}, false))()")
-    print("drop:", r, "| listened to", await pg.evaluate("window._n"), "stretches")
-    print("lines:", await pg.evaluate("JSON.stringify(Booth.state.audio.duet['Cast 1'].lines.map(l=>[l.from,l.n]))"), "| missing:", await pg.evaluate("JSON.stringify(Booth.state.audio.duet['Cast 1'].missing)"))
+    print("drop:", r)
+    await pg.evaluate("(async()=>{ const R=Booth._test.runsIn(Booth.state.chap).filter(x=>x.r==='Cast 1'); await Booth._test.orderFix('Cast 1', R[1].from, 'empty'); })()"); await pg.wait_for_timeout(800)
+    print("lines:", await pg.evaluate("JSON.stringify(Booth.state.audio.duet['Cast 1'].lines.map(l=>[l.from,l.pieces]))"), "| missing:", await pg.evaluate("JSON.stringify(Booth.state.audio.duet['Cast 1'].missing)"))
+    if await pg.evaluate("JSON.stringify(Booth.state.audio.duet['Cast 1'].missing)") != "[231]": raise SystemExit("FAILED: Empty should leave line 2 missing and give its take to line 3")
     print("runs:", await pg.evaluate("JSON.stringify(Booth._test.runsIn(Booth.state.chap).filter(x=>x.r==='Cast 1').map(x=>x.from))"))
     await pg.evaluate("Booth.state.side=null; Booth.state.tab='duet'; Booth._test.act('tools')"); await pg.wait_for_timeout(300)
     print("panel:", await pg.evaluate("(document.querySelector('.bd-sec.recut')||{}).innerText"))

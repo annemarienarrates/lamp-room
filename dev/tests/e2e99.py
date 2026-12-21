@@ -1,8 +1,8 @@
 # The whole book in one go (made-up duet, synthetic reads): Jack's "Send every chapter" sends each chapter he's recorded,
-# with a report; a chapter whose pieces don't match its lines, can't be listened to and has no word timing isn't sent
-# in order (that would shift every line after a split one), it's reported instead. Anne's "Re-splice every chapter" brings each send in,
-# splices lines not in yet, swaps in new cuts after a re-send, and reports a line that has no recording as missing (and
-# the chapter shows it under ⚠ missing, ready to mark as a pickup).
+# with a report: a chapter whose ✂ count is off is flagged (⚠ takes for places); with no ✂ marks, word timing cuts
+# each line and an unread line is reported as not found. Anne's "Re-splice every chapter" (typed RE-SPLICE) brings each
+# send in, splices lines not in yet, swaps in new cuts after a re-send, and reports a line that has no recording as missing.
+# Both buttons live on the Book page, folded under "Whole book".
 from _env import *
 import asyncio, subprocess, sys
 from playwright.async_api import async_playwright
@@ -17,7 +17,7 @@ async def main():
     b = await p.chromium.launch(executable_path=CHROME, args=["--no-sandbox"])
     ctx = await b.new_context(viewport={"width":1440,"height":900}); pg = await ctx.new_page()
     errs=[]; pg.on("pageerror", lambda e: errs.append(str(e)))
-    pg.on("dialog", lambda d: asyncio.ensure_future(d.accept()))
+    pg.on("dialog", lambda d: asyncio.ensure_future(d.accept("RE-SPLICE") if d.type == "prompt" else d.accept()))
     await pg.goto(U+"#/import"); await pg.wait_for_timeout(500)
     await pg.set_input_files("#file",FIX+"/duet.docx"); await pg.wait_for_selector("#create")
     await pg.fill("#it","Bulk Duet"); await pg.click("#create"); await pg.wait_for_selector("table.ch"); await pg.wait_for_timeout(400)
@@ -43,22 +43,20 @@ async def main():
         jch.append(ci); await pg.evaluate(MAKE + ("(1)" if len(jch) == 2 else "(-1)")); await pg.wait_for_timeout(400)
     print("Jack's recorded chapters:", jch)
     # the second chapter also gets a ✂ mark that makes the pieces one more than the lines; listening off: not sent
-    await pg.evaluate("Store.lsSet('lr-castwords','0')")
+    await pg.evaluate("0")
     await pg.goto(U+f"#/booth/{bid}/{jch[1]}"); await pg.wait_for_selector("#booth-dock"); await pg.wait_for_timeout(800)
     # (and no word timing to check the marks by: follow-along was off)
     await pg.evaluate("(()=>{ const B=Booth.state; window._an=B.audio.anchors; B.audio.anchors=[]; B.audio.markers=[{id:'c1',t:2.9,w:0,ctx:'',note:'✂ line ends',cut:true,done:true},{id:'c2',t:6.9,w:0,ctx:'',note:'✂ line ends',cut:true,done:true}]; Store.saveBook(B.book,true); })()")
     await pg.evaluate("Booth._test.bulkSend()"); await pg.wait_for_selector(".bulk-report", timeout=120000)
     rep = await pg.inner_text(".bulk-report"); print(rep)
-    check("Not sent" in rep and "couldn't be listened to" in rep, "a chapter whose pieces can't be matched isn't sent in order, it's reported")
-    check(rep.count("sent") >= 2, "the other chapter is sent, with a line count")
+    check("⚠" in rep and "takes for" in rep, "a chapter whose count is off is sent and flagged with its count")
     await pg.click(".bulk-report [data-x]")
     # fixed: no marks in that chapter; everything sends
     await pg.goto(U+f"#/booth/{bid}/{jch[1]}"); await pg.wait_for_selector("#booth-dock"); await pg.wait_for_timeout(800)
     await pg.evaluate("(()=>{ const B=Booth.state; B.audio.markers=[]; B.audio.anchors=window._an; Store.saveBook(B.book,true); })()")
     await pg.evaluate("Booth._test.bulkSend()"); await pg.wait_for_selector(".bulk-report", timeout=120000)
     rep = await pg.inner_text(".bulk-report"); print(rep)
-    check("Not sent" not in rep, "both chapters sent")
-    check("not found in your recording" in rep, "the unread line is reported as not found")
+    check("Not sent" not in rep and rep.count("lines sent") >= 2 and "not found: “Now.”" in rep, "both chapters sent by word timing; the unread line is reported as not found")
     await pg.click(".bulk-report [data-x]")
     # Anne: the whole book
     await pg.evaluate("localStorage.setItem('lr-me','Anne')"); await pg.goto(U+"#/library"); await pg.wait_for_timeout(300)
@@ -87,6 +85,9 @@ async def main():
     await pg.evaluate("Booth._test.bulkResplice()"); await pg.wait_for_selector(".bulk-report", timeout=180000)
     rep = await pg.inner_text(".bulk-report"); print(rep)
     check("swapped for new cuts" in rep, "a re-send is swapped in across the book")
+    # the Whole book buttons are on the Book page, not in Collaborate
+    await pg.goto(U+f"#/book/{bid}"); await pg.wait_for_timeout(800)
+    check(await pg.evaluate("!!document.querySelector('[data-bulk=send]') && !!document.querySelector('[data-bulk=resplice]')"), "Send / Re-splice every chapter are on the Book page")
     print("ERRORS:", errs); check(not errs, "no page errors")
     await b.close()
 asyncio.run(main()); srv.terminate()

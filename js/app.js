@@ -591,7 +591,12 @@
           <td><select class="status st-${c.status}" data-status>${statusOpts(c.status)}</select></td>
           <td style="white-space:nowrap"><a class="btn small quiet" href="#/booth/${esc(book.id)}/${i}" title="Record this chapter">🎙</a><button class="btn small quiet" data-open title="Read the text, add notes, split">Text</button>${i < book.chapters.length - 1 ? `<button class="btn small quiet" data-merge title="Merge with the next chapter">⤓ Merge</button>` : ""}</td>
         </tr>`).join("")}</tbody></table>
-      </div>`;
+      </div>
+      ${new Set(Object.values(book.parts || {}).filter(Boolean)).size > 1 ? `<div class="card"><details><summary><b>Whole book</b> <span class="small muted">· co-narrated lines, every chapter at once</span></summary>
+        <p class="small muted">Rarely needed: after changing how lines are cut, say. Each opens the Booth and works through the chapters, with a report at the end.</p>
+        <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" data-bulk="send" title="For the co-narrator: cut and send your takes from every chapter you've recorded">📤 Send every chapter…</button>
+        <button class="btn" data-bulk="resplice" title="For the lead: bring in the newest sends and re-splice every chapter">🔁 Re-splice every chapter…</button></div></details></div>` : ""}`;
+    $$("[data-bulk]").forEach(b => b.onclick = () => { sessionStorage.setItem("lr-bulk", JSON.stringify({ id: book.id, what: b.dataset.bulk })); location.hash = "#/booth/" + book.id + "/0"; });
 
     $("#details").ontoggle = e => { detailsOpen[book.id] = e.target.open; };
     const save = (rerender) => { Store.saveBook(book); if (rerender) viewBook(); };

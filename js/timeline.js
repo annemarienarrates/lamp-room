@@ -98,6 +98,8 @@
   function moveClip(a, ti, ci, nti, nat) {
     const c = a.tracks[ti].clips.splice(ci, 1)[0]; if (!c) return;
     nat = Math.max(0, nat);
+    // a take's ✂ (the "line ends" mark at its end) moves with it
+    (a.markers || []).forEach(m => { if (m.cut && m.t > c.at + 0.05 && m.t <= c.at + c.dur + 0.3) m.t = Math.max(0, m.t + nat - c.at); });
     clear(a, [nti], nat, nat + c.dur);
     a.tracks[nti].clips.push(Object.assign({}, c, { at: nat }));
     sortTrack(a.tracks[nti]);

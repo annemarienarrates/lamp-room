@@ -207,7 +207,8 @@
     const clip = { file: name, off: 0, dur: 0, at };
     B.audio.tracks[B.track].clips.push(clip);
     delete B.audio.pad;
-    B.rec = { gapEnd: B.pendingGap != null ? B.pendingGap : null, match: !!B.pendingMatch, pickup: B.pendingPickup || null, writer, clip, file: name, paused: false, dir: d, lastW: null, start: at, track: B.track, punch: !!punched || B.track > 0, anchors: [], clipFlags: 0, lastClipT: -9, pos0: B.f.pos, handled: new Set(), loud: 0, coUntil: 0 };
+    const cutsBefore = new Set(B.audio.markers.filter(m => m.cut).map(m => m.id));   // ✂ marks under a re-read go with the old take
+    B.rec = { gapEnd: B.pendingGap != null ? B.pendingGap : null, match: !!B.pendingMatch, pickup: B.pendingPickup || null, writer, clip, file: name, paused: false, dir: d, lastW: null, start: at, cutsBefore, track: B.track, punch: !!punched || B.track > 0, anchors: [], clipFlags: 0, lastClipT: -9, pos0: B.f.pos, handled: new Set(), loud: 0, coUntil: 0 };
     B.peaks[name] = { mm: writer.mm };
     B.pendingGap = null; B.pendingMatch = false; B.pendingPickup = null;
     if (proofMode() === "live") B.rec.pf = { buf: [], n: 0, a: at };
@@ -270,6 +271,8 @@
     }
     // word timing: the take's anchors replace the old ones under it
     B.audio.anchors = B.audio.anchors.filter(p => !(p[0] >= r.start && p[0] < end)).concat(r.anchors).sort((x, y) => x[0] - y[0]);
+    // the same for ✂ marks: one left from a take this replaced would cut your new read in two (yours from this take stay)
+    if (r.cutsBefore) B.audio.markers = B.audio.markers.filter(m => !(m.cut && r.cutsBefore.has(m.id) && m.t > r.start + 0.01 && m.t < end + 0.15));
     if (r.gapEnd != null) { if (r.gapEnd > end + 0.01) T().deleteRange(B.audio, end, r.gapEnd); if (r.match) await matchLevel(r, end).catch(() => {}); }
     if (r.pickup) { const k = B.audio.markers.findIndex(x => x.id === r.pickup); if (k >= 0) B.audio.markers.splice(k, 1); }
     B.lastRecEnd = { ci: B.ci, track: r.track, t: end }; B.picked = null;
