@@ -88,6 +88,12 @@ async def main():
     # the Whole book buttons are on the Book page, not in Collaborate
     await pg.goto(U+f"#/book/{bid}"); await pg.wait_for_timeout(800)
     check(await pg.evaluate("!!document.querySelector('[data-bulk=send]') && !!document.querySelector('[data-bulk=resplice]')"), "Send / Re-splice every chapter are on the Book page")
+    # the button itself, as Jack, with Anne shown as having the book open: it opens the Booth, waits for it, and sends
+    await pg.evaluate("localStorage.setItem('lr-me','Jack')"); await pg.goto(U+"#/library"); await pg.wait_for_timeout(300)
+    await pg.goto(U+f"#/book/{bid}"); await pg.wait_for_timeout(800)
+    await pg.evaluate("document.querySelectorAll('.overlay').forEach(o=>o.remove()); document.querySelectorAll('details').forEach(d=>d.open=true)"); await pg.click("[data-bulk=send]")
+    await pg.wait_for_selector(".bulk-report", timeout=120000); rep = await pg.inner_text(".bulk-report")
+    check("Sent every chapter" in rep, "the Book page button runs the whole-book send")
     print("ERRORS:", errs); check(not errs, "no page errors")
     await b.close()
 asyncio.run(main()); srv.terminate()

@@ -489,7 +489,7 @@
     document.body.appendChild(ov); $("[data-x]", ov).onclick = () => ov.remove();
   }
   async function bulkSend() {
-    if (B.rec || B.busy) return;
+    if (B.rec || B.busy) { toast("Wait for the chapter to finish what it’s doing, then try again."); return; }
     // chapters someone else leads where I've recorded my lines
     const back = B.ci, todo = B.book.chapters.map((c, ci) => ci).filter(ci => { const c = B.book.chapters[ci]; if (!c.included) return false; const toks = Prep.tokens(c); const a = c.audio && c.audio[B.readingAs]; return !!a && T().hasAudio(T().normalize(JSON.parse(JSON.stringify(a)))) && toks.some(t => isMine(t, c)) && toks.some(t => !isMine(t, c)); });
     if (!todo.length) { toast("No chapter has recordings of your lines to send."); return; }
@@ -512,7 +512,7 @@
     bulkReport("Sent every chapter", "Takes go in order. Where the count is off (⚠), a missed or extra ✂ shifts what follows: the first misfit shows roughly where. Fix the ✂ marks in that chapter and send it again, or your co-narrator fixes it in their Collaborate.", rows);
   }
   async function bulkResplice() {
-    if (B.rec || B.busy) return;
+    if (B.rec || B.busy) { toast("Wait for the chapter to finish what it’s doing, then try again."); return; }
     const back = B.ci, todo = B.book.chapters.map((c, ci) => ci).filter(ci => { const c = B.book.chapters[ci]; return c.included && runsIn(c).length; });
     if (!todo.length) { toast("No chapter has co-narrator lines."); return; }
     const ok = prompt("Re-splice co-narrator lines in all " + todo.length + " chapters?\n\nIn each: their newest send is brought in, each of their lines is swapped for its new cut where the old one sat, and lines not in yet are spliced in. Pickups stay; fades or volume changes on their clips go. Your own recordings are never cut, and you can re-splice again at any time.\n\nType RE-SPLICE to go ahead.");

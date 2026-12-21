@@ -660,8 +660,8 @@
       bar.innerHTML = `<div class="row" style="align-items:center"><div><b>${esc(lead)} leads this book.</b> <span class="muted">The text, chapters, credits, cast names and who reads what for everyone are ${esc(lead)}'s to change. You can give lines to a reader in your own copy (select the words in the Booth), and your recordings, takes and progress are yours.</span></div><div class="spacer"></div>
         <button class="btn" id="askLead">Ask ${esc(lead)} to fix something</button></div>
         ${myAsks.length ? `<div class="section-label" style="margin-top:12px">Waiting with ${esc(lead)} · ${myAsks.length}</div>${myAsks.map(askRow).join("")}` : ""}`;
-      // lock the book's own controls; the Booth links, the reader, the planner card, the cover and the shared card stay
-      const keep = el => el.closest("#sharedc, .ll, .book-cover, .lead-bar") || (book.shared && el.closest("#cscripts")) || el.matches("[data-open]");
+      // lock the book's own controls; the Booth links, the reader, the planner card, the cover, the shared card and the Whole book buttons stay
+      const keep = el => el.closest("#sharedc, .ll, .book-cover, .lead-bar") || (book.shared && el.closest("#cscripts")) || el.matches("[data-open], [data-bulk]");
       $$("input, select, textarea, button", main()).forEach(el => { if (keep(el)) return; el.disabled = true; el.title = "Ask " + lead + " to change this"; });
     }
     const chc = $("#chcard", main()) || $(".tiles", main()); chc.parentNode.insertBefore(bar, chc);   // just above the chapters list

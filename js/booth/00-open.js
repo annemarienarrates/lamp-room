@@ -51,7 +51,7 @@
     if (tab) { B.side = "tools"; B.tab = tab; }
     await openChapter(Math.max(0, Math.min(book.chapters.length - 1, ci)));
     // a whole-book run asked for from the book's page
-    try { const bk = JSON.parse(sessionStorage.getItem("lr-bulk") || "null"); if (bk && bk.id === book.id) { sessionStorage.removeItem("lr-bulk"); setTimeout(() => { if (B && B.book === book) (bk.what === "send" ? bulkSend : bulkResplice)(); }, 1500); } } catch (e) {}
+    try { const bk = JSON.parse(sessionStorage.getItem("lr-bulk") || "null"); if (bk && bk.id === book.id) { sessionStorage.removeItem("lr-bulk"); (async () => { await chapterIdle(); if (B && B.book === book) (bk.what === "send" ? bulkSend : bulkResplice)(); })(); } } catch (e) {}
   }
   const markActive = () => { if (B) B.lastAct = Date.now(); };
   function firstUnfinished(book) {
