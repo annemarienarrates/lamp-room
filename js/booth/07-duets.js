@@ -179,6 +179,50 @@
   const notice = m => { if (window.note) window.note(m); };
   const coVol = () => { const v = (Store.settings.duet || {}).vol; return v == null ? 0.6 : Math.max(0, Math.min(1, v)); };
   const turnSecs = () => { const v = (Store.settings.duet || {}).turn; return v == null ? 0.8 : Math.max(0.3, Math.min(3, v)); };
+  // 📍: the line's take at the playhead, on their track. Nothing else moves: its old place is left as it was, without it.
+  function placeHere(x) {
+    if (!x || B.rec || B.busy) return; const l = lineFor(x); if (!l) return;
+    if (B.playhead == null) { toast("Click where it goes first (that puts the playhead there), then 📍."); return; }
+    const ti = coTrack(x.r); if (ti < 0) { toast("No free track for " + nm(x.r) + "'s lines."); return; }
+    pushUndo();
+    B.audio.tracks.forEach(tr => { tr.clips = tr.clips.filter(c => !(c.line && c.line.r === x.r && c.line.from === x.from)); });
+    T().overwrite(B.audio, ti, [{ file: l.file, off: l.hin || 0, dur: l.dur, at: 0, line: { r: x.r, from: x.from } }], B.playhead);
+    const sl = slotOf(x); if (sl) B.audio.markers = B.audio.markers.filter(m => m !== sl);
+    edited(); renderSide(); notice("📍 “" + short(x.text, 8) + "” placed at " + clock(B.playhead) + ". Nothing else moved.");
+  }
+  // ⌘Z right after their line dropped in while you record: only that line comes out, and you keep recording
+  function undoDrop() {
+    const r = B.rec, d = r && r.drops && r.drops[r.drops.length - 1], now = r ? r.clip.at + r.clip.dur : 0;
+    if (!d || now > d.t + d.dur + 8) return false;
+    const tr = B.audio.tracks[d.ti], ci = tr ? tr.clips.findIndex(c => c.line && c.line.r === d.x.r && c.line.from === d.x.from && Math.abs(c.at - d.t) < 0.05) : -1;
+    if (ci >= 0) tr.clips.splice(ci, 1);
+    r.drops.pop(); r.skips = (r.skips || []).filter(sk => !(sk.ti === d.ti && sk.at >= d.t - 1e-3 && sk.at <= d.t + d.dur + 1e-3));
+    clearTimeout(d.timer); stopLine(); if (r.coNow === d) r.coNow = null; r.coUntil = now; r.handled.delete(runKey(d.x));
+    const bn = $("#duet-banner"); if (bn) bn.remove();
+    duetBanner("TAKEN OUT", qt(short(d.x.text, 8)) + " · keep reading (M marks it missing)", 1.6, true); renderTransport();
+    return d.x;
+  }
+  // M while you record, with their line due (or just dropped in): it isn't in their recording. It's left empty (the takes
+  // after it go to the lines after it), goes on their pickups, and a slot marks the spot. Anywhere else M is a flub marker.
+  async function markKey() {
+    const r = B.rec;
+    if (r && amLead() && theirRuns().length) {
+      const d = r.drops && r.drops[r.drops.length - 1], now = r.clip.at + r.clip.dur;
+      let x = d && now <= d.t + d.dur + 2 ? d.x : null;
+      if (x) undoDrop();
+      else { const pos = B.f.pos; x = theirRuns().find(z => !placedClip(z) && !r.handled.has(runKey(z)) && z.to >= pos - 1 && z.from - pos <= 12) || null; }
+      if (x) return missingLive(x, now);
+    }
+    return addMarker();
+  }
+  async function missingLive(x, t) {
+    const rec = duetData()[x.r];
+    if (rec && rec.pieces) { const f = rec.fix = rec.fix || {}; f.u = f.u || {}; f.u[x.from] = 0; await buildLines(x.r, B.chap, rec); }
+    liveSlot(x, t);
+    await askPickup(x, "Missing from your recording");
+    duetBanner("MISSING → PICKUP", qt(short(x.text, 8)) + " · the next takes move up", 1.8, true);
+    Store.saveBook(B.book);
+  }
   function liveSlot(x, t) {
     const r = B.rec; r.handled.add(runKey(x));
     if (slotOf(x)) return;
@@ -276,7 +320,9 @@
       if (cuts.length) {
         const bounds = [0].concat(cuts.filter(t => t > 0.05 && t < L - 0.05), [L]);
         const loud = (lo, hi) => { let f = Math.round(lo / 0.01), l = Math.min(E.env.length - 1, Math.round(hi / 0.01) - 1); while (f < l && E.env[f] < E.thr) f++; while (l > f && E.env[l] < E.thr) l--; return l - f < 15 ? null : [f * 0.01, (l + 1) * 0.01]; };
-        for (let k = 0; k < bounds.length - 1; k++) { const s2 = loud(bounds[k], bounds[k + 1]); if (s2) spans.push({ a: Math.max(bounds[k] + 0.02, s2[0] - 0.12), b: Math.min(bounds[k + 1] - 0.02, s2[1] + 0.2) }); }   // a ✂ with nothing said before it adds nothing
+        // which of my lines follow-along had me reading in the second half of each take: the lead sees "may be …" where it disagrees
+        const heardIn = (a, b) => { const n = new Map(); A.forEach(p => { if (p[0] < (a + b) / 2 || p[0] > b) return; const x = runs.find(z => z.from <= p[1] && p[1] <= z.to); if (x) n.set(x.from, (n.get(x.from) || 0) + 1); }); let best = null, bn = 0; n.forEach((v, f) => { if (v > bn) { bn = v; best = f; } }); return best; };
+        for (let k = 0; k < bounds.length - 1; k++) { const s2 = loud(bounds[k], bounds[k + 1]); if (s2) { const a = Math.max(bounds[k] + 0.02, s2[0] - 0.12), b = Math.min(bounds[k + 1] - 0.02, s2[1] + 0.2); spans.push({ a, b, heard: heardIn(a, b) }); } }   // a ✂ with nothing said before it adds nothing
       } else {
         const tm = runs.map(x => ({ x, a: heardAt(x.from), b: heardAt(x.to) })), out = [];
         tm.forEach((t, i) => {
@@ -300,7 +346,7 @@
         const file = tag + "-piece-" + String(i + 1).padStart(3, "0") + ".wav", x = await render(o.a - hin, o.b - o.a + hin + post);
         const fade = Math.min(x.length >> 1, Math.round(R * 0.012)); for (let k = 0; k < fade; k++) { x[k] *= k / fade; x[x.length - 1 - k] *= k / fade; }
         for (const dd of dirs) { const w = await LRAudio.WavWriter.create(dd, file, R); w.push(x); await w.close(); }
-        pieces.push({ n: i + 1, file, dur: +(o.b - o.a).toFixed(4), hin: +hin.toFixed(4), post: +post.toFixed(4), tail: +tail.toFixed(4), from: o.from, text: o.text });
+        pieces.push({ n: i + 1, file, dur: +(o.b - o.a).toFixed(4), hin: +hin.toFixed(4), post: +post.toFixed(4), tail: +tail.toFixed(4), from: o.from, text: o.text, heard: o.heard != null ? o.heard : undefined });
         busyNote("Cutting take " + (i + 1) + " / " + spans.length);
       }
       const pack = { v: 2, book: B.book.title, bookId: B.book.id, chapter: ch.title, chapterId: ch.id, reader: who, made: new Date().toISOString(), rate: R, pieces };
@@ -379,9 +425,12 @@
         const pieces = [];
         try { for (const p of pack.pieces) { const name = tag + String(p.n).padStart(3, "0") + ".wav"; await copy(p.file, name);
           const x = p.from != null ? (runs.find(z => z.from === p.from && z.text === p.text) || runs.find(z => z.text === p.text)) : null;
-          pieces.push({ file: name, dur: p.dur, hin: p.hin || 0, post: p.post || 0, tail: p.tail || 0, from: p.from != null ? (x ? x.from : -1) : undefined }); } }
+          pieces.push({ file: name, dur: p.dur, hin: p.hin || 0, post: p.post || 0, tail: p.tail || 0, from: p.from != null ? (x ? x.from : -1) : undefined, heard: p.heard != null && runs.some(z => z.from === p.heard) ? p.heard : undefined }); } }
         catch (e) { (B.look = B.look || {})[r] = { ci: B.ci, text: "their send is there, but its recordings can't all be read yet (Drive still downloading them?): it's tried again next time" }; continue; }
-        rec = await buildLines(r, B.chap, { made: pack.made, got: new Date().toISOString(), pieces });
+        // the same takes sent again (same count and lengths): the fixes and pins made on them still hold
+        const same = have && have.fix && have.pieces && have.pieces.length === pieces.length && have.pieces.every((q, k) => Math.abs(q.dur - pieces[k].dur) < 0.05);
+        rec = await buildLines(r, B.chap, { made: pack.made, got: new Date().toISOString(), pieces, fix: same ? have.fix : undefined });
+        if (have && have.fix && !same) rec.fixCleared = true;
       } else {
         // an old-style send (one file per line), until they send again
         const lines = [];
@@ -451,7 +500,7 @@
     }
     if (!fromFile) {
       if (!bulk && !confirm("Take all of " + nm(r) + "'s clips out of this chapter and splice the new cuts in afresh? Any moves or fixes you made to their clips go; Undo brings them back.")) return;
-      pushUndo(); if (d.next) duetData()[r] = d.next;
+      pushUndo(); if (d.next) { duetData()[r] = d.next; if (d.next.fixCleared) { delete d.next.fixCleared; toast("📌 " + nm(r) + "'s takes changed (new ✂ marks), so the fixes and pins in " + B.chap.title + " were cleared. Check the order again in Collaborate."); } }
     }
     // each line's old clip(s), latest line first, so taking one out and putting the new cut in never moves an earlier one
     const byLine = new Map(); B.audio.tracks.forEach((t, ti) => t.clips.forEach(c => { if (c.line && c.line.r === r) { const k = c.line.from; if (!byLine.has(k)) byLine.set(k, []); byLine.get(k).push({ ti, c }); } }));
@@ -585,9 +634,9 @@
       <div class="bd-sec"><b>🎧 A cast member's file</b><div class="stu-note">One file per chapter from someone who records outside the Lamp Room. Ask for a marker or a clap between takes: the file is cut there (or at the pauses, if it has neither) and the takes go in in order, the same as a send. WAV, MP3, M4A, AIFF or FLAC.</div>
         <div class="fx-chips">${[...new Set(runs.map(x => x.r))].map(r => `<button class="stu-btn" data-p="castdrop:${esc(r)}" ${dis}>🎧 ${esc(nm(r))}'s file…</button>`).join("")}</div>
         <label class="check"><input type="checkbox" data-duet="spill" ${spillOn() ? "checked" : ""}> The file runs on into the next chapters</label>
-      <div class="bd-sec"><details class="co-list" data-colist ${coListOpen() ? "open" : ""}><summary><b>All ${runs.length} line${runs.length === 1 ? "" : "s"}</b> <span class="muted">· ${placed} in${arrived < runs.length ? " · " + (runs.length - arrived) + " not arrived" : ""}</span></summary>${runs.map((x, i) => { const l = lineFor(x), p = placedClip(x), sl = !p && slotOf(x);
-        return `<div class="co-line ${p ? "placed" : sl ? "slot" : ""}"><span class="n">${i + 1}</span><span>${esc(qt(short(x.text, 16)))}<br><i>${esc(nm(x.r))} · ${!l && !p && ((duetData()[x.r] || {}).missing || []).includes(x.from) ? '<b class="warn-t">missing from their file</b> · ' : ""}${p ? "in · " + clock(B.audio.tracks[p.ti].clips[p.ci].at) : sl ? "slot at " + clock(sl.t) : ""}${l ? (p || sl ? " · " : "") + l.dur.toFixed(1) + " s" + (l.check ? ' · <b class="warn-t">check</b>' : "") + (l.pk ? " · pickup" : "") : (p || sl ? "" : "") + (l ? "" : " not arrived")}</i></span>
-          <span class="fx-chips">${l ? audBtn("l:" + i, `data-p="lplay:${i}"`, "Listen") : ""}${p ? `<button class="stu-btn" data-p="lgo:${i}" title="Go to it">go</button><button class="stu-btn" data-p="lout:${i}" ${dis} title="Take it back out">↩</button>` : l ? `<button class="stu-btn" data-p="lin:${i}" ${dis} title="Put it in at the playhead (snaps to the pause)">Place</button>` : ""}${(duetData()[x.r] || {}).pieces ? orderFixSel(x, dis) : ""}<button class="stu-btn" data-p="lask:${i}" title="Mark as a pickup for ${esc(x.r)}">🔁</button></span></div>`; }).join("")}</details></div>
+      <div class="bd-sec"><details class="co-list" data-colist ${coListOpen() ? "open" : ""}><summary><b>All ${runs.length} line${runs.length === 1 ? "" : "s"}</b> <span class="muted">· ${placed} in${arrived < runs.length ? " · " + (runs.length - arrived) + " not arrived" : ""}</span></summary>${runs.map((x, i) => { const l = lineFor(x), p = placedClip(x), sl = !p && slotOf(x), ti = takeInfo(x, l), pc = p && B.audio.tracks[p.ti].clips[p.ci], old = pc && l && pc.file !== l.file && !pc.pk && !/^pk-/.test(pc.file || "");
+        return `<div class="co-line ${p ? "placed" : sl ? "slot" : ""}"><span class="n">${i + 1}</span><span>${esc(qt(short(x.text, 16)))}<br><i>${esc(nm(x.r))} · ${!l && !p && ((duetData()[x.r] || {}).missing || []).includes(x.from) ? '<b class="warn-t">missing from their file</b> · ' : ""}${p ? "in · " + clock(B.audio.tracks[p.ti].clips[p.ci].at) : sl ? "slot at " + clock(sl.t) : ""}${l ? (p || sl ? " · " : "") + l.dur.toFixed(1) + " s" + (ti.label ? " · " + ti.label : "") + (l.check ? ' · <b class="warn-t">check</b>' : "") + (ti.other ? ' · <b class="warn-t">may be “' + esc(short(ti.other.text, 6)) + '”</b>' : "") + (old ? ' · <b class="warn-t">old cut</b>' : "") + (l.pk ? " · pickup" : "") : (p || sl ? "" : "") + (l ? "" : " not arrived")}</i></span>
+          <span class="fx-chips">${l ? audBtn("l:" + i, `data-p="lplay:${i}"`, "Listen") : ""}${p ? `<button class="stu-btn" data-p="lgo:${i}" title="Go to it">go</button><button class="stu-btn" data-p="lout:${i}" ${dis} title="Take it back out">↩</button>` : l ? `<button class="stu-btn" data-p="lin:${i}" ${dis} title="Put it in at the playhead (snaps to the pause)">Place</button>` : ""}${rowBtns(x, i, dis)}<button class="stu-btn" data-p="lask:${i}" title="Mark as a pickup for ${esc(x.r)}">🔁</button></span></div>`; }).join("")}</details></div>
       <div class="bd-sec"><b>While their lines play</b>
         <div class="fx-chips"><span class="stu-note">Their lines in my headphones</span><input type="range" min="0" max="100" step="5" data-dv="vol" value="${Math.round(coVol() * 100)}"><span class="stu-note">${Math.round(coVol() * 100)}%</span></div>
         <div class="fx-chips"><span class="stu-note">“Your turn” shows for</span><input class="stu-in pz" type="number" min="0.3" max="3" step="0.1" data-dv="turn" value="${turnSecs()}"><span class="stu-note">s</span></div>

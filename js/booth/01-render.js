@@ -198,7 +198,7 @@
       case "insert": return insertAt(playhead());
       case "flub": return flub();
       case "fxLast": return fxLast();
-      case "marker": return addMarker();
+      case "marker": return markKey();
       case "custom": return customMarker();
       case "click": return duetClick();
       case "undo": return undo();
@@ -230,7 +230,7 @@
       case "prevFlag": return jumpFlag(-1);
       case "nextFlag": return jumpFlag(1);
       case "tools": B.side = B.side === "tools" ? null : "tools"; return renderSide();
-      case "escape": B.player.stop(); stopPreview(); B.sel = null; B.selTake = null; hidePartPop(); renderEditBar(); renderTransport(); return;
+      case "escape": B.cutPick = null; B.player.stop(); stopPreview(); B.sel = null; B.selTake = null; hidePartPop(); renderEditBar(); renderTransport(); return;
     }
   }
   function textZoom(d) {
