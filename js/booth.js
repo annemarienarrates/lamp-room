@@ -211,7 +211,7 @@
     }
     const lc = B.lastCut, justCut = ordered && lc && lc.r === x.r && lc.from === x.from && l.pieces[0] - 1 === lc.k;
     el.innerHTML = head + `<div class="le-row">${b("hear", "▶ Play", "Hear it in place, from just before to just after")}
-      ${ordered ? b("more", "+ take", "This line takes one more take; the rest follow on") + b("fewer", "− take", "This line gives a take back to the lines after it") + b("split", "Split", "Cut the take at its longest pause (two takes stuck together)") + b("hand", "✂ by hand", "Cut the take where you click: you see the line before you cut") + b("skip", "Skip take", "Leave this take out (a flub); the next one moves up") + b("empty", "Empty", "Not recorded: leave it empty (mark it as a pickup); the takes move up") + b("which", "👂 Which line?", "Listen to the take and put it on the line it matches; the rest follow on") + b("pin", pinned ? "📌 Pinned" : "📌 Pin", "This take is right here: later fixes won't move it") +
+      ${ordered ? b("more", "+ take", "This line takes one more take; the rest follow on") + b("fewer", "− take", "This line gives a take back to the lines after it") + b("split", "Split", "Cut the take at its longest pause (two takes stuck together)") + b("hand", "✂ by hand", "Cut the take where you click: you see the line before you cut") + b("skip", "Skip take", "Leave this take out (a flub); the next one moves up") + b("empty", "Empty", "Not recorded: leave it empty (mark it as a pickup); the takes move up") + b("which", "👂 Which line?", "Listen to the take and put it on the line it matches; the rest follow on") + b("pin", pinned ? "📌 Pinned" : "📌 Pin", "This take is right here: later fixes won't move it") + b("ok", isOk(rec, l) ? "✓ Checked" : "✓ Good", "It's good: off the To look at list (until its take changes)") +
         `<select class="stu-in" data-le-pin="1" ${dis} title="This take is another line: everything after follows on from there"><option value="">This take is…</option>${near.slice(Math.max(0, at - 4), at + 6).filter(z => z.from !== x.from).map(z => `<option value="${z.from}">${esc(qt(short(z.text, 6)))}</option>`).join("")}</select>` : ""}</div>
       ${justCut ? `<div class="le-row le-cut">✂ Cut at your line: this line kept the part before it, and the part after went to the next line. ${b("keep2", "Keep the part after instead", "This line takes the part after the cut; the part before is left out, and the rest follow on")}</div>` : ""}
       ${ordered ? `<div class="stu-note">Each fix re-flows the takes after it. ⌘Z undoes it.</div>` : `<div class="stu-note">Not from a ✂-cut send, so only ▶ Play here. Delete takes it out.</div>`}`;
@@ -231,6 +231,7 @@
     if (a === "hand") { if (x) cutByHand(x); renderLineEd(); drawWave(); return; }
     if (a === "cutx") { B.cutPick = null; renderLineEd(); drawWave(); return; }
     if (a === "keep2") { const lc = B.lastCut; B.lastCut = null; if (lc) await orderPin(r, from, lc.k + 1); }
+    else if (a === "ok") { if (x) orderOk(x); }
     else if (a === "pin") { const l = x && lineFor(x); if (l && l.pieces) await orderPin(r, from, l.pieces[0] - 1); }
     else if (["more", "fewer", "split", "skip", "empty", "which"].includes(a)) await orderFix(r, from, a);
     reselectLine(r, from);
@@ -493,7 +494,8 @@
       case "sphear": { const p = placedClip(theirRuns()[+x]); if (p) { seek(Math.max(0, B.audio.tracks[p.ti].clips[p.ci].at - 1.5)); togglePlay(true); } return; }
       case "lgo": { const p = placedClip(theirRuns()[+x]); if (p) seek(B.audio.tracks[p.ti].clips[p.ci].at); return; }
       case "lout": return unplace(theirRuns()[+x]);
-      case "lin": { const xr = theirRuns()[+x], l = lineFor(xr); if (!l || B.rec) return; pushUndo(); const t = await spliceAt(xr, l, B.playhead != null ? B.playhead : len(), true); B.playhead = t + l.dur + 0.3; edited(); renderSide(); return; }
+      case "lin": return placeAt(theirRuns()[+x]);
+      case "lok": return orderOk(theirRuns()[+x]);
       case "castdrop": return castDropPick(x);
       case "fzset": return setFades(+($("#fz-in") || {}).value || 0, +($("#fz-out") || {}).value || 0);
       case "fzreset": return resetGainFades();
@@ -2110,6 +2112,19 @@
   const notice = m => { if (window.note) window.note(m); };
   const coVol = () => { const v = (Store.settings.duet || {}).vol; return v == null ? 0.6 : Math.max(0, Math.min(1, v)); };
   const turnSecs = () => { const v = (Store.settings.duet || {}).turn; return v == null ? 0.8 : Math.max(0.3, Math.min(3, v)); };
+  // ⤓ Place: the line's take goes in at the playhead (snapped to the pause there), with room made for it. A line that's
+  // already in comes out of its old spot first (the gap closes where nothing else plays), so this moves it.
+  async function placeAt(x) {
+    if (!x || B.rec || B.busy) return; const l = lineFor(x); if (!l) return;
+    pushUndo();
+    let t = B.playhead != null ? B.playhead : len(); const p = placedClip(x);
+    if (p) {
+      const c = B.audio.tracks[p.ti].clips[p.ci]; B.audio.tracks[p.ti].clips.splice(p.ci, 1);
+      const shared = B.audio.tracks.some((_, k) => T().extract(B.audio, k, c.at, c.at + c.dur).length);
+      if (!shared) { T().deleteRange(B.audio, c.at, c.at + c.dur); if (t >= c.at + c.dur) t -= c.dur; else if (t > c.at) t = c.at; }
+    }
+    t = await spliceAt(x, l, t, true); B.playhead = t + l.dur + 0.3; edited(); renderSide();
+  }
   // 📍: the line's take at the playhead, on their track. Nothing else moves: its old place is left as it was, without it.
   function placeHere(x) {
     if (!x || B.rec || B.busy) return; const l = lineFor(x); if (!l) return;
@@ -2564,16 +2579,16 @@
       </div>
       <div class="bd-sec"><b>🎧 A cast member's file</b><div class="stu-note">One file per chapter from someone who records outside the Lamp Room. Ask for a marker or a clap between takes: the file is cut there (or at the pauses, if it has neither) and the takes go in in order, the same as a send. WAV, MP3, M4A, AIFF or FLAC.</div>
         <div class="fx-chips">${[...new Set(runs.map(x => x.r))].map(r => `<button class="stu-btn" data-p="castdrop:${esc(r)}" ${dis}>🎧 ${esc(nm(r))}'s file…</button>`).join("")}</div>
-        <label class="check"><input type="checkbox" data-duet="spill" ${spillOn() ? "checked" : ""}> The file runs on into the next chapters</label>
+        <label class="check"><input type="checkbox" data-duet="spill" ${spillOn() ? "checked" : ""}> The file runs on into the next chapters</label></div>
       <div class="bd-sec"><details class="co-list" data-colist ${coListOpen() ? "open" : ""}><summary><b>All ${runs.length} line${runs.length === 1 ? "" : "s"}</b> <span class="muted">· ${placed} in${arrived < runs.length ? " · " + (runs.length - arrived) + " not arrived" : ""}</span></summary>${runs.map((x, i) => { const l = lineFor(x), p = placedClip(x), sl = !p && slotOf(x), ti = takeInfo(x, l), pc = p && B.audio.tracks[p.ti].clips[p.ci], old = pc && l && pc.file !== l.file && !pc.pk && !/^pk-/.test(pc.file || "");
-        return `<div class="co-line ${p ? "placed" : sl ? "slot" : ""}"><span class="n">${i + 1}</span><span>${esc(qt(short(x.text, 16)))}<br><i>${esc(nm(x.r))} · ${!l && !p && ((duetData()[x.r] || {}).missing || []).includes(x.from) ? '<b class="warn-t">missing from their file</b> · ' : ""}${p ? "in · " + clock(B.audio.tracks[p.ti].clips[p.ci].at) : sl ? "slot at " + clock(sl.t) : ""}${l ? (p || sl ? " · " : "") + l.dur.toFixed(1) + " s" + (ti.label ? " · " + ti.label : "") + (l.check ? ' · <b class="warn-t">check</b>' : "") + (ti.other ? ' · <b class="warn-t">may be “' + esc(short(ti.other.text, 6)) + '”</b>' : "") + (ti.dup ? ' · <b class="warn-t">same take as “' + esc(short(ti.dup.text, 6)) + '”</b>' : "") + (old ? ' · <b class="warn-t">old cut</b>' : "") + (l.pk ? " · pickup" : "") : (p || sl ? "" : "") + (l ? "" : " not arrived")}</i></span>
-          <span class="fx-chips">${l ? audBtn("l:" + i, `data-p="lplay:${i}"`, "Listen") : ""}${p ? `<button class="stu-btn" data-p="lgo:${i}" title="Go to it">go</button><button class="stu-btn" data-p="lout:${i}" ${dis} title="Take it back out">↩</button>` : l ? `<button class="stu-btn" data-p="lin:${i}" ${dis} title="Put it in at the playhead (snaps to the pause)">Place</button>` : ""}${rowBtns(x, i, dis)}<button class="stu-btn" data-p="lask:${i}" title="Mark as a pickup for ${esc(x.r)}">🔁</button></span></div>`; }).join("")}</details></div>
+        return `<div class="co-line ${p ? "placed" : sl ? "slot" : ""}"><span class="n">${i + 1}</span><span>${esc(qt(short(x.text, 16)))}<br><i>${esc(nm(x.r))} · ${!l && !p && ((duetData()[x.r] || {}).missing || []).includes(x.from) ? '<b class="warn-t">missing from their file</b> · ' : ""}${p ? "in · " + clock(B.audio.tracks[p.ti].clips[p.ci].at) : sl ? "slot at " + clock(sl.t) : ""}${l ? (p || sl ? " · " : "") + l.dur.toFixed(1) + " s" + (ti.label ? " · " + ti.label : "") + (l.check ? ' · <b class="warn-t">check</b>' : "") + (ti.other ? ' · <b class="warn-t">may be “' + esc(short(ti.other.text, 6)) + '”</b>' : "") + (ti.dup ? ' · <b class="warn-t">same take as “' + esc(short(ti.dup.text, 6)) + '”</b>' : "") + (old ? ' · <b class="warn-t">old cut</b>' : "") + (isOk(duetData()[x.r], l) ? " · ✓ checked" : "") + (l.pk ? " · pickup" : "") : (p || sl ? "" : "") + (l ? "" : " not arrived")}</i></span>
+          <span class="fx-chips">${l ? audBtn("l:" + i, `data-p="lplay:${i}"`, "Listen") : ""}${p ? `<button class="stu-btn" data-p="lgo:${i}" title="Go to it">go</button><button class="stu-btn" data-p="lout:${i}" ${dis} title="Take it back out">↩</button>` : ""}${rowBtns(x, i, dis)}<button class="stu-btn" data-p="lask:${i}" title="Mark as a pickup for ${esc(x.r)}">🔁</button></span></div>`; }).join("")}</details></div>
       <div class="bd-sec"><b>While their lines play</b>
         <div class="fx-chips"><span class="stu-note">Their lines in my headphones</span><input type="range" min="0" max="100" step="5" data-dv="vol" value="${Math.round(coVol() * 100)}"><span class="stu-note">${Math.round(coVol() * 100)}%</span></div>
         <div class="fx-chips"><span class="stu-note">“Your turn” shows for</span><input class="stu-in pz" type="number" min="0.3" max="3" step="0.1" data-dv="turn" value="${turnSecs()}"><span class="stu-note">s</span></div>
         <label class="check"><input type="checkbox" data-dv="clean" ${(Store.settings.duet || {}).clean !== false ? "checked" : ""}> Clean up my track under their lines (removes headphone bleed; stops the moment I start speaking)</label>
         <div class="stu-note">Don't want to wait? Just keep reading, or press Space. Their line keeps its place and what you read lands after it, so you never record over them.</div>
-        <div class="stu-note">To fix a line that cut badly, click it on its track: a small editor opens to trim, extend, nudge or re-cut it.</div></div>`;
+        <div class="stu-note">To fix a line, click it on its track: its pop-up shows which take it is and has the same fixes as the list.</div></div>`;
   }
   function pickupsTabHtml() {
     const open = B.audio.markers.filter(m => !m.done && !m.slot);
@@ -2819,26 +2834,35 @@
   function rowBtns(x, i, dis, noSel) {
     const l = lineFor(x), rec = duetData()[x.r], ordered = rec && rec.pieces && l && l.pieces;
     const near = ordered ? orderRuns(B.chap, x.r) : [], at = near.findIndex(z => z.from === x.from);
-    return (l ? `<button class="stu-btn" data-p="lhere:${i}" ${dis} title="Place this take at the playhead. Nothing else moves">📍</button>` : "") +
+    return (l ? `<button class="stu-btn" data-p="lin:${i}" ${dis} title="Place it at the playhead: snaps to the pause there and makes room (a line that's in moves there)">⤓ Place</button><button class="stu-btn" data-p="lhere:${i}" ${dis} title="Place this take at the playhead. Nothing else moves">📍</button>` : "") +
       (ordered ? `<button class="stu-btn" data-p="lcut:${i}" ${dis} title="Cut by hand: click on its clip where the cut goes (two takes stuck together)">✂ by hand</button>` +
         `<select class="stu-in" data-opin="${esc(x.r)}:${l.pieces[0] - 1}" ${dis} title="This take is another line: everything after follows on from there"><option value="">This take is…</option>${near.slice(Math.max(0, at - 4), at + 6).filter(z => z.from !== x.from).map(z => `<option value="${z.from}">${esc(qt(short(z.text, 6)))}</option>`).join("")}</select>` : "") +
       (rec && rec.pieces && !noSel ? orderFixSel(x, dis) : "");
   }
+  // ✓ on a line you've checked: it leaves the To look at list until its take changes
+  const okSig = l => l && l.pieces ? l.pieces.join("+") : "";
+  const isOk = (rec, l) => !!(rec && rec.fix && rec.fix.ok && l && rec.fix.ok[l.from] && rec.fix.ok[l.from] === okSig(l));
+  function orderOk(x) {
+    if (!x || B.rec || B.busy) return; const rec = duetData()[x.r], l = lineFor(x); if (!rec || !l || !l.pieces) return;
+    pushUndo(); const f = fixOf(rec); f.ok = f.ok || {};
+    if (isOk(rec, l)) delete f.ok[x.from]; else f.ok[x.from] = okSig(l);
+    Store.saveBook(B.book); edited(); renderSide(); renderLineEd();
+  }
   function orderHtml(r, dis) {
     const rec = duetData()[r]; if (!rec || !rec.pieces) return "";
     const runs = orderRuns(B.chap, r), fix = rec.fix || {}, skipped = (fix.skip || []).length, have = rec.pieces.length - skipped, places = rec.places != null ? rec.places : runs.reduce((s, x) => s + x.units, 0);
-    const bad = (rec.lines || []).filter(l => { const t = takeInfo(runs.find(z => z.from === l.from) || { r, from: l.from }, l); return l.check || t.other || t.dup; }), first = bad[0], ok = have === places && !bad.length;
+    const bad = (rec.lines || []).filter(l => { if (isOk(rec, l)) return false; const t = takeInfo(runs.find(z => z.from === l.from) || { r, from: l.from }, l); return l.check || t.other || t.dup; }), first = bad[0], ok = have === places && !bad.length;
     const pins = Object.keys(fix.pin || {}).length, fixes = Object.keys(fix.u || {}).length + skipped + pins;
     return `<div class="bd-sec ${ok ? "" : "recut"}"><details class="fold" data-fold="order" ${foldOpen("order") ? "open" : ""}><summary><b>${ok ? "✓" : "⚠"} ${esc(nm(r))}: ${have} take${have === 1 ? "" : "s"} for ${places} place${places === 1 ? "" : "s"}</b> <span class="muted">· in order${bad.length ? " · " + bad.length + " to look at" : ""}</span></summary>
       <div class="stu-note">Their takes go in one after another, as their ✂ marks cut them.${rec.held ? " " + rec.held + " line" + (rec.held === 1 ? " has" : "s have") + " a pickup already, so take" + (rec.held === 1 ? "s" : "") + " skip " + (rec.held === 1 ? "it" : "them") + "." : ""} ${have > places ? (have - places) + " more than the lines: an extra ✂ or a flub left in." : have < places ? (places - have) + " fewer than the lines: a missed ✂ or a line not recorded." : ""} ${first ? "The first line to look at is below: fix it there (or say which line its take is) and everything after re-flows." : ""}${rec.left ? " Not used: take" + (rec.left.length === 1 ? " " : "s ") + rec.left.join(", ") + "." : ""}</div>
       ${whichHtml(r, dis)}
       ${bad.slice(0, 3).map(l => { const x = runs.find(z => z.from === l.from), i = theirRuns().findIndex(z => z.r === r && z.from === l.from), ti = x ? takeInfo(x, l) : {};
-        return x ? `<div class="co-line slot"><span class="n">⚠</span><span>${esc(qt(short(x.text, 14)))}<br><i>${ti.label} · ${l.dur.toFixed(1)} s${l.check ? " · " + esc(l.check) : ""}${ti.other ? ' · <b class="warn-t">may be “' + esc(short(ti.other.text, 6)) + '”</b>' : ""}${ti.dup ? ' · <b class="warn-t">same take as “' + esc(short(ti.dup.text, 6)) + '”</b>' : ""}</i></span><span class="fx-chips">${audBtn("l:" + i, `data-p="lplay:${i}"`, "Listen")}${orderFixBtns(r, x, dis)}${rowBtns(x, i, dis, true)}</span></div>` : ""; }).join("")}
+        return x ? `<div class="co-line slot"><span class="n">⚠</span><span>${esc(qt(short(x.text, 14)))}<br><i>${ti.label} · ${l.dur.toFixed(1)} s${l.check ? " · " + esc(l.check) : ""}${ti.other ? ' · <b class="warn-t">may be “' + esc(short(ti.other.text, 6)) + '”</b>' : ""}${ti.dup ? ' · <b class="warn-t">same take as “' + esc(short(ti.dup.text, 6)) + '”</b>' : ""}</i></span><span class="fx-chips">${audBtn("l:" + i, `data-p="lplay:${i}"`, "Listen")}<button class="stu-btn" data-p="lok:${i}" ${dis} title="It's good: off this list (until its take changes)">✓ Good</button>${orderFixBtns(r, x, dis)}${rowBtns(x, i, dis, true)}</span></div>` : ""; }).join("")}
       ${fixes ? `<div class="fx-chips"><button class="stu-btn" data-p="ofixclear:${esc(r)}" ${dis} title="Back to one take per quote: no pins, nothing skipped">Undo all fixes${pins ? " and pins" : ""}</button></div>` : ""}</details></div>`;
   }
   async function orderClear(r) {
     const rec = duetData()[r]; if (!rec || !rec.pieces || B.rec || B.busy) return;
-    pushUndo(); delete rec.fix; B.which = null;
+    pushUndo(); const ok = rec.fix && rec.fix.ok; delete rec.fix; if (ok) rec.fix = { ok }; B.which = null;   // your ✓ checks stay
     const first = orderRuns(B.chap, r)[0]; await reflow(r, rec, first ? first.from : -1);
   }
   // ---- pickups: a flag is a single marker; the range Fix replaces is one you choose (from the text or the waveform) ----
@@ -4580,5 +4604,5 @@
 
   window.Booth = { open, close, get state() { return B; }, ACTIONS, keyLabel: a => kl(a) };
   // Test hooks exist only in ?test mode, so the everyday app carries no back door.
-  if (/[?&]test\b/.test(location.search)) window.Booth._test = { dir: () => dir(), pkFromScript, pkLoadScript, pkDefaultName, pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, addSpace, drawWave,  castDrop, orderFix, orderClear, unitsOf, orderPin, placeHere, cutByHand, cutPicked, cutAim, whichLine, markKey, undoDrop, takeInfo, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, glide, flub, applyPreset, bulkSend, bulkResplice, placedClip, punchAt, insertAt, insertWord, leadStatus, openChapter, spliceCheck, statsNow, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
+  if (/[?&]test\b/.test(location.search)) window.Booth._test = { dir: () => dir(), pkFromScript, pkLoadScript, pkDefaultName, pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, addSpace, drawWave,  castDrop, orderFix, orderClear, unitsOf, orderPin, placeHere, placeAt, orderOk, cutByHand, cutPicked, cutAim, whichLine, markKey, undoDrop, takeInfo, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, glide, flub, applyPreset, bulkSend, bulkResplice, placedClip, punchAt, insertAt, insertWord, leadStatus, openChapter, spliceCheck, statsNow, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
 })();
