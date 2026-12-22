@@ -2375,7 +2375,7 @@
         catch (e) { (B.look = B.look || {})[r] = { ci: B.ci, text: "their send is there, but its recordings can't all be read yet (Drive still downloading them?): it's tried again next time" }; continue; }
         // the same takes sent again (same count and lengths): the fixes and pins made on them still hold
         const same = have && have.fix && have.pieces && have.pieces.length === pieces.length && have.pieces.every((q, k) => Math.abs(q.dur - pieces[k].dur) < 0.05);
-        rec = await buildLines(r, B.chap, { made: pack.made, got: new Date().toISOString(), pieces, fix: same ? have.fix : undefined });
+        rec = await buildLines(r, B.chap, { made: pack.made, got: new Date().toISOString(), pieces, fix: same ? have.fix : undefined, lines: ((have && have.lines) || []).filter(l => l.pk) });   // pickups that came in stay
         if (have && have.fix && !same) rec.fixCleared = true;
       } else {
         // an old-style send (one file per line), until they send again
@@ -2651,7 +2651,9 @@
   }
   // make the chapter's lines for reader r from its pieces (one piece: the piece itself; several: joined, pauses kept)
   async function buildLines(r, c, rec) {
-    const runs = orderRuns(c, r), P = rec.pieces || [], held = heldOf(r, c), { take, left } = allocate(runs, P, rec.fix, held), fit = fitOf(runs, take, P);
+    // a pickup that has come in for a line is that line's audio, placed or not: it stays, and takes none of their takes
+    const pks = (rec.lines || []).filter(l => l.pk), held = heldOf(r, c); pks.forEach(l => { if (!(rec.fix && rec.fix.pin && rec.fix.pin[l.from] != null)) held.add(l.from); });
+    const runs = orderRuns(c, r), P = rec.pieces || [], { take, left } = allocate(runs, P, rec.fix, held), fit = fitOf(runs, take, P);
     const d = c === B.chap ? await dir() : await Store.chapterAudioDir(B.book, c), R = LRAudio.RATE, stamp = Date.now().toString(36), lines = [];
     for (const x of runs) {
       const ks = take.get(x.from); if (!ks) continue;
@@ -2666,6 +2668,7 @@
       lines.push({ n: lines.length + 1, file, from: x.from, to: x.to, text: x.text, dur: +takeLen(ks, P).toFixed(4), hin: ps[0].hin || 0, hout: Math.min(0.6, last.post || 0), pieces: ks.map(k => k + 1),
         check: f === "long" ? "longer than its words: a missed ✂, or the next line's take?" : f === "short" ? "shorter than its words: an extra ✂, or the wrong take?" : undefined, src: rec.src });
     }
+    for (const pl of pks) if (!lines.some(l => l.from === pl.from)) lines.push(pl);
     rec.lines = lines; rec.left = left.length ? left.map(k => k + 1) : undefined;
     const miss = runs.filter(x => !take.has(x.from) && !held.has(x.from)).map(x => x.from); rec.missing = miss.length ? miss : undefined;
     rec.places = runs.reduce((s, x) => s + (held.has(x.from) && !(rec.fix && rec.fix.pin && rec.fix.pin[x.from] != null) ? 0 : (rec.fix && rec.fix.u && rec.fix.u[x.from] != null) ? rec.fix.u[x.from] : x.units), 0);
@@ -4293,7 +4296,7 @@
         const d = await Store.chapterAudioDir(B.book, c), a = c === B.chap ? B.audio : (c.audio = c.audio || {}, c.audio[B.readingAs] = T().normalize(c.audio[B.readingAs])), du = a.duet = a.duet || {};
         busyNote("Cutting " + r + "'s takes… " + c.title);
         const pieces = await writePieces(d, "co-" + r.replace(/[^\w-]+/g, "") + "-" + stamp + "-c" + ci, x, mine);
-        const rec = await buildLines(r, c, { made, got: made, file: made, src: file.name, pieces });
+        const old = du[r], rec = await buildLines(r, c, { made, got: made, file: made, src: file.name, pieces, lines: ((old && old.lines) || []).filter(l => l.pk) });
         du[r] = rec; n += rec.lines.length; miss += (rec.missing || []).length; per.push(c.title.replace(/^Chapter\s+/i, "Ch ") + ": " + rec.lines.length);
       }
       Store.saveBook(B.book); B.peaks = B.peaks || {}; loadPeaks();
@@ -4440,7 +4443,9 @@
   }
   async function applyPickups(quiet) {
     if (!B || B.rec || B.busy) return 0;
-    const todo = pkMine().filter(q => q.status === "open" && q.chapterId === B.chap.id && Store.pickupReply(B.book, q));
+    // a pickup marked in whose audio is no longer in the chapter (no clip, and not among the lines) comes in again
+    const lost = q => { if (q.status !== "in" || q.mark) return false; const run = theirRuns().find(x => x.r === q.to && x.from === q.w0); if (!run || placedClip(run)) return false; const l = lineFor(run); return !(l && l.pk === q.id); };
+    const todo = pkMine().filter(q => (q.status === "open" || lost(q)) && q.chapterId === B.chap.id && Store.pickupReply(B.book, q));
     if (!todo.length) return 0;
     const list = pkMine().map(q => Object.assign({}, q)), cd = await dir(); let put = 0, undone = false;
     let skipped = 0;
@@ -4463,8 +4468,10 @@
         if (run) {
           const p = placedClip(run);
           if (p) { if (!undone) { pushUndo(); undone = true; } replaceClip(p.ti, p.ci, name, rep.dur, q.id); }
-          const du = duetData(), rec = du[run.r] = du[run.r] || { lines: [] };
-          rec.lines = rec.lines.filter(l => l.from !== run.from); rec.lines.push({ n: 0, file: name, from: run.from, to: run.to, text: run.text, dur: rep.dur, pk: q.id });
+          const du = duetData(), rec = du[run.r] = du[run.r] || { lines: [] }, pl = { n: 0, file: name, from: run.from, to: run.to, text: run.text, dur: rep.dur, pk: q.id };
+          rec.lines = rec.lines.filter(l => l.from !== run.from); rec.lines.push(pl);
+          const sl = !p && slotOf(run);                  // the line was marked missing (a slot): the pickup goes in there
+          if (sl) { if (!undone) { pushUndo(); undone = true; } await spliceAt(run, pl, sl.t, true); }
         }
         const lq = list.find(z => z.id === q.id); lq.status = "in"; lq.in = new Date().toISOString(); put++;
       } catch (e) { console.warn("pickup", q.id, e); }

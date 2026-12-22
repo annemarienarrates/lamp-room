@@ -6,6 +6,7 @@
 (function () {
   "use strict";
   const NEWS = [
+    { id: "2026-12-22c", roles: ["all"], title: "🎙 Pickups stay in", body: "A pickup that comes in for a partner's line now stays that line's audio through fixes and new sends, and takes none of their takes. One marked missing (M) drops straight into its slot. A pickup marked in that went missing from the chapter comes back in when you open it." },
     { id: "2026-12-22b", roles: ["all"], title: "⤓ Place and ✓ Good", body: "Every line in Collaborate (All lines and To look at) has ⤓ Place again: in at the playhead, snapped to the pause, with room made, and a line that's already in moves there. ✓ Good takes a line you've checked off the To look at list until its take changes (also in a line's pop-up)." },
     { id: "2026-12-22a", roles: ["all"], title: "📌 Fixes stay put", body: "A pin or a fix now changes only that line and the ones after it. Everything before it (lines you moved, trimmed, took out or fixed) stays exactly as you left it, and lines you took out aren't put back. ⌘Z undoes a fix, takes and clips alike." },
     { id: "2026-12-21b", roles: ["all"], title: "🎯 Fix a line from its clip", body: "Click a partner's line on its track: the pop-up shows its take, whether their word timing agrees, and the fixes from Collaborate (+/− take, Split, ✂ by hand, Skip, Empty, 👂 Which line?, 📌 Pin, This take is…). ✂ by hand shows where it will cut and cuts on the click (“Keep the part after instead” if you wanted the other half). The 50 ms nudges and Re-cut are gone." },

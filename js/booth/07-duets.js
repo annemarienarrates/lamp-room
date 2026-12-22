@@ -442,7 +442,7 @@
         catch (e) { (B.look = B.look || {})[r] = { ci: B.ci, text: "their send is there, but its recordings can't all be read yet (Drive still downloading them?): it's tried again next time" }; continue; }
         // the same takes sent again (same count and lengths): the fixes and pins made on them still hold
         const same = have && have.fix && have.pieces && have.pieces.length === pieces.length && have.pieces.every((q, k) => Math.abs(q.dur - pieces[k].dur) < 0.05);
-        rec = await buildLines(r, B.chap, { made: pack.made, got: new Date().toISOString(), pieces, fix: same ? have.fix : undefined });
+        rec = await buildLines(r, B.chap, { made: pack.made, got: new Date().toISOString(), pieces, fix: same ? have.fix : undefined, lines: ((have && have.lines) || []).filter(l => l.pk) });   // pickups that came in stay
         if (have && have.fix && !same) rec.fixCleared = true;
       } else {
         // an old-style send (one file per line), until they send again

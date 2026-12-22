@@ -120,7 +120,7 @@
         const d = await Store.chapterAudioDir(B.book, c), a = c === B.chap ? B.audio : (c.audio = c.audio || {}, c.audio[B.readingAs] = T().normalize(c.audio[B.readingAs])), du = a.duet = a.duet || {};
         busyNote("Cutting " + r + "'s takes… " + c.title);
         const pieces = await writePieces(d, "co-" + r.replace(/[^\w-]+/g, "") + "-" + stamp + "-c" + ci, x, mine);
-        const rec = await buildLines(r, c, { made, got: made, file: made, src: file.name, pieces });
+        const old = du[r], rec = await buildLines(r, c, { made, got: made, file: made, src: file.name, pieces, lines: ((old && old.lines) || []).filter(l => l.pk) });
         du[r] = rec; n += rec.lines.length; miss += (rec.missing || []).length; per.push(c.title.replace(/^Chapter\s+/i, "Ch ") + ": " + rec.lines.length);
       }
       Store.saveBook(B.book); B.peaks = B.peaks || {}; loadPeaks();
@@ -267,7 +267,9 @@
   }
   async function applyPickups(quiet) {
     if (!B || B.rec || B.busy) return 0;
-    const todo = pkMine().filter(q => q.status === "open" && q.chapterId === B.chap.id && Store.pickupReply(B.book, q));
+    // a pickup marked in whose audio is no longer in the chapter (no clip, and not among the lines) comes in again
+    const lost = q => { if (q.status !== "in" || q.mark) return false; const run = theirRuns().find(x => x.r === q.to && x.from === q.w0); if (!run || placedClip(run)) return false; const l = lineFor(run); return !(l && l.pk === q.id); };
+    const todo = pkMine().filter(q => (q.status === "open" || lost(q)) && q.chapterId === B.chap.id && Store.pickupReply(B.book, q));
     if (!todo.length) return 0;
     const list = pkMine().map(q => Object.assign({}, q)), cd = await dir(); let put = 0, undone = false;
     let skipped = 0;
@@ -290,8 +292,10 @@
         if (run) {
           const p = placedClip(run);
           if (p) { if (!undone) { pushUndo(); undone = true; } replaceClip(p.ti, p.ci, name, rep.dur, q.id); }
-          const du = duetData(), rec = du[run.r] = du[run.r] || { lines: [] };
-          rec.lines = rec.lines.filter(l => l.from !== run.from); rec.lines.push({ n: 0, file: name, from: run.from, to: run.to, text: run.text, dur: rep.dur, pk: q.id });
+          const du = duetData(), rec = du[run.r] = du[run.r] || { lines: [] }, pl = { n: 0, file: name, from: run.from, to: run.to, text: run.text, dur: rep.dur, pk: q.id };
+          rec.lines = rec.lines.filter(l => l.from !== run.from); rec.lines.push(pl);
+          const sl = !p && slotOf(run);                  // the line was marked missing (a slot): the pickup goes in there
+          if (sl) { if (!undone) { pushUndo(); undone = true; } await spliceAt(run, pl, sl.t, true); }
         }
         const lq = list.find(z => z.id === q.id); lq.status = "in"; lq.in = new Date().toISOString(); put++;
       } catch (e) { console.warn("pickup", q.id, e); }
