@@ -123,6 +123,15 @@
     for (const m of B.audio.markers) { const x = X(m.t); if (x < -8 || x > W + 8) continue;
       if (m.cut) { g.fillStyle = "#b7a1ff"; g.fillRect(x - 0.5, RULER, 1, H - RULER); g.font = "11px system-ui"; g.fillText("✂", x - 5, RULER + 10); continue; }   // your ✂: its own flag
       g.fillStyle = "#e5473b"; g.fillRect(x - 1, RULER, 2, H - RULER); g.beginPath(); g.moveTo(x, RULER); g.lineTo(x + 8, RULER + 4.5); g.lineTo(x, RULER + 9); g.fill(); }
+    const cp = B.cutPick, cx = cp && theirRuns().find(z => z.r === cp.r && z.from === cp.from), cpc = cx && placedClip(cx);
+    if (cpc) {                                   // ✂ by hand is on: the clip it will cut, the line under the mouse, the cut you set
+      const c = B.audio.tracks[cpc.ti].clips[cpc.ci], xa = X(c.at), xb = X(c.at + c.dur), y0 = laneTop(cpc.ti, HS), inC = t => t > c.at + 0.05 && t < c.at + c.dur - 0.05;
+      g.fillStyle = "rgba(255,70,70,.14)"; g.fillRect(xa, y0, xb - xa, HS[cpc.ti]); g.strokeStyle = "rgba(255,90,90,.9)"; g.lineWidth = 1.5; g.strokeRect(xa + .5, y0 + .5, xb - xa - 1, HS[cpc.ti] - 1); g.lineWidth = 1;
+      if (cp.hover != null) { const hx = X(cp.hover); g.strokeStyle = inC(cp.hover) ? "rgba(255,90,90,.95)" : "rgba(160,160,160,.7)"; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(hx + .5, RULER); g.lineTo(hx + .5, H); g.stroke(); g.setLineDash([]); }
+      if (cp.at != null) { const sx = X(cp.at); g.fillStyle = "#ff4d4d"; g.fillRect(sx - 1, RULER, 2, H - RULER); g.font = "600 12px system-ui"; g.fillText("✂", sx - 5, y0 + 13); }
+      g.font = "600 12px system-ui"; const txt = cp.at == null ? "✂ BY HAND · click where the cut goes · Esc cancels" : "✂ BY HAND · press ✂ Cut here in the pop-up (click to move it · Esc cancels)", tw = g.measureText(txt).width + 12;
+      g.fillStyle = "rgba(10,10,10,.85)"; g.fillRect(6, RULER + 4, tw, 20); g.fillStyle = "#ff8a7a"; g.fillText(txt, 12, RULER + 18);
+    }
     const ph = head();
     if (ph != null) { const x = X(ph); g.fillStyle = B.rec ? "#ff5a4d" : "#f5ecd6"; g.fillRect(x - 1, 0, 2, H); if (B.rec) { g.shadowColor = "#ff3b57"; g.shadowBlur = 12; g.fillRect(x - 1, 0, 2, H); g.shadowBlur = 0; } }
   }
@@ -162,7 +171,7 @@
     const snapTo = (t, ti, ci) => { const v = view(), pts = [0]; B.audio.tracks.forEach((tr, k) => tr.clips.forEach((c, j) => { if (k === ti && j === ci) return; pts.push(c.at, c.at + c.dur); })); B.audio.markers.forEach(m => pts.push(m.t)); let best = t, bd = 8 / v.pps; for (const q of pts) { const d = Math.abs(q - t); if (d < bd) { bd = d; best = q; } } return best; };
     cv.onpointerdown = e => {
       if (!B || B.rec) return;
-      if (B.cutPick) { cutPicked(pos(e).t); return; }        // Cut by hand: this click is where the take is cut
+      if (B.cutPick) { cutAim(pos(e).t); return; }          // ✂ by hand: this click sets where the cut goes (the pop-up cuts)
       const p = pos(e), ci = T().clipAt(B.audio, p.ti, p.t), inStrip = p.ly < 16, h = hitTest(e);
       cv.setPointerCapture(e.pointerId);
       if (h && h.kind === "mk") { if (e.button === 2) return; pushUndo(); B.dragging = Object.assign(h, { x0: e.clientX, moved: false }); return; }
@@ -178,6 +187,7 @@
       drawWave();
     };
     cv.onpointermove = e => {
+      if (B && B.cutPick && !B.dragging) { B.cutPick.hover = pos(e).t; cv.style.cursor = "crosshair"; drawWave(); return; }
       const d = B && B.dragging; if (!d) { if (B && !B.rec) { const p = pos(e), ci = T().clipAt(B.audio, p.ti, p.t), h = hitTest(e); cv.style.cursor = h ? (h.kind === "fade" ? "grab" : h.kind === "mk" ? "col-resize" : "ew-resize") : ci >= 0 && (p.ly < 16 || e.altKey) ? "grab" : "crosshair"; } return; }
       const p = pos(e);
       if (d.kind === "mk") {

@@ -104,7 +104,8 @@
   function removeMarker(id) { const k = B.audio.markers.findIndex(x => x.id === id); if (k >= 0) { pushUndo(); B.audio.markers.splice(k, 1); Store.saveBook(B.book); applyProofMarks(); renderSide(); renderTransport(); drawWave(); } }
 
   // ======================= takes, gain, checks =======================
-  function selectTake(ti, ci) { B.selTake = { ti, ci }; B.sel = null; B.track = ti; renderEditBar(); renderTransport(); if (B.side === "tools" && B.tab === "takes") renderSide(); }
+  function selectTake(ti, ci) { const c = B.audio.tracks[ti] && B.audio.tracks[ti].clips[ci]; B.selTake = { ti, ci }; B.sel = null; if (!(c && c.line)) B.track = ti;   // a partner's line doesn't make their track yours to record on
+    renderEditBar(); renderTransport(); if (B.side === "tools" && B.tab === "takes") renderSide(); }
   function deleteTake(ti, ci) {
     if (B.rec) return; const c = B.audio.tracks[ti] && B.audio.tracks[ti].clips[ci]; if (!c) return;
     pushUndo();

@@ -2,7 +2,8 @@
 # it as a pickup) and a flub left in before line 5. On Anne's side the pickup line takes none of his takes, so line 2 gets
 # take 1; the flub shifts the lines after it, and the row after shows "may be" line 5 (his word timing). "This take is…"
 # pins line 5's real take and the rest follow on; "Which line is this?" (listening faked) offers the lines it could be. 📍 places
-# a take at the playhead with nothing else moving; Cut by hand cuts a take where you click. While Anne records: M with his
+# a take at the playhead with nothing else moving; ✂ by hand (from the line's pop-up) shows where it will cut and cuts only on
+# ✂ Cut here. While Anne records: M with his
 # line due marks it missing (left empty, a pickup, a slot), and ⌘Z right after his line drops in takes only that line out.
 from _env import *
 import asyncio, subprocess, sys
@@ -72,19 +73,30 @@ async def main():
     pl = await pg.evaluate("(()=>{ const x=Booth._test.theirRuns()[2]; for (const t of Booth.state.audio.tracks) { const c=t.clips.find(c=>c.line&&c.line.from===x.from); if (c) return c.at; } return null; })()")
     after = await pg.evaluate("JSON.stringify(Booth.state.audio.tracks[0].clips)")
     check(pl is not None and abs(pl - 40) < 0.01 and before == after, "📍 puts line 3 at the playhead and nothing else moves")
-    # Cut by hand: click inside line 3's clip
+    # ✂ by hand from the line's pop-up: the clip is marked, a click sets the cut (nothing cut yet), ✂ Cut here cuts
     np0 = await pg.evaluate("Booth._test.duetData().Jack.pieces.length")
-    await pg.evaluate("(async()=>{ const x=Booth._test.theirRuns()[2]; Booth._test.cutByHand(x); await Booth._test.cutPicked(40.4 + (Booth._test.duetData().Jack.lines.find(l=>l.from===x.from).hin||0) * 0); })()"); await pg.wait_for_timeout(1200)
+    await pg.evaluate("(()=>{ const x=Booth._test.theirRuns()[2]; for (let ti=0; ti<Booth.state.audio.tracks.length; ti++) { const ci=Booth.state.audio.tracks[ti].clips.findIndex(c=>c.line&&c.line.from===x.from); if (ci>=0) Booth._test.selectTake(ti,ci); } })()"); await pg.wait_for_timeout(300)
+    ed = await pg.evaluate("(document.querySelector('#line-ed')||{}).innerText"); print("pop-up:", ed.replace(chr(10)," | ")[:240])
+    check("take " in ed and "✂ by hand" in ed and "Which line" in ed, "clicking his line opens a pop-up with its take and the fixes")
+    await pg.click("#line-ed [data-le='hand']"); await pg.wait_for_timeout(300)
+    on = await pg.evaluate("[!!Booth.state.cutPick, (document.querySelector('#line-ed')||{}).innerText]"); print("✂ by hand on:", on[0], "|", on[1].replace(chr(10)," | ")[:200])
+    check(on[0] and "click to set it" in on[1].lower(), "✂ by hand shows it's on and asks for the click")
+    await pg.evaluate("Booth._test.cutAim(40.4)"); await pg.wait_for_timeout(300)
+    np_mid = await pg.evaluate("Booth._test.duetData().Jack.pieces.length")
+    check(np_mid == np0 and await pg.evaluate("!!document.querySelector(\"#line-ed [data-le='cutgo']\")"), "a click only sets where the cut goes: nothing is cut until ✂ Cut here")
+    await pg.click("#line-ed [data-le='cutgo']"); await pg.wait_for_timeout(1500)
     np1 = await pg.evaluate("Booth._test.duetData().Jack.pieces.length")
     print("pieces before/after the cut:", np0, np1)
-    check(np1 == np0 + 1, "Cut by hand cuts the take in two where you click")
+    check(np1 == np0 + 1 and not await pg.evaluate("!!Booth.state.cutPick"), "✂ Cut here cuts the take in two where you clicked, and ✂ by hand turns off")
     await pg.evaluate("Booth._test.orderClear('Jack')"); await pg.wait_for_timeout(800)
+    await pg.keyboard.press("Escape"); await pg.evaluate("Booth.state.track = 0"); await pg.wait_for_timeout(200)
     # While Anne records: M with his line due marks it missing; ⌘Z right after a drop takes only that line out
     await pg.evaluate("Booth.state.prerollSec=0; Booth._test.recordToggle()"); await pg.wait_for_function("Booth.state.rec && !Booth.state.rec.paused", timeout=15000); await pg.wait_for_timeout(800)
     await pg.evaluate("(async()=>{ const R=Booth._test.theirRuns(); Booth.state.f.pos = R[7].from - 2; await Booth._test.markKey(); })()"); await pg.wait_for_timeout(800)
     m = await pg.evaluate("(()=>{ const R=Booth._test.theirRuns(), d=Booth._test.duetData().Jack; return [d.fix && d.fix.u && d.fix.u[R[7].from], !!Booth.state.audio.markers.find(z=>z.slot&&z.slot.from===R[7].from), Booth._test.pkMine().some(q=>q.w0===R[7].from), (d.lines.find(l=>l.from===R[8].from)||{}).pieces]; })()")
     print("M with line 8 due:", m)
     check(m[0] == 0 and m[1] and m[2], "M marks line 8 missing: left empty, a slot, and a pickup")
+    print("before C:", await pg.evaluate("(()=>{ const R=Booth._test.theirRuns(), d=Booth._test.duetData().Jack; return [d.lines.map(l=>R.findIndex(x=>x.from===l.from)+1), d.pieces.length, JSON.stringify(d.fix), !!Booth.state.rec, Booth.state.f.pos, R.map(x=>Booth.state.audio.tracks.some(t=>t.clips.some(c=>c.line&&c.line.from===x.from))?1:0), Booth.state.busy]; })()"))
     await pg.evaluate("Booth._test.duetClick()"); await pg.wait_for_timeout(500)
     dropped = await pg.evaluate("Booth.state.audio.tracks.flatMap(t=>t.clips).filter(c=>c.line&&c.line.from===Booth._test.theirRuns()[8].from).length")
     await pg.evaluate("Booth._test.undo()"); await pg.wait_for_timeout(500)

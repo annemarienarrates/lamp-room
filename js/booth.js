@@ -191,42 +191,51 @@
     el.onclick = barClick; el.onchange = barChange;
     renderLineEd();
   }
-  // ---- the line editor: a partner line that's selected gets a small panel to fix its edges ----
+  // ---- the line pop-up: a partner's line that's selected shows which take it is, whether their word timing agrees, and
+  // the same fixes as Collaborate's list (each re-flows the takes after it). ✂ by hand shows where it will cut first. ----
   function selLine() { const st = B && B.selTake; if (!st || B.rec) return null; const c = B.audio.tracks[st.ti] && B.audio.tracks[st.ti].clips[st.ci]; return c && c.line ? { ti: st.ti, ci: st.ci, c } : null; }
-  function lineSrc(c) { const rec = duetData()[c.line.r], l = rec && rec.lines.find(z => z.file === c.file); return { l, srcDur: srcDurOf(c.file) || (l ? (l.hin || 0) + l.dur + (l.hout || 0) : null) }; }
   function renderLineEd() {
     let el = $("#line-ed"); const s = selLine();
     if (!s) { if (el) el.remove(); return; }
-    if (!el) { el = document.createElement("div"); el.id = "line-ed"; el.className = "line-ed"; document.body.appendChild(el); el.onclick = lineEdClick; }
-    const { c } = s, { l, srcDur } = lineSrc(c), runTxt = (theirRuns().find(x => x.r === c.line.r && x.from === c.line.from) || {}).text || "";
-    const canOut = srcDur != null && c.off + c.dur < srcDur - 0.01, canIn = c.off > 0.01;
-    const b = (a, t, tip, dis) => `<button class="stu-btn" data-le="${a}" title="${esc(tip)}" ${dis ? "disabled" : ""}>${t}</button>`;
-    el.innerHTML = `<div class="le-h"><b>${esc(c.line.r)}'s line</b> <i>${esc(qt(short(runTxt, 12)))}</i> <span class="stu-note">${clock(c.at)} · ${c.dur.toFixed(2)} s</span><button class="le-x" data-le="close" aria-label="Close">×</button></div>
-      <div class="le-row">${b("hear", "▶ Hear it in place", "Play from just before to just after")}
-        <span class="le-g"><span class="stu-note">Start</span>${b("s-", "◀ 50 ms", "Start earlier: brings back audio before the cut", !canIn)}${b("s+", "50 ms ▶", "Start later: trims the front")}</span>
-        <span class="le-g"><span class="stu-note">End</span>${b("e-", "◀ 50 ms", "End sooner: trims the tail")}${b("e+", "50 ms ▶", "End later: brings back audio after the cut", !canOut)}</span>
-        <span class="le-g"><span class="stu-note">Move</span>${b("m-", "◀", "Nudge 50 ms earlier")}${b("m+", "▶", "Nudge 50 ms later")}</span>
-        ${b("reset", "Re-cut from their recording", "Back to the cut they sent", !l || (Math.abs(c.off - (l.hin || 0)) < 0.002 && Math.abs(c.dur - l.dur) < 0.002))}${b("out", "Remove", "Take this line back out")}</div>
-      ${srcDur != null && !canOut && !canIn ? `<div class="stu-note">This line was sent before lines carried spare audio at the edges, so it can be trimmed but not extended. Ask for it again (🔁) if a word is clipped.</div>` : ""}
-      <div class="stu-note">The rest of the chapter moves along with every change.</div>`;
+    if (!el) { el = document.createElement("div"); el.id = "line-ed"; el.className = "line-ed"; document.body.appendChild(el); el.onclick = lineEdClick; el.onchange = lineEdChange; }
+    const { c } = s, x = theirRuns().find(z => z.r === c.line.r && z.from === c.line.from) || { r: c.line.r, from: c.line.from, text: "" };
+    const rec = duetData()[x.r], l = lineFor(x), ordered = !!(rec && rec.pieces && l && l.pieces && c.file === l.file), ti = ordered ? takeInfo(x, l) : {}, cp = B.cutPick, dis = B.busy ? "disabled" : "";
+    const b = (a, t, tip) => `<button class="stu-btn" data-le="${a}" title="${esc(tip)}" ${dis}>${t}</button>`;
+    const near = ordered ? orderRuns(B.chap, x.r) : [], at = near.findIndex(z => z.from === x.from), pinned = ordered && rec.fix && rec.fix.pin && rec.fix.pin[x.from] === l.pieces[0] - 1;
+    const head = `<div class="le-h"><b>${esc(nm(x.r))}'s line</b> <i>${esc(qt(short(x.text, 12)))}</i> <span class="stu-note">${clock(c.at)} · ${c.dur.toFixed(2)} s${ti.label ? " · " + ti.label : ""}${pinned ? " · 📌" : ""}</span><button class="le-x" data-le="close" aria-label="Close">×</button></div>
+      ${ordered ? (ti.other ? `<div class="stu-note warn-note">⚠ Their word timing says this take may be “${esc(short(ti.other.text, 10))}”.</div>` : `<div class="stu-note">✓ Their word timing agrees: this take is this line.</div>`) : (c.pk || /^pk-/.test(c.file || "") ? `<div class="stu-note">A pickup.</div>` : "")}`;
+    if (cp && cp.r === x.r && cp.from === x.from) {
+      el.innerHTML = head + `<div class="le-row le-cut"><b>✂ By hand:</b> ${cp.at == null ? "move over the clip: the red line is where it will cut. Click to set it." : "cut at " + clock(cp.at) + " (" + (cp.at - c.at).toFixed(2) + " s into it). Click again to move it."}
+        ${cp.at != null ? b("cutgo", "✂ Cut here", "Cut the take here: the second half goes to the next line, and the rest follow on") : ""}${b("cutx", "Cancel", "Leave it as it is (Esc)")}</div>`;
+      return;
+    }
+    el.innerHTML = head + `<div class="le-row">${b("hear", "▶ Play", "Hear it in place, from just before to just after")}
+      ${ordered ? b("more", "+ take", "This line takes one more take; the rest follow on") + b("fewer", "− take", "This line gives a take back to the lines after it") + b("split", "Split", "Cut the take at its longest pause (two takes stuck together)") + b("hand", "✂ by hand", "Cut the take where you click: you see the line before you cut") + b("skip", "Skip take", "Leave this take out (a flub); the next one moves up") + b("empty", "Empty", "Not recorded: leave it empty (mark it as a pickup); the takes move up") + b("which", "👂 Which line?", "Listen to the take and put it on the line it matches; the rest follow on") + b("pin", pinned ? "📌 Pinned" : "📌 Pin", "This take is right here: later fixes won't move it") +
+        `<select class="stu-in" data-le-pin="1" ${dis} title="This take is another line: everything after follows on from there"><option value="">This take is…</option>${near.slice(Math.max(0, at - 4), at + 6).filter(z => z.from !== x.from).map(z => `<option value="${z.from}">${esc(qt(short(z.text, 6)))}</option>`).join("")}</select>` : ""}</div>
+      ${ordered ? `<div class="stu-note">Each fix re-flows the takes after it. ⌘Z undoes it.</div>` : `<div class="stu-note">Not from a ✂-cut send, so only ▶ Play here. Delete takes it out.</div>`}`;
+  }
+  // after a fix the pop-up stays on the same line (its clip may have been swapped)
+  function reselectLine(r, from) {
+    for (let ti = 0; ti < B.audio.tracks.length; ti++) { const ci = B.audio.tracks[ti].clips.findIndex(z => z.line && z.line.r === r && z.line.from === from); if (ci >= 0) { B.selTake = { ti, ci }; break; } }
+    renderEditBar(); renderTransport();
   }
   async function lineEdClick(e) {
     const bt = e.target.closest("[data-le]"); if (!bt || bt.disabled) return; const a = bt.dataset.le; bt.blur();
     const s = selLine(); if (!s) { renderLineEd(); return; }
-    if (a === "close") { B.selTake = null; renderEditBar(); renderTransport(); return; }
-    const { ti, ci, c } = s, { l, srcDur } = lineSrc(c);
+    const { c } = s, r = c.line.r, from = c.line.from, x = theirRuns().find(z => z.r === r && z.from === from);
+    if (a === "close") { B.cutPick = null; B.selTake = null; renderEditBar(); renderTransport(); return; }
     if (a === "hear") { B.sel = { a: Math.max(0, c.at - 1.5), b: Math.min(len(), c.at + c.dur + 1.5) }; await togglePlay(true); B.sel = null; return; }
-    if (a === "out") { B.selTake = null; deleteTake(ti, ci); return; }
-    pushUndo();
-    if (a === "s-") T().trimEdge(B.audio, ti, ci, "start", -0.05, true, srcDur);
-    else if (a === "s+") T().trimEdge(B.audio, ti, ci, "start", 0.05, true, srcDur);
-    else if (a === "e-") T().trimEdge(B.audio, ti, ci, "end", -0.05, true, srcDur);
-    else if (a === "e+") T().trimEdge(B.audio, ti, ci, "end", 0.05, true, srcDur);
-    else if (a === "m-" || a === "m+") { const d = a === "m+" ? 0.05 : -0.05, tr = B.audio.tracks[ti], prev = tr.clips.filter(z => z !== c && z.at + z.dur <= c.at + 1e-3).reduce((m, z) => Math.max(m, z.at + z.dur), 0), next = tr.clips.filter(z => z !== c && z.at >= c.at + c.dur - 1e-3).reduce((m, z) => Math.min(m, z.at), Infinity);
-      c.at = Math.max(prev, Math.min(next - c.dur, c.at + d)); }
-    else if (a === "reset" && l) swapClip(ti, ci, l);
-    const k = B.audio.tracks[ti].clips.findIndex(z => z.line && z.line.r === c.line.r && z.line.from === c.line.from);
-    edited(); B.selTake = k >= 0 ? { ti, ci: k } : null; renderEditBar(); renderTransport();
+    if (a === "hand") { if (x) cutByHand(x); renderLineEd(); drawWave(); return; }
+    if (a === "cutx") { B.cutPick = null; renderLineEd(); drawWave(); return; }
+    if (a === "cutgo") { const at = B.cutPick && B.cutPick.at; if (at == null) return; await cutPicked(at); }
+    else if (a === "pin") { const l = x && lineFor(x); if (l && l.pieces) await orderPin(r, from, l.pieces[0] - 1); }
+    else if (["more", "fewer", "split", "skip", "empty", "which"].includes(a)) await orderFix(r, from, a);
+    reselectLine(r, from);
+  }
+  async function lineEdChange(e) {
+    const t = e.target; if (!t.dataset.lePin || !t.value) return; const s = selLine(); if (!s) return;
+    const r = s.c.line.r, x = theirRuns().find(z => z.r === r && z.from === s.c.line.from), l = x && lineFor(x); if (!l || !l.pieces) return;
+    const to = +t.value; await orderPin(r, to, l.pieces[0] - 1); reselectLine(r, to);
   }
   function layout() {
     const eb = $("#booth-editbar"), sb = $("#stats-bar"), dk = $("#booth-dock"); if (!eb || !dk) return;
@@ -2703,13 +2712,22 @@
     if (rec.fix) { if (rec.fix.skip) rec.fix.skip = rec.fix.skip.map(z => z > k ? z + 1 : z); if (rec.fix.pin) for (const f2 in rec.fix.pin) if (rec.fix.pin[f2] > k) rec.fix.pin[f2]++; }
     return true;
   }
-  // Cut by hand: the next click on the line's clip is where its take is cut in two (the second half goes to the next line)
+  // ✂ by hand: the line's clip is selected and marked on the waveform; a red line follows the mouse over it, a click sets
+  // where the cut goes (click again to move it), and only "✂ Cut here" in the pop-up cuts. Esc or Cancel leaves it.
   function cutByHand(x) {
     if (B.rec || B.busy) return;
     const rec = duetData()[x.r], l = lineFor(x), p = placedClip(x);
     if (!rec || !rec.pieces || !l || !l.pieces) { toast("Only takes cut at ✂ marks can be cut here."); return; }
     if (!p) { toast("Place the line first (📍 or ⤓), then cut it where you hear the join."); return; }
-    B.cutPick = { r: x.r, from: x.from }; notice("✂ Click on " + nm(x.r) + "'s clip where the cut goes (Esc to cancel).");
+    B.cutPick = { r: x.r, from: x.from, at: null, hover: null }; B.selTake = { ti: p.ti, ci: p.ci };
+    renderEditBar(); renderTransport();
+  }
+  // a click on the waveform while ✂ by hand is on: inside the clip it sets (or moves) the cut; outside it says so
+  function cutAim(t) {
+    const cp = B.cutPick, x = cp && theirRuns().find(z => z.r === cp.r && z.from === cp.from), pc = x && placedClip(x); if (!pc) { B.cutPick = null; return; }
+    const c = B.audio.tracks[pc.ti].clips[pc.ci];
+    if (t <= c.at + 0.05 || t >= c.at + c.dur - 0.05) { toast("Click inside the marked clip (Esc cancels)."); return; }
+    cp.at = +t.toFixed(3); B.selTake = { ti: pc.ti, ci: pc.ci }; renderLineEd(); drawWave();
   }
   async function cutPicked(t) {
     const cp = B.cutPick; B.cutPick = null; if (!cp) return false;
@@ -2891,7 +2909,8 @@
   function removeMarker(id) { const k = B.audio.markers.findIndex(x => x.id === id); if (k >= 0) { pushUndo(); B.audio.markers.splice(k, 1); Store.saveBook(B.book); applyProofMarks(); renderSide(); renderTransport(); drawWave(); } }
 
   // ======================= takes, gain, checks =======================
-  function selectTake(ti, ci) { B.selTake = { ti, ci }; B.sel = null; B.track = ti; renderEditBar(); renderTransport(); if (B.side === "tools" && B.tab === "takes") renderSide(); }
+  function selectTake(ti, ci) { const c = B.audio.tracks[ti] && B.audio.tracks[ti].clips[ci]; B.selTake = { ti, ci }; B.sel = null; if (!(c && c.line)) B.track = ti;   // a partner's line doesn't make their track yours to record on
+    renderEditBar(); renderTransport(); if (B.side === "tools" && B.tab === "takes") renderSide(); }
   function deleteTake(ti, ci) {
     if (B.rec) return; const c = B.audio.tracks[ti] && B.audio.tracks[ti].clips[ci]; if (!c) return;
     pushUndo();
@@ -3130,6 +3149,15 @@
     for (const m of B.audio.markers) { const x = X(m.t); if (x < -8 || x > W + 8) continue;
       if (m.cut) { g.fillStyle = "#b7a1ff"; g.fillRect(x - 0.5, RULER, 1, H - RULER); g.font = "11px system-ui"; g.fillText("✂", x - 5, RULER + 10); continue; }   // your ✂: its own flag
       g.fillStyle = "#e5473b"; g.fillRect(x - 1, RULER, 2, H - RULER); g.beginPath(); g.moveTo(x, RULER); g.lineTo(x + 8, RULER + 4.5); g.lineTo(x, RULER + 9); g.fill(); }
+    const cp = B.cutPick, cx = cp && theirRuns().find(z => z.r === cp.r && z.from === cp.from), cpc = cx && placedClip(cx);
+    if (cpc) {                                   // ✂ by hand is on: the clip it will cut, the line under the mouse, the cut you set
+      const c = B.audio.tracks[cpc.ti].clips[cpc.ci], xa = X(c.at), xb = X(c.at + c.dur), y0 = laneTop(cpc.ti, HS), inC = t => t > c.at + 0.05 && t < c.at + c.dur - 0.05;
+      g.fillStyle = "rgba(255,70,70,.14)"; g.fillRect(xa, y0, xb - xa, HS[cpc.ti]); g.strokeStyle = "rgba(255,90,90,.9)"; g.lineWidth = 1.5; g.strokeRect(xa + .5, y0 + .5, xb - xa - 1, HS[cpc.ti] - 1); g.lineWidth = 1;
+      if (cp.hover != null) { const hx = X(cp.hover); g.strokeStyle = inC(cp.hover) ? "rgba(255,90,90,.95)" : "rgba(160,160,160,.7)"; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(hx + .5, RULER); g.lineTo(hx + .5, H); g.stroke(); g.setLineDash([]); }
+      if (cp.at != null) { const sx = X(cp.at); g.fillStyle = "#ff4d4d"; g.fillRect(sx - 1, RULER, 2, H - RULER); g.font = "600 12px system-ui"; g.fillText("✂", sx - 5, y0 + 13); }
+      g.font = "600 12px system-ui"; const txt = cp.at == null ? "✂ BY HAND · click where the cut goes · Esc cancels" : "✂ BY HAND · press ✂ Cut here in the pop-up (click to move it · Esc cancels)", tw = g.measureText(txt).width + 12;
+      g.fillStyle = "rgba(10,10,10,.85)"; g.fillRect(6, RULER + 4, tw, 20); g.fillStyle = "#ff8a7a"; g.fillText(txt, 12, RULER + 18);
+    }
     const ph = head();
     if (ph != null) { const x = X(ph); g.fillStyle = B.rec ? "#ff5a4d" : "#f5ecd6"; g.fillRect(x - 1, 0, 2, H); if (B.rec) { g.shadowColor = "#ff3b57"; g.shadowBlur = 12; g.fillRect(x - 1, 0, 2, H); g.shadowBlur = 0; } }
   }
@@ -3169,7 +3197,7 @@
     const snapTo = (t, ti, ci) => { const v = view(), pts = [0]; B.audio.tracks.forEach((tr, k) => tr.clips.forEach((c, j) => { if (k === ti && j === ci) return; pts.push(c.at, c.at + c.dur); })); B.audio.markers.forEach(m => pts.push(m.t)); let best = t, bd = 8 / v.pps; for (const q of pts) { const d = Math.abs(q - t); if (d < bd) { bd = d; best = q; } } return best; };
     cv.onpointerdown = e => {
       if (!B || B.rec) return;
-      if (B.cutPick) { cutPicked(pos(e).t); return; }        // Cut by hand: this click is where the take is cut
+      if (B.cutPick) { cutAim(pos(e).t); return; }          // ✂ by hand: this click sets where the cut goes (the pop-up cuts)
       const p = pos(e), ci = T().clipAt(B.audio, p.ti, p.t), inStrip = p.ly < 16, h = hitTest(e);
       cv.setPointerCapture(e.pointerId);
       if (h && h.kind === "mk") { if (e.button === 2) return; pushUndo(); B.dragging = Object.assign(h, { x0: e.clientX, moved: false }); return; }
@@ -3185,6 +3213,7 @@
       drawWave();
     };
     cv.onpointermove = e => {
+      if (B && B.cutPick && !B.dragging) { B.cutPick.hover = pos(e).t; cv.style.cursor = "crosshair"; drawWave(); return; }
       const d = B && B.dragging; if (!d) { if (B && !B.rec) { const p = pos(e), ci = T().clipAt(B.audio, p.ti, p.t), h = hitTest(e); cv.style.cursor = h ? (h.kind === "fade" ? "grab" : h.kind === "mk" ? "col-resize" : "ew-resize") : ci >= 0 && (p.ly < 16 || e.altKey) ? "grab" : "crosshair"; } return; }
       const p = pos(e);
       if (d.kind === "mk") {
@@ -4517,5 +4546,5 @@
 
   window.Booth = { open, close, get state() { return B; }, ACTIONS, keyLabel: a => kl(a) };
   // Test hooks exist only in ?test mode, so the everyday app carries no back door.
-  if (/[?&]test\b/.test(location.search)) window.Booth._test = { dir: () => dir(), pkFromScript, pkLoadScript, pkDefaultName, pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, addSpace, drawWave,  castDrop, orderFix, orderClear, unitsOf, orderPin, placeHere, cutByHand, cutPicked, whichLine, markKey, undoDrop, takeInfo, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, glide, flub, applyPreset, bulkSend, bulkResplice, placedClip, punchAt, insertAt, insertWord, leadStatus, openChapter, spliceCheck, statsNow, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
+  if (/[?&]test\b/.test(location.search)) window.Booth._test = { dir: () => dir(), pkFromScript, pkLoadScript, pkDefaultName, pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, addSpace, drawWave,  castDrop, orderFix, orderClear, unitsOf, orderPin, placeHere, cutByHand, cutPicked, cutAim, whichLine, markKey, undoDrop, takeInfo, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, glide, flub, applyPreset, bulkSend, bulkResplice, placedClip, punchAt, insertAt, insertWord, leadStatus, openChapter, spliceCheck, statsNow, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
 })();

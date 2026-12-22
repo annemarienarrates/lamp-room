@@ -58,42 +58,51 @@
     el.onclick = barClick; el.onchange = barChange;
     renderLineEd();
   }
-  // ---- the line editor: a partner line that's selected gets a small panel to fix its edges ----
+  // ---- the line pop-up: a partner's line that's selected shows which take it is, whether their word timing agrees, and
+  // the same fixes as Collaborate's list (each re-flows the takes after it). ✂ by hand shows where it will cut first. ----
   function selLine() { const st = B && B.selTake; if (!st || B.rec) return null; const c = B.audio.tracks[st.ti] && B.audio.tracks[st.ti].clips[st.ci]; return c && c.line ? { ti: st.ti, ci: st.ci, c } : null; }
-  function lineSrc(c) { const rec = duetData()[c.line.r], l = rec && rec.lines.find(z => z.file === c.file); return { l, srcDur: srcDurOf(c.file) || (l ? (l.hin || 0) + l.dur + (l.hout || 0) : null) }; }
   function renderLineEd() {
     let el = $("#line-ed"); const s = selLine();
     if (!s) { if (el) el.remove(); return; }
-    if (!el) { el = document.createElement("div"); el.id = "line-ed"; el.className = "line-ed"; document.body.appendChild(el); el.onclick = lineEdClick; }
-    const { c } = s, { l, srcDur } = lineSrc(c), runTxt = (theirRuns().find(x => x.r === c.line.r && x.from === c.line.from) || {}).text || "";
-    const canOut = srcDur != null && c.off + c.dur < srcDur - 0.01, canIn = c.off > 0.01;
-    const b = (a, t, tip, dis) => `<button class="stu-btn" data-le="${a}" title="${esc(tip)}" ${dis ? "disabled" : ""}>${t}</button>`;
-    el.innerHTML = `<div class="le-h"><b>${esc(c.line.r)}'s line</b> <i>${esc(qt(short(runTxt, 12)))}</i> <span class="stu-note">${clock(c.at)} · ${c.dur.toFixed(2)} s</span><button class="le-x" data-le="close" aria-label="Close">×</button></div>
-      <div class="le-row">${b("hear", "▶ Hear it in place", "Play from just before to just after")}
-        <span class="le-g"><span class="stu-note">Start</span>${b("s-", "◀ 50 ms", "Start earlier: brings back audio before the cut", !canIn)}${b("s+", "50 ms ▶", "Start later: trims the front")}</span>
-        <span class="le-g"><span class="stu-note">End</span>${b("e-", "◀ 50 ms", "End sooner: trims the tail")}${b("e+", "50 ms ▶", "End later: brings back audio after the cut", !canOut)}</span>
-        <span class="le-g"><span class="stu-note">Move</span>${b("m-", "◀", "Nudge 50 ms earlier")}${b("m+", "▶", "Nudge 50 ms later")}</span>
-        ${b("reset", "Re-cut from their recording", "Back to the cut they sent", !l || (Math.abs(c.off - (l.hin || 0)) < 0.002 && Math.abs(c.dur - l.dur) < 0.002))}${b("out", "Remove", "Take this line back out")}</div>
-      ${srcDur != null && !canOut && !canIn ? `<div class="stu-note">This line was sent before lines carried spare audio at the edges, so it can be trimmed but not extended. Ask for it again (🔁) if a word is clipped.</div>` : ""}
-      <div class="stu-note">The rest of the chapter moves along with every change.</div>`;
+    if (!el) { el = document.createElement("div"); el.id = "line-ed"; el.className = "line-ed"; document.body.appendChild(el); el.onclick = lineEdClick; el.onchange = lineEdChange; }
+    const { c } = s, x = theirRuns().find(z => z.r === c.line.r && z.from === c.line.from) || { r: c.line.r, from: c.line.from, text: "" };
+    const rec = duetData()[x.r], l = lineFor(x), ordered = !!(rec && rec.pieces && l && l.pieces && c.file === l.file), ti = ordered ? takeInfo(x, l) : {}, cp = B.cutPick, dis = B.busy ? "disabled" : "";
+    const b = (a, t, tip) => `<button class="stu-btn" data-le="${a}" title="${esc(tip)}" ${dis}>${t}</button>`;
+    const near = ordered ? orderRuns(B.chap, x.r) : [], at = near.findIndex(z => z.from === x.from), pinned = ordered && rec.fix && rec.fix.pin && rec.fix.pin[x.from] === l.pieces[0] - 1;
+    const head = `<div class="le-h"><b>${esc(nm(x.r))}'s line</b> <i>${esc(qt(short(x.text, 12)))}</i> <span class="stu-note">${clock(c.at)} · ${c.dur.toFixed(2)} s${ti.label ? " · " + ti.label : ""}${pinned ? " · 📌" : ""}</span><button class="le-x" data-le="close" aria-label="Close">×</button></div>
+      ${ordered ? (ti.other ? `<div class="stu-note warn-note">⚠ Their word timing says this take may be “${esc(short(ti.other.text, 10))}”.</div>` : `<div class="stu-note">✓ Their word timing agrees: this take is this line.</div>`) : (c.pk || /^pk-/.test(c.file || "") ? `<div class="stu-note">A pickup.</div>` : "")}`;
+    if (cp && cp.r === x.r && cp.from === x.from) {
+      el.innerHTML = head + `<div class="le-row le-cut"><b>✂ By hand:</b> ${cp.at == null ? "move over the clip: the red line is where it will cut. Click to set it." : "cut at " + clock(cp.at) + " (" + (cp.at - c.at).toFixed(2) + " s into it). Click again to move it."}
+        ${cp.at != null ? b("cutgo", "✂ Cut here", "Cut the take here: the second half goes to the next line, and the rest follow on") : ""}${b("cutx", "Cancel", "Leave it as it is (Esc)")}</div>`;
+      return;
+    }
+    el.innerHTML = head + `<div class="le-row">${b("hear", "▶ Play", "Hear it in place, from just before to just after")}
+      ${ordered ? b("more", "+ take", "This line takes one more take; the rest follow on") + b("fewer", "− take", "This line gives a take back to the lines after it") + b("split", "Split", "Cut the take at its longest pause (two takes stuck together)") + b("hand", "✂ by hand", "Cut the take where you click: you see the line before you cut") + b("skip", "Skip take", "Leave this take out (a flub); the next one moves up") + b("empty", "Empty", "Not recorded: leave it empty (mark it as a pickup); the takes move up") + b("which", "👂 Which line?", "Listen to the take and put it on the line it matches; the rest follow on") + b("pin", pinned ? "📌 Pinned" : "📌 Pin", "This take is right here: later fixes won't move it") +
+        `<select class="stu-in" data-le-pin="1" ${dis} title="This take is another line: everything after follows on from there"><option value="">This take is…</option>${near.slice(Math.max(0, at - 4), at + 6).filter(z => z.from !== x.from).map(z => `<option value="${z.from}">${esc(qt(short(z.text, 6)))}</option>`).join("")}</select>` : ""}</div>
+      ${ordered ? `<div class="stu-note">Each fix re-flows the takes after it. ⌘Z undoes it.</div>` : `<div class="stu-note">Not from a ✂-cut send, so only ▶ Play here. Delete takes it out.</div>`}`;
+  }
+  // after a fix the pop-up stays on the same line (its clip may have been swapped)
+  function reselectLine(r, from) {
+    for (let ti = 0; ti < B.audio.tracks.length; ti++) { const ci = B.audio.tracks[ti].clips.findIndex(z => z.line && z.line.r === r && z.line.from === from); if (ci >= 0) { B.selTake = { ti, ci }; break; } }
+    renderEditBar(); renderTransport();
   }
   async function lineEdClick(e) {
     const bt = e.target.closest("[data-le]"); if (!bt || bt.disabled) return; const a = bt.dataset.le; bt.blur();
     const s = selLine(); if (!s) { renderLineEd(); return; }
-    if (a === "close") { B.selTake = null; renderEditBar(); renderTransport(); return; }
-    const { ti, ci, c } = s, { l, srcDur } = lineSrc(c);
+    const { c } = s, r = c.line.r, from = c.line.from, x = theirRuns().find(z => z.r === r && z.from === from);
+    if (a === "close") { B.cutPick = null; B.selTake = null; renderEditBar(); renderTransport(); return; }
     if (a === "hear") { B.sel = { a: Math.max(0, c.at - 1.5), b: Math.min(len(), c.at + c.dur + 1.5) }; await togglePlay(true); B.sel = null; return; }
-    if (a === "out") { B.selTake = null; deleteTake(ti, ci); return; }
-    pushUndo();
-    if (a === "s-") T().trimEdge(B.audio, ti, ci, "start", -0.05, true, srcDur);
-    else if (a === "s+") T().trimEdge(B.audio, ti, ci, "start", 0.05, true, srcDur);
-    else if (a === "e-") T().trimEdge(B.audio, ti, ci, "end", -0.05, true, srcDur);
-    else if (a === "e+") T().trimEdge(B.audio, ti, ci, "end", 0.05, true, srcDur);
-    else if (a === "m-" || a === "m+") { const d = a === "m+" ? 0.05 : -0.05, tr = B.audio.tracks[ti], prev = tr.clips.filter(z => z !== c && z.at + z.dur <= c.at + 1e-3).reduce((m, z) => Math.max(m, z.at + z.dur), 0), next = tr.clips.filter(z => z !== c && z.at >= c.at + c.dur - 1e-3).reduce((m, z) => Math.min(m, z.at), Infinity);
-      c.at = Math.max(prev, Math.min(next - c.dur, c.at + d)); }
-    else if (a === "reset" && l) swapClip(ti, ci, l);
-    const k = B.audio.tracks[ti].clips.findIndex(z => z.line && z.line.r === c.line.r && z.line.from === c.line.from);
-    edited(); B.selTake = k >= 0 ? { ti, ci: k } : null; renderEditBar(); renderTransport();
+    if (a === "hand") { if (x) cutByHand(x); renderLineEd(); drawWave(); return; }
+    if (a === "cutx") { B.cutPick = null; renderLineEd(); drawWave(); return; }
+    if (a === "cutgo") { const at = B.cutPick && B.cutPick.at; if (at == null) return; await cutPicked(at); }
+    else if (a === "pin") { const l = x && lineFor(x); if (l && l.pieces) await orderPin(r, from, l.pieces[0] - 1); }
+    else if (["more", "fewer", "split", "skip", "empty", "which"].includes(a)) await orderFix(r, from, a);
+    reselectLine(r, from);
+  }
+  async function lineEdChange(e) {
+    const t = e.target; if (!t.dataset.lePin || !t.value) return; const s = selLine(); if (!s) return;
+    const r = s.c.line.r, x = theirRuns().find(z => z.r === r && z.from === s.c.line.from), l = x && lineFor(x); if (!l || !l.pieces) return;
+    const to = +t.value; await orderPin(r, to, l.pieces[0] - 1); reselectLine(r, to);
   }
   function layout() {
     const eb = $("#booth-editbar"), sb = $("#stats-bar"), dk = $("#booth-dock"); if (!eb || !dk) return;

@@ -133,13 +133,22 @@
     if (rec.fix) { if (rec.fix.skip) rec.fix.skip = rec.fix.skip.map(z => z > k ? z + 1 : z); if (rec.fix.pin) for (const f2 in rec.fix.pin) if (rec.fix.pin[f2] > k) rec.fix.pin[f2]++; }
     return true;
   }
-  // Cut by hand: the next click on the line's clip is where its take is cut in two (the second half goes to the next line)
+  // ✂ by hand: the line's clip is selected and marked on the waveform; a red line follows the mouse over it, a click sets
+  // where the cut goes (click again to move it), and only "✂ Cut here" in the pop-up cuts. Esc or Cancel leaves it.
   function cutByHand(x) {
     if (B.rec || B.busy) return;
     const rec = duetData()[x.r], l = lineFor(x), p = placedClip(x);
     if (!rec || !rec.pieces || !l || !l.pieces) { toast("Only takes cut at ✂ marks can be cut here."); return; }
     if (!p) { toast("Place the line first (📍 or ⤓), then cut it where you hear the join."); return; }
-    B.cutPick = { r: x.r, from: x.from }; notice("✂ Click on " + nm(x.r) + "'s clip where the cut goes (Esc to cancel).");
+    B.cutPick = { r: x.r, from: x.from, at: null, hover: null }; B.selTake = { ti: p.ti, ci: p.ci };
+    renderEditBar(); renderTransport();
+  }
+  // a click on the waveform while ✂ by hand is on: inside the clip it sets (or moves) the cut; outside it says so
+  function cutAim(t) {
+    const cp = B.cutPick, x = cp && theirRuns().find(z => z.r === cp.r && z.from === cp.from), pc = x && placedClip(x); if (!pc) { B.cutPick = null; return; }
+    const c = B.audio.tracks[pc.ti].clips[pc.ci];
+    if (t <= c.at + 0.05 || t >= c.at + c.dur - 0.05) { toast("Click inside the marked clip (Esc cancels)."); return; }
+    cp.at = +t.toFixed(3); B.selTake = { ti: pc.ti, ci: pc.ci }; renderLineEd(); drawWave();
   }
   async function cutPicked(t) {
     const cp = B.cutPick; B.cutPick = null; if (!cp) return false;
