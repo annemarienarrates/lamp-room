@@ -70,6 +70,7 @@
     const b = (a, t, tip) => `<button class="stu-btn" data-le="${a}" title="${esc(tip)}" ${dis}>${t}</button>`;
     const near = ordered ? orderRuns(B.chap, x.r) : [], at = near.findIndex(z => z.from === x.from), pinned = ordered && rec.fix && rec.fix.pin && rec.fix.pin[x.from] === l.pieces[0] - 1;
     const head = `<div class="le-h"><b>${esc(nm(x.r))}'s line</b> <i>${esc(qt(short(x.text, 12)))}</i> <span class="stu-note">${clock(c.at)} · ${c.dur.toFixed(2)} s${ti.label ? " · " + ti.label : ""}${pinned ? " · 📌" : ""}</span><button class="le-x" data-le="close" aria-label="Close">×</button></div>
+      ${ordered && ti.dup ? `<div class="stu-note warn-note">⚠ Same take as “${esc(short(ti.dup.text, 10))}”: one of them has the wrong take.</div>` : ""}
       ${ordered ? (ti.other ? `<div class="stu-note warn-note">⚠ Their word timing says this take may be “${esc(short(ti.other.text, 10))}”.</div>` : `<div class="stu-note">✓ Their word timing agrees: this take is this line.</div>`) : (c.pk || /^pk-/.test(c.file || "") ? `<div class="stu-note">A pickup.</div>` : "")}`;
     if (cp && cp.r === x.r && cp.from === x.from) {
       el.innerHTML = head + `<div class="le-row le-cut"><b>✂ By hand:</b> move over the clip: the red line is where it will cut. Click to cut there. ${b("cutx", "Cancel", "Leave it as it is (Esc)")}</div>`;

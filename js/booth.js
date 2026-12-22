@@ -203,6 +203,7 @@
     const b = (a, t, tip) => `<button class="stu-btn" data-le="${a}" title="${esc(tip)}" ${dis}>${t}</button>`;
     const near = ordered ? orderRuns(B.chap, x.r) : [], at = near.findIndex(z => z.from === x.from), pinned = ordered && rec.fix && rec.fix.pin && rec.fix.pin[x.from] === l.pieces[0] - 1;
     const head = `<div class="le-h"><b>${esc(nm(x.r))}'s line</b> <i>${esc(qt(short(x.text, 12)))}</i> <span class="stu-note">${clock(c.at)} · ${c.dur.toFixed(2)} s${ti.label ? " · " + ti.label : ""}${pinned ? " · 📌" : ""}</span><button class="le-x" data-le="close" aria-label="Close">×</button></div>
+      ${ordered && ti.dup ? `<div class="stu-note warn-note">⚠ Same take as “${esc(short(ti.dup.text, 10))}”: one of them has the wrong take.</div>` : ""}
       ${ordered ? (ti.other ? `<div class="stu-note warn-note">⚠ Their word timing says this take may be “${esc(short(ti.other.text, 10))}”.</div>` : `<div class="stu-note">✓ Their word timing agrees: this take is this line.</div>`) : (c.pk || /^pk-/.test(c.file || "") ? `<div class="stu-note">A pickup.</div>` : "")}`;
     if (cp && cp.r === x.r && cp.from === x.from) {
       el.innerHTML = head + `<div class="le-row le-cut"><b>✂ By hand:</b> move over the clip: the red line is where it will cut. Click to cut there. ${b("cutx", "Cancel", "Leave it as it is (Esc)")}</div>`;
@@ -2147,7 +2148,7 @@
   }
   async function missingLive(x, t) {
     const rec = duetData()[x.r];
-    if (rec && rec.pieces) { const f = rec.fix = rec.fix || {}; f.u = f.u || {}; f.u[x.from] = 0; await buildLines(x.r, B.chap, rec); }
+    if (rec && rec.pieces) { freezeBefore(x.r, rec, x.from); fixOf(rec).u[x.from] = 0; await buildLines(x.r, B.chap, rec); }
     liveSlot(x, t);
     await askPickup(x, "Missing from your recording");
     duetBanner("MISSING → PICKUP", qt(short(x.text, 8)) + " · the next takes move up", 1.8, true);
@@ -2565,7 +2566,7 @@
         <div class="fx-chips">${[...new Set(runs.map(x => x.r))].map(r => `<button class="stu-btn" data-p="castdrop:${esc(r)}" ${dis}>🎧 ${esc(nm(r))}'s file…</button>`).join("")}</div>
         <label class="check"><input type="checkbox" data-duet="spill" ${spillOn() ? "checked" : ""}> The file runs on into the next chapters</label>
       <div class="bd-sec"><details class="co-list" data-colist ${coListOpen() ? "open" : ""}><summary><b>All ${runs.length} line${runs.length === 1 ? "" : "s"}</b> <span class="muted">· ${placed} in${arrived < runs.length ? " · " + (runs.length - arrived) + " not arrived" : ""}</span></summary>${runs.map((x, i) => { const l = lineFor(x), p = placedClip(x), sl = !p && slotOf(x), ti = takeInfo(x, l), pc = p && B.audio.tracks[p.ti].clips[p.ci], old = pc && l && pc.file !== l.file && !pc.pk && !/^pk-/.test(pc.file || "");
-        return `<div class="co-line ${p ? "placed" : sl ? "slot" : ""}"><span class="n">${i + 1}</span><span>${esc(qt(short(x.text, 16)))}<br><i>${esc(nm(x.r))} · ${!l && !p && ((duetData()[x.r] || {}).missing || []).includes(x.from) ? '<b class="warn-t">missing from their file</b> · ' : ""}${p ? "in · " + clock(B.audio.tracks[p.ti].clips[p.ci].at) : sl ? "slot at " + clock(sl.t) : ""}${l ? (p || sl ? " · " : "") + l.dur.toFixed(1) + " s" + (ti.label ? " · " + ti.label : "") + (l.check ? ' · <b class="warn-t">check</b>' : "") + (ti.other ? ' · <b class="warn-t">may be “' + esc(short(ti.other.text, 6)) + '”</b>' : "") + (old ? ' · <b class="warn-t">old cut</b>' : "") + (l.pk ? " · pickup" : "") : (p || sl ? "" : "") + (l ? "" : " not arrived")}</i></span>
+        return `<div class="co-line ${p ? "placed" : sl ? "slot" : ""}"><span class="n">${i + 1}</span><span>${esc(qt(short(x.text, 16)))}<br><i>${esc(nm(x.r))} · ${!l && !p && ((duetData()[x.r] || {}).missing || []).includes(x.from) ? '<b class="warn-t">missing from their file</b> · ' : ""}${p ? "in · " + clock(B.audio.tracks[p.ti].clips[p.ci].at) : sl ? "slot at " + clock(sl.t) : ""}${l ? (p || sl ? " · " : "") + l.dur.toFixed(1) + " s" + (ti.label ? " · " + ti.label : "") + (l.check ? ' · <b class="warn-t">check</b>' : "") + (ti.other ? ' · <b class="warn-t">may be “' + esc(short(ti.other.text, 6)) + '”</b>' : "") + (ti.dup ? ' · <b class="warn-t">same take as “' + esc(short(ti.dup.text, 6)) + '”</b>' : "") + (old ? ' · <b class="warn-t">old cut</b>' : "") + (l.pk ? " · pickup" : "") : (p || sl ? "" : "") + (l ? "" : " not arrived")}</i></span>
           <span class="fx-chips">${l ? audBtn("l:" + i, `data-p="lplay:${i}"`, "Listen") : ""}${p ? `<button class="stu-btn" data-p="lgo:${i}" title="Go to it">go</button><button class="stu-btn" data-p="lout:${i}" ${dis} title="Take it back out">↩</button>` : l ? `<button class="stu-btn" data-p="lin:${i}" ${dis} title="Put it in at the playhead (snaps to the pause)">Place</button>` : ""}${rowBtns(x, i, dis)}<button class="stu-btn" data-p="lask:${i}" title="Mark as a pickup for ${esc(x.r)}">🔁</button></span></div>`; }).join("")}</details></div>
       <div class="bd-sec"><b>While their lines play</b>
         <div class="fx-chips"><span class="stu-note">Their lines in my headphones</span><input type="range" min="0" max="100" step="5" data-dv="vol" value="${Math.round(coVol() * 100)}"><span class="stu-note">${Math.round(coVol() * 100)}%</span></div>
@@ -2602,16 +2603,20 @@
   // 0 = left empty; fix.skip: pieces left out; fix.pin: a line starts at this piece, and the lines before it stop short of
   // it). A send with no ✂ marks was cut line by line: each piece knows its line.
   function allocate(runs, pieces, fix, held) {
-    const skip = new Set((fix && fix.skip) || []), u = (fix && fix.u) || {}, pin = (fix && fix.pin) || {}, take = new Map();
+    const skip = new Set((fix && fix.skip) || []), u = (fix && fix.u) || {}, pin = (fix && fix.pin) || {}, keep = (fix && fix.keep) || {}, take = new Map();
     if (pieces.length && pieces.every(p => p.from != null)) {
       for (const x of runs) { const ks = pieces.map((p, k) => k).filter(k => pieces[k].from === x.from && !skip.has(k)); if (ks.length && u[x.from] !== 0) take.set(x.from, ks.slice(-1)); }
       return { take, left: [] };
     }
-    const order = runs.filter(x => pin[x.from] != null || !(held && held.has(x.from))), used = new Set();
+    const order = runs.filter(x => pin[x.from] != null || keep[x.from] || !(held && held.has(x.from))), used = new Set();
     let k = 0;
     order.forEach((x, i) => {
+      if (keep[x.from]) {                        // a line before your last fix keeps exactly the takes it had
+        const ks = keep[x.from].filter(z => z < pieces.length); if (ks.length) take.set(x.from, ks);
+        ks.forEach(z => used.add(z)); if (ks.length) k = Math.max(k, ks[ks.length - 1] + 1); return;
+      }
       if (pin[x.from] != null) k = pin[x.from];
-      let ceil = pieces.length; for (let j = i + 1; j < order.length; j++) if (pin[order[j].from] != null) { ceil = pin[order[j].from]; break; }
+      let ceil = pieces.length; for (let j = i + 1; j < order.length; j++) if (pin[order[j].from] != null && !keep[order[j].from]) { ceil = pin[order[j].from]; break; }
       const want = u[x.from] != null ? u[x.from] : x.units, got = [];
       while (got.length < want) { while (k < ceil && skip.has(k)) k++; if (k >= ceil) break; got.push(k); used.add(k); k++; }
       if (got.length) take.set(x.from, got);
@@ -2664,18 +2669,41 @@
     return out;
   }
   // ---- fixing a slip: the line's pieces change, everything after re-flows, and the chapter is re-spliced for that reader ----
-  async function reflow(r, rec) {
-    pushUndo(); B.busy = "splice"; busyNote("Re-flowing " + nm(r) + "'s lines…");
-    try { await buildLines(r, B.chap, rec); } finally { B.busy = null; busyNote(""); }
-    await resplice(r, true, true);
+  // a fix on a line changes that line and the ones after it, and nothing before it: the lines before keep the takes they
+  // have (fix.keep), and only clips from the line on are swapped, where they sit. Lines with no clip aren't put in.
+  function freezeBefore(r, rec, from) {
+    const fix = fixOf(rec), runs = orderRuns(B.chap, r), at = runs.findIndex(z => z.from === from); if (at < 0) return;
+    fix.keep = fix.keep || {};
+    runs.forEach((x, i) => {
+      if (i >= at) { delete fix.keep[x.from]; return; }
+      if (fix.keep[x.from]) return;
+      const l = (rec.lines || []).find(z => z.from === x.from); fix.keep[x.from] = l && l.pieces ? l.pieces.map(n => n - 1) : [];
+    });
+  }
+  async function reflow(r, rec, from, opts) {
+    opts = opts || {};                           // the caller has pushed Undo before changing anything
+    B.busy = "splice"; busyNote("Re-flowing " + nm(r) + "'s lines…");
+    try { await buildLines(r, B.chap, rec); respliceFrom(r, rec, from, opts.empty); } finally { B.busy = null; busyNote(""); }
     Store.saveBook(B.book); edited(); renderSide();
   }
-  const fixOf = rec => { const f = rec.fix = rec.fix || {}; f.u = f.u || {}; f.skip = f.skip || []; f.pin = f.pin || {}; return f; };
+  function respliceFrom(r, rec, from, emptyLine) {
+    const runs = orderRuns(B.chap, r), at = Math.max(0, runs.findIndex(z => z.from === from)), after = new Set(runs.slice(at).map(z => z.from)), todo = [];
+    B.audio.tracks.forEach((t, ti) => t.clips.forEach(c => {
+      if (!c.line || c.line.r !== r || !after.has(c.line.from) || c.pk || /^pk-/.test(c.file || "")) return;
+      const l = (rec.lines || []).find(z => z.from === c.line.from);
+      if (emptyLine && c.line.from === from && !l) todo.push({ ti, c, out: true });   // Empty: its wrong take comes out, nothing moves
+      else if (l && c.file !== l.file) todo.push({ ti, c, l });
+    }));
+    todo.sort((a, b) => b.c.at - a.c.at);       // latest first, so swapping one never moves an earlier one
+    for (const z of todo) { const ci = B.audio.tracks[z.ti].clips.indexOf(z.c); if (ci < 0) continue; if (z.out) B.audio.tracks[z.ti].clips.splice(ci, 1); else swapClip(z.ti, ci, z.l); }
+  }
+  const fixOf = rec => { const f = rec.fix = rec.fix || {}; f.u = f.u || {}; f.skip = f.skip || []; f.pin = f.pin || {}; f.keep = f.keep || {}; return f; };
   async function orderFix(r, from, op) {
     if (B.rec || B.busy) return;
     const rec = duetData()[r]; if (!rec || !rec.pieces) return;
     if (op === "which") return whichLine(r, from);
     const runs = orderRuns(B.chap, r), x = runs.find(z => z.from === from); if (!x) return;
+    pushUndo(); freezeBefore(r, rec, from);
     const fix = fixOf(rec), { take } = allocate(runs, rec.pieces, fix, heldOf(r, B.chap)), ks = take.get(from) || [], cur = fix.u[from] != null ? fix.u[from] : x.units;
     if (op === "more") fix.u[from] = cur + 1;
     else if (op === "fewer") fix.u[from] = Math.max(0, Math.min(cur, ks.length) - 1);
@@ -2683,18 +2711,20 @@
     else if (op === "skip") { if (!ks.length) return; fix.skip.push(ks[0]); }
     else if (op === "split") { if (!ks.length) return; if (!(await splitPiece(r, rec, ks[ks.length - 1]))) { toast("No pause in that take to split it at: use Cut by hand, and click where the cut goes."); return; } }
     else if (op === "reset") { delete fix.u[from]; delete fix.pin[from]; }
-    await reflow(r, rec);
+    await reflow(r, rec, from, { empty: op === "empty" });
   }
-  // "this take is that line": take k (0-based) starts line `from`, and everything after follows on in order from there.
-  // A pin that no longer fits around it (an earlier line pinned to a later take, or the reverse) gives way.
+  // "this take is that line": take k (0-based) starts line `from`, and the lines after it follow on in order from there.
+  // The lines before keep what they have. A pin further on that no longer fits after it gives way, and says so.
   async function orderPin(r, from, k) {
     if (B.rec || B.busy) return;
     const rec = duetData()[r]; if (!rec || !rec.pieces || k < 0 || k >= rec.pieces.length) return;
-    const fix = fixOf(rec), runs = orderRuns(B.chap, r), at = runs.findIndex(z => z.from === from); if (at < 0) return;
-    for (const f in fix.pin) { const j = runs.findIndex(z => z.from === +f); if (j < 0 || (j < at && fix.pin[f] >= k) || (j > at && fix.pin[f] <= k)) delete fix.pin[f]; }
+    const runs = orderRuns(B.chap, r), at = runs.findIndex(z => z.from === from); if (at < 0) return;
+    pushUndo(); freezeBefore(r, rec, from);
+    const fix = fixOf(rec), gone = [];
+    for (const f in fix.pin) { const j = runs.findIndex(z => z.from === +f); if (j < 0 || (j > at && fix.pin[f] <= k)) { delete fix.pin[f]; if (j > at) gone.push(runs[j]); } }
     fix.pin[from] = k; fix.skip = fix.skip.filter(z => z !== k); if (fix.u[from] === 0) delete fix.u[from];
-    await reflow(r, rec);
-    notice("📌 Take " + (k + 1) + " is now “" + short(runs[at].text, 8) + "”; the takes after it follow on in order.");
+    await reflow(r, rec, from);
+    notice("📌 Take " + (k + 1) + " is now “" + short(runs[at].text, 8) + "”; the lines after it follow on, the lines before stay as they are." + (gone.length ? " The pin on “" + short(gone[0].text, 6) + "” came before this take, so it was lifted." : ""));
   }
   // a piece holding two takes (a missed ✂): cut it at its longest pause, or where you clicked (at: seconds into its file)
   async function splitPiece(r, rec, k, at) {
@@ -2711,7 +2741,8 @@
     const ps = await writePieces(d, "co-" + r.replace(/[^\w-]+/g, "") + "-" + stamp + "-split", x, [one, two]);
     ps[1].tail = p.tail; ps[1].post = Math.min(ps[1].post, p.post || 0); if (p.heard != null) ps[0].heard = ps[1].heard = p.heard;
     rec.pieces.splice(k, 1, ps[0], ps[1]);
-    if (rec.fix) { if (rec.fix.skip) rec.fix.skip = rec.fix.skip.map(z => z > k ? z + 1 : z); if (rec.fix.pin) for (const f2 in rec.fix.pin) if (rec.fix.pin[f2] > k) rec.fix.pin[f2]++; }
+    if (rec.fix) { if (rec.fix.skip) rec.fix.skip = rec.fix.skip.map(z => z > k ? z + 1 : z); if (rec.fix.pin) for (const f2 in rec.fix.pin) if (rec.fix.pin[f2] > k) rec.fix.pin[f2]++;
+      if (rec.fix.keep) for (const f2 in rec.fix.keep) rec.fix.keep[f2] = rec.fix.keep[f2].map(z => z > k ? z + 1 : z); }
     return true;
   }
   // ✂ by hand: the line's clip is selected and marked on the waveform, and a red line follows the mouse over it. A click
@@ -2741,8 +2772,10 @@
       if (pos <= s + (b - a) || last) { k = l.pieces[j] - 1; pos = a + (pos - s); break; }
       s += b - a;
     }
-    if (k < 0 || !(await splitPiece(cp.r, rec, k, pos))) { toast("Too close to the start or end of the take to cut there."); return true; }
-    await reflow(cp.r, rec); B.lastCut = { r: cp.r, from: cp.from, k };
+    if (k < 0) return true;
+    pushUndo(); freezeBefore(cp.r, rec, cp.from);
+    if (!(await splitPiece(cp.r, rec, k, pos))) { toast("Too close to the start or end of the take to cut there."); return true; }
+    await reflow(cp.r, rec, cp.from); B.lastCut = { r: cp.r, from: cp.from, k };
     return true;
   }
   // Which line is this? Listen to the line's take, find the line of theirs it matches, and pin it there. A short line that
@@ -2779,7 +2812,8 @@
     const rec = duetData()[x.r]; if (!rec || !rec.pieces || !l || !l.pieces) return { label: "" };
     const label = (l.pieces.length === 1 ? "take " : "takes ") + l.pieces.join("+"), hs = l.pieces.map(n => (rec.pieces[n - 1] || {}).heard).filter(h => h != null);
     const other = hs.length && !hs.includes(x.from) ? theirRuns().find(z => z.r === x.r && z.from === hs[0]) : null;
-    return { label, other };
+    const twin = (rec.lines || []).find(z => z.from !== x.from && z.pieces && z.pieces.some(n => l.pieces.includes(n))), dup = twin ? theirRuns().find(z => z.r === x.r && z.from === twin.from) : null;
+    return { label, other, dup };
   }
   // what every row of their lines can do: place it at the playhead (nothing else moves), cut it by hand, say which line its take is
   function rowBtns(x, i, dis, noSel) {
@@ -2793,20 +2827,19 @@
   function orderHtml(r, dis) {
     const rec = duetData()[r]; if (!rec || !rec.pieces) return "";
     const runs = orderRuns(B.chap, r), fix = rec.fix || {}, skipped = (fix.skip || []).length, have = rec.pieces.length - skipped, places = rec.places != null ? rec.places : runs.reduce((s, x) => s + x.units, 0);
-    const bad = (rec.lines || []).filter(l => l.check || takeInfo(runs.find(z => z.from === l.from) || { r, from: l.from }, l).other), first = bad[0], ok = have === places && !bad.length;
+    const bad = (rec.lines || []).filter(l => { const t = takeInfo(runs.find(z => z.from === l.from) || { r, from: l.from }, l); return l.check || t.other || t.dup; }), first = bad[0], ok = have === places && !bad.length;
     const pins = Object.keys(fix.pin || {}).length, fixes = Object.keys(fix.u || {}).length + skipped + pins;
     return `<div class="bd-sec ${ok ? "" : "recut"}"><details class="fold" data-fold="order" ${foldOpen("order") ? "open" : ""}><summary><b>${ok ? "✓" : "⚠"} ${esc(nm(r))}: ${have} take${have === 1 ? "" : "s"} for ${places} place${places === 1 ? "" : "s"}</b> <span class="muted">· in order${bad.length ? " · " + bad.length + " to look at" : ""}</span></summary>
       <div class="stu-note">Their takes go in one after another, as their ✂ marks cut them.${rec.held ? " " + rec.held + " line" + (rec.held === 1 ? " has" : "s have") + " a pickup already, so take" + (rec.held === 1 ? "s" : "") + " skip " + (rec.held === 1 ? "it" : "them") + "." : ""} ${have > places ? (have - places) + " more than the lines: an extra ✂ or a flub left in." : have < places ? (places - have) + " fewer than the lines: a missed ✂ or a line not recorded." : ""} ${first ? "The first line to look at is below: fix it there (or say which line its take is) and everything after re-flows." : ""}${rec.left ? " Not used: take" + (rec.left.length === 1 ? " " : "s ") + rec.left.join(", ") + "." : ""}</div>
       ${whichHtml(r, dis)}
       ${bad.slice(0, 3).map(l => { const x = runs.find(z => z.from === l.from), i = theirRuns().findIndex(z => z.r === r && z.from === l.from), ti = x ? takeInfo(x, l) : {};
-        return x ? `<div class="co-line slot"><span class="n">⚠</span><span>${esc(qt(short(x.text, 14)))}<br><i>${ti.label} · ${l.dur.toFixed(1)} s${l.check ? " · " + esc(l.check) : ""}${ti.other ? ' · <b class="warn-t">may be “' + esc(short(ti.other.text, 6)) + '”</b>' : ""}</i></span><span class="fx-chips">${audBtn("l:" + i, `data-p="lplay:${i}"`, "Listen")}${orderFixBtns(r, x, dis)}${rowBtns(x, i, dis, true)}</span></div>` : ""; }).join("")}
+        return x ? `<div class="co-line slot"><span class="n">⚠</span><span>${esc(qt(short(x.text, 14)))}<br><i>${ti.label} · ${l.dur.toFixed(1)} s${l.check ? " · " + esc(l.check) : ""}${ti.other ? ' · <b class="warn-t">may be “' + esc(short(ti.other.text, 6)) + '”</b>' : ""}${ti.dup ? ' · <b class="warn-t">same take as “' + esc(short(ti.dup.text, 6)) + '”</b>' : ""}</i></span><span class="fx-chips">${audBtn("l:" + i, `data-p="lplay:${i}"`, "Listen")}${orderFixBtns(r, x, dis)}${rowBtns(x, i, dis, true)}</span></div>` : ""; }).join("")}
       ${fixes ? `<div class="fx-chips"><button class="stu-btn" data-p="ofixclear:${esc(r)}" ${dis} title="Back to one take per quote: no pins, nothing skipped">Undo all fixes${pins ? " and pins" : ""}</button></div>` : ""}</details></div>`;
   }
   async function orderClear(r) {
     const rec = duetData()[r]; if (!rec || !rec.pieces || B.rec || B.busy) return;
-    pushUndo(); delete rec.fix; B.which = null; B.busy = "splice";
-    try { await buildLines(r, B.chap, rec); } finally { B.busy = null; }
-    await resplice(r, true, true); Store.saveBook(B.book); edited(); renderSide();
+    pushUndo(); delete rec.fix; B.which = null;
+    const first = orderRuns(B.chap, r)[0]; await reflow(r, rec, first ? first.from : -1);
   }
   // ---- pickups: a flag is a single marker; the range Fix replaces is one you choose (from the text or the waveform) ----
   // the range is stored relative to the flag (m.range {da, db}), so ripple edits carry it; m.rw = the words it holds
