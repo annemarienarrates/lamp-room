@@ -2,8 +2,8 @@
 # it as a pickup) and a flub left in before line 5. On Anne's side the pickup line takes none of his takes, so line 2 gets
 # take 1; the flub shifts the lines after it, and the row after shows "may be" line 5 (his word timing). "This take is…"
 # pins line 5's real take and the rest follow on; "Which line is this?" (listening faked) offers the lines it could be. 📍 places
-# a take at the playhead with nothing else moving; ✂ by hand (from the line's pop-up) shows where it will cut and cuts only on
-# ✂ Cut here. While Anne records: M with his
+# a take at the playhead with nothing else moving; ✂ by hand (from the line's pop-up) cuts where you click, and "Keep the
+# part after instead" flips which half the line keeps. While Anne records: M with his
 # line due marks it missing (left empty, a pickup, a slot), and ⌘Z right after his line drops in takes only that line out.
 from _env import *
 import asyncio, subprocess, sys
@@ -80,15 +80,16 @@ async def main():
     check("take " in ed and "✂ by hand" in ed and "Which line" in ed, "clicking his line opens a pop-up with its take and the fixes")
     await pg.click("#line-ed [data-le='hand']"); await pg.wait_for_timeout(300)
     on = await pg.evaluate("[!!Booth.state.cutPick, (document.querySelector('#line-ed')||{}).innerText]"); print("✂ by hand on:", on[0], "|", on[1].replace(chr(10)," | ")[:200])
-    check(on[0] and "click to set it" in on[1].lower(), "✂ by hand shows it's on and asks for the click")
-    await pg.evaluate("Booth._test.cutAim(40.4)"); await pg.wait_for_timeout(300)
-    np_mid = await pg.evaluate("Booth._test.duetData().Jack.pieces.length")
-    check(np_mid == np0 and await pg.evaluate("!!document.querySelector(\"#line-ed [data-le='cutgo']\")"), "a click only sets where the cut goes: nothing is cut until ✂ Cut here")
-    await pg.click("#line-ed [data-le='cutgo']"); await pg.wait_for_timeout(1500)
-    np1 = await pg.evaluate("Booth._test.duetData().Jack.pieces.length")
-    print("pieces before/after the cut:", np0, np1)
-    check(np1 == np0 + 1 and not await pg.evaluate("!!Booth.state.cutPick"), "✂ Cut here cuts the take in two where you clicked, and ✂ by hand turns off")
-    await pg.evaluate("Booth._test.orderClear('Jack')"); await pg.wait_for_timeout(800)
+    check(on[0] and "click to cut there" in on[1].lower(), "✂ by hand shows it's on and asks for the click")
+    await pg.evaluate("Booth._test.cutAim(40.25)"); await pg.wait_for_timeout(1500)
+    cut = await pg.evaluate("(()=>{ const R=Booth._test.theirRuns(), d=Booth._test.duetData().Jack, l=k=>d.lines.find(z=>z.from===R[k].from); return [d.pieces.length, d.pieces[l(2).pieces[0]-1].dur, d.pieces[l(3).pieces[0]-1].dur, !!Booth.state.cutPick, (document.querySelector('#line-ed')||{}).innerText||'']; })()")
+    print("after the click: pieces", np0, "→", cut[0], "| line 3's part", cut[1], "| line 4's part", cut[2])
+    check(cut[0] == np0 + 1 and abs(cut[1] - 0.25) < 0.02 and abs(cut[2] - 0.75) < 0.02 and not cut[3], "the click cuts right there (no confirming): line 3 keeps the 0.25 s before it, the 0.75 s after goes to line 4")
+    check("Keep the part after instead" in cut[4], "the pop-up offers the other way round")
+    await pg.click("#line-ed [data-le='keep2']"); await pg.wait_for_timeout(1500)
+    k2 = await pg.evaluate("(()=>{ const R=Booth._test.theirRuns(), d=Booth._test.duetData().Jack, l=d.lines.find(z=>z.from===R[2].from); return [d.pieces[l.pieces[0]-1].dur, d.left||[]]; })()")
+    print("keep the part after:", k2)
+    check(abs(k2[0] - 0.75) < 0.02 and 2 in k2[1], "Keep the part after instead: line 3 takes the 0.75 s after the cut, the part before is left out")
     await pg.keyboard.press("Escape"); await pg.evaluate("Booth.state.track = 0"); await pg.wait_for_timeout(200)
     # While Anne records: M with his line due marks it missing; ⌘Z right after a drop takes only that line out
     await pg.evaluate("Booth.state.prerollSec=0; Booth._test.recordToggle()"); await pg.wait_for_function("Booth.state.rec && !Booth.state.rec.paused", timeout=15000); await pg.wait_for_timeout(800)

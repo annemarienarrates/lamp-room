@@ -133,22 +133,22 @@
     if (rec.fix) { if (rec.fix.skip) rec.fix.skip = rec.fix.skip.map(z => z > k ? z + 1 : z); if (rec.fix.pin) for (const f2 in rec.fix.pin) if (rec.fix.pin[f2] > k) rec.fix.pin[f2]++; }
     return true;
   }
-  // ✂ by hand: the line's clip is selected and marked on the waveform; a red line follows the mouse over it, a click sets
-  // where the cut goes (click again to move it), and only "✂ Cut here" in the pop-up cuts. Esc or Cancel leaves it.
+  // ✂ by hand: the line's clip is selected and marked on the waveform, and a red line follows the mouse over it. A click
+  // inside the clip cuts there: the line keeps the part before, the part after goes to the next line and the rest follow
+  // on (the pop-up offers the other way round). A click outside cuts nothing. Esc or Cancel leaves it.
   function cutByHand(x) {
     if (B.rec || B.busy) return;
     const rec = duetData()[x.r], l = lineFor(x), p = placedClip(x);
     if (!rec || !rec.pieces || !l || !l.pieces) { toast("Only takes cut at ✂ marks can be cut here."); return; }
     if (!p) { toast("Place the line first (📍 or ⤓), then cut it where you hear the join."); return; }
-    B.cutPick = { r: x.r, from: x.from, at: null, hover: null }; B.selTake = { ti: p.ti, ci: p.ci };
+    B.cutPick = { r: x.r, from: x.from, hover: null }; B.lastCut = null; B.selTake = { ti: p.ti, ci: p.ci };
     renderEditBar(); renderTransport();
   }
-  // a click on the waveform while ✂ by hand is on: inside the clip it sets (or moves) the cut; outside it says so
-  function cutAim(t) {
+  async function cutAim(t) {
     const cp = B.cutPick, x = cp && theirRuns().find(z => z.r === cp.r && z.from === cp.from), pc = x && placedClip(x); if (!pc) { B.cutPick = null; return; }
     const c = B.audio.tracks[pc.ti].clips[pc.ci];
     if (t <= c.at + 0.05 || t >= c.at + c.dur - 0.05) { toast("Click inside the marked clip (Esc cancels)."); return; }
-    cp.at = +t.toFixed(3); B.selTake = { ti: pc.ti, ci: pc.ci }; renderLineEd(); drawWave();
+    await cutPicked(t); reselectLine(cp.r, cp.from);
   }
   async function cutPicked(t) {
     const cp = B.cutPick; B.cutPick = null; if (!cp) return false;
@@ -161,7 +161,7 @@
       s += b - a;
     }
     if (k < 0 || !(await splitPiece(cp.r, rec, k, pos))) { toast("Too close to the start or end of the take to cut there."); return true; }
-    await reflow(cp.r, rec); notice("✂ Cut where you clicked: the second half goes to the next line, and the rest follow on.");
+    await reflow(cp.r, rec); B.lastCut = { r: cp.r, from: cp.from, k };
     return true;
   }
   // Which line is this? Listen to the line's take, find the line of theirs it matches, and pin it there. A short line that

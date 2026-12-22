@@ -128,8 +128,7 @@
       const c = B.audio.tracks[cpc.ti].clips[cpc.ci], xa = X(c.at), xb = X(c.at + c.dur), y0 = laneTop(cpc.ti, HS), inC = t => t > c.at + 0.05 && t < c.at + c.dur - 0.05;
       g.fillStyle = "rgba(255,70,70,.14)"; g.fillRect(xa, y0, xb - xa, HS[cpc.ti]); g.strokeStyle = "rgba(255,90,90,.9)"; g.lineWidth = 1.5; g.strokeRect(xa + .5, y0 + .5, xb - xa - 1, HS[cpc.ti] - 1); g.lineWidth = 1;
       if (cp.hover != null) { const hx = X(cp.hover); g.strokeStyle = inC(cp.hover) ? "rgba(255,90,90,.95)" : "rgba(160,160,160,.7)"; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(hx + .5, RULER); g.lineTo(hx + .5, H); g.stroke(); g.setLineDash([]); }
-      if (cp.at != null) { const sx = X(cp.at); g.fillStyle = "#ff4d4d"; g.fillRect(sx - 1, RULER, 2, H - RULER); g.font = "600 12px system-ui"; g.fillText("✂", sx - 5, y0 + 13); }
-      g.font = "600 12px system-ui"; const txt = cp.at == null ? "✂ BY HAND · click where the cut goes · Esc cancels" : "✂ BY HAND · press ✂ Cut here in the pop-up (click to move it · Esc cancels)", tw = g.measureText(txt).width + 12;
+      g.font = "600 12px system-ui"; const txt = "✂ BY HAND · click where the cut goes · Esc cancels", tw = g.measureText(txt).width + 12;
       g.fillStyle = "rgba(10,10,10,.85)"; g.fillRect(6, RULER + 4, tw, 20); g.fillStyle = "#ff8a7a"; g.fillText(txt, 12, RULER + 18);
     }
     const ph = head();
@@ -171,7 +170,7 @@
     const snapTo = (t, ti, ci) => { const v = view(), pts = [0]; B.audio.tracks.forEach((tr, k) => tr.clips.forEach((c, j) => { if (k === ti && j === ci) return; pts.push(c.at, c.at + c.dur); })); B.audio.markers.forEach(m => pts.push(m.t)); let best = t, bd = 8 / v.pps; for (const q of pts) { const d = Math.abs(q - t); if (d < bd) { bd = d; best = q; } } return best; };
     cv.onpointerdown = e => {
       if (!B || B.rec) return;
-      if (B.cutPick) { cutAim(pos(e).t); return; }          // ✂ by hand: this click sets where the cut goes (the pop-up cuts)
+      if (B.cutPick) { cutAim(pos(e).t); return; }          // ✂ by hand: this click is where the take is cut
       const p = pos(e), ci = T().clipAt(B.audio, p.ti, p.t), inStrip = p.ly < 16, h = hitTest(e);
       cv.setPointerCapture(e.pointerId);
       if (h && h.kind === "mk") { if (e.button === 2) return; pushUndo(); B.dragging = Object.assign(h, { x0: e.clientX, moved: false }); return; }

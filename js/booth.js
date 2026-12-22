@@ -205,13 +205,14 @@
     const head = `<div class="le-h"><b>${esc(nm(x.r))}'s line</b> <i>${esc(qt(short(x.text, 12)))}</i> <span class="stu-note">${clock(c.at)} · ${c.dur.toFixed(2)} s${ti.label ? " · " + ti.label : ""}${pinned ? " · 📌" : ""}</span><button class="le-x" data-le="close" aria-label="Close">×</button></div>
       ${ordered ? (ti.other ? `<div class="stu-note warn-note">⚠ Their word timing says this take may be “${esc(short(ti.other.text, 10))}”.</div>` : `<div class="stu-note">✓ Their word timing agrees: this take is this line.</div>`) : (c.pk || /^pk-/.test(c.file || "") ? `<div class="stu-note">A pickup.</div>` : "")}`;
     if (cp && cp.r === x.r && cp.from === x.from) {
-      el.innerHTML = head + `<div class="le-row le-cut"><b>✂ By hand:</b> ${cp.at == null ? "move over the clip: the red line is where it will cut. Click to set it." : "cut at " + clock(cp.at) + " (" + (cp.at - c.at).toFixed(2) + " s into it). Click again to move it."}
-        ${cp.at != null ? b("cutgo", "✂ Cut here", "Cut the take here: the second half goes to the next line, and the rest follow on") : ""}${b("cutx", "Cancel", "Leave it as it is (Esc)")}</div>`;
+      el.innerHTML = head + `<div class="le-row le-cut"><b>✂ By hand:</b> move over the clip: the red line is where it will cut. Click to cut there. ${b("cutx", "Cancel", "Leave it as it is (Esc)")}</div>`;
       return;
     }
+    const lc = B.lastCut, justCut = ordered && lc && lc.r === x.r && lc.from === x.from && l.pieces[0] - 1 === lc.k;
     el.innerHTML = head + `<div class="le-row">${b("hear", "▶ Play", "Hear it in place, from just before to just after")}
       ${ordered ? b("more", "+ take", "This line takes one more take; the rest follow on") + b("fewer", "− take", "This line gives a take back to the lines after it") + b("split", "Split", "Cut the take at its longest pause (two takes stuck together)") + b("hand", "✂ by hand", "Cut the take where you click: you see the line before you cut") + b("skip", "Skip take", "Leave this take out (a flub); the next one moves up") + b("empty", "Empty", "Not recorded: leave it empty (mark it as a pickup); the takes move up") + b("which", "👂 Which line?", "Listen to the take and put it on the line it matches; the rest follow on") + b("pin", pinned ? "📌 Pinned" : "📌 Pin", "This take is right here: later fixes won't move it") +
         `<select class="stu-in" data-le-pin="1" ${dis} title="This take is another line: everything after follows on from there"><option value="">This take is…</option>${near.slice(Math.max(0, at - 4), at + 6).filter(z => z.from !== x.from).map(z => `<option value="${z.from}">${esc(qt(short(z.text, 6)))}</option>`).join("")}</select>` : ""}</div>
+      ${justCut ? `<div class="le-row le-cut">✂ Cut at your line: this line kept the part before it, and the part after went to the next line. ${b("keep2", "Keep the part after instead", "This line takes the part after the cut; the part before is left out, and the rest follow on")}</div>` : ""}
       ${ordered ? `<div class="stu-note">Each fix re-flows the takes after it. ⌘Z undoes it.</div>` : `<div class="stu-note">Not from a ✂-cut send, so only ▶ Play here. Delete takes it out.</div>`}`;
   }
   // after a fix the pop-up stays on the same line (its clip may have been swapped)
@@ -223,11 +224,12 @@
     const bt = e.target.closest("[data-le]"); if (!bt || bt.disabled) return; const a = bt.dataset.le; bt.blur();
     const s = selLine(); if (!s) { renderLineEd(); return; }
     const { c } = s, r = c.line.r, from = c.line.from, x = theirRuns().find(z => z.r === r && z.from === from);
+    if (a !== "keep2") B.lastCut = null;
     if (a === "close") { B.cutPick = null; B.selTake = null; renderEditBar(); renderTransport(); return; }
     if (a === "hear") { B.sel = { a: Math.max(0, c.at - 1.5), b: Math.min(len(), c.at + c.dur + 1.5) }; await togglePlay(true); B.sel = null; return; }
     if (a === "hand") { if (x) cutByHand(x); renderLineEd(); drawWave(); return; }
     if (a === "cutx") { B.cutPick = null; renderLineEd(); drawWave(); return; }
-    if (a === "cutgo") { const at = B.cutPick && B.cutPick.at; if (at == null) return; await cutPicked(at); }
+    if (a === "keep2") { const lc = B.lastCut; B.lastCut = null; if (lc) await orderPin(r, from, lc.k + 1); }
     else if (a === "pin") { const l = x && lineFor(x); if (l && l.pieces) await orderPin(r, from, l.pieces[0] - 1); }
     else if (["more", "fewer", "split", "skip", "empty", "which"].includes(a)) await orderFix(r, from, a);
     reselectLine(r, from);
@@ -2712,22 +2714,22 @@
     if (rec.fix) { if (rec.fix.skip) rec.fix.skip = rec.fix.skip.map(z => z > k ? z + 1 : z); if (rec.fix.pin) for (const f2 in rec.fix.pin) if (rec.fix.pin[f2] > k) rec.fix.pin[f2]++; }
     return true;
   }
-  // ✂ by hand: the line's clip is selected and marked on the waveform; a red line follows the mouse over it, a click sets
-  // where the cut goes (click again to move it), and only "✂ Cut here" in the pop-up cuts. Esc or Cancel leaves it.
+  // ✂ by hand: the line's clip is selected and marked on the waveform, and a red line follows the mouse over it. A click
+  // inside the clip cuts there: the line keeps the part before, the part after goes to the next line and the rest follow
+  // on (the pop-up offers the other way round). A click outside cuts nothing. Esc or Cancel leaves it.
   function cutByHand(x) {
     if (B.rec || B.busy) return;
     const rec = duetData()[x.r], l = lineFor(x), p = placedClip(x);
     if (!rec || !rec.pieces || !l || !l.pieces) { toast("Only takes cut at ✂ marks can be cut here."); return; }
     if (!p) { toast("Place the line first (📍 or ⤓), then cut it where you hear the join."); return; }
-    B.cutPick = { r: x.r, from: x.from, at: null, hover: null }; B.selTake = { ti: p.ti, ci: p.ci };
+    B.cutPick = { r: x.r, from: x.from, hover: null }; B.lastCut = null; B.selTake = { ti: p.ti, ci: p.ci };
     renderEditBar(); renderTransport();
   }
-  // a click on the waveform while ✂ by hand is on: inside the clip it sets (or moves) the cut; outside it says so
-  function cutAim(t) {
+  async function cutAim(t) {
     const cp = B.cutPick, x = cp && theirRuns().find(z => z.r === cp.r && z.from === cp.from), pc = x && placedClip(x); if (!pc) { B.cutPick = null; return; }
     const c = B.audio.tracks[pc.ti].clips[pc.ci];
     if (t <= c.at + 0.05 || t >= c.at + c.dur - 0.05) { toast("Click inside the marked clip (Esc cancels)."); return; }
-    cp.at = +t.toFixed(3); B.selTake = { ti: pc.ti, ci: pc.ci }; renderLineEd(); drawWave();
+    await cutPicked(t); reselectLine(cp.r, cp.from);
   }
   async function cutPicked(t) {
     const cp = B.cutPick; B.cutPick = null; if (!cp) return false;
@@ -2740,7 +2742,7 @@
       s += b - a;
     }
     if (k < 0 || !(await splitPiece(cp.r, rec, k, pos))) { toast("Too close to the start or end of the take to cut there."); return true; }
-    await reflow(cp.r, rec); notice("✂ Cut where you clicked: the second half goes to the next line, and the rest follow on.");
+    await reflow(cp.r, rec); B.lastCut = { r: cp.r, from: cp.from, k };
     return true;
   }
   // Which line is this? Listen to the line's take, find the line of theirs it matches, and pin it there. A short line that
@@ -3154,8 +3156,7 @@
       const c = B.audio.tracks[cpc.ti].clips[cpc.ci], xa = X(c.at), xb = X(c.at + c.dur), y0 = laneTop(cpc.ti, HS), inC = t => t > c.at + 0.05 && t < c.at + c.dur - 0.05;
       g.fillStyle = "rgba(255,70,70,.14)"; g.fillRect(xa, y0, xb - xa, HS[cpc.ti]); g.strokeStyle = "rgba(255,90,90,.9)"; g.lineWidth = 1.5; g.strokeRect(xa + .5, y0 + .5, xb - xa - 1, HS[cpc.ti] - 1); g.lineWidth = 1;
       if (cp.hover != null) { const hx = X(cp.hover); g.strokeStyle = inC(cp.hover) ? "rgba(255,90,90,.95)" : "rgba(160,160,160,.7)"; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(hx + .5, RULER); g.lineTo(hx + .5, H); g.stroke(); g.setLineDash([]); }
-      if (cp.at != null) { const sx = X(cp.at); g.fillStyle = "#ff4d4d"; g.fillRect(sx - 1, RULER, 2, H - RULER); g.font = "600 12px system-ui"; g.fillText("✂", sx - 5, y0 + 13); }
-      g.font = "600 12px system-ui"; const txt = cp.at == null ? "✂ BY HAND · click where the cut goes · Esc cancels" : "✂ BY HAND · press ✂ Cut here in the pop-up (click to move it · Esc cancels)", tw = g.measureText(txt).width + 12;
+      g.font = "600 12px system-ui"; const txt = "✂ BY HAND · click where the cut goes · Esc cancels", tw = g.measureText(txt).width + 12;
       g.fillStyle = "rgba(10,10,10,.85)"; g.fillRect(6, RULER + 4, tw, 20); g.fillStyle = "#ff8a7a"; g.fillText(txt, 12, RULER + 18);
     }
     const ph = head();
@@ -3197,7 +3198,7 @@
     const snapTo = (t, ti, ci) => { const v = view(), pts = [0]; B.audio.tracks.forEach((tr, k) => tr.clips.forEach((c, j) => { if (k === ti && j === ci) return; pts.push(c.at, c.at + c.dur); })); B.audio.markers.forEach(m => pts.push(m.t)); let best = t, bd = 8 / v.pps; for (const q of pts) { const d = Math.abs(q - t); if (d < bd) { bd = d; best = q; } } return best; };
     cv.onpointerdown = e => {
       if (!B || B.rec) return;
-      if (B.cutPick) { cutAim(pos(e).t); return; }          // ✂ by hand: this click sets where the cut goes (the pop-up cuts)
+      if (B.cutPick) { cutAim(pos(e).t); return; }          // ✂ by hand: this click is where the take is cut
       const p = pos(e), ci = T().clipAt(B.audio, p.ti, p.t), inStrip = p.ly < 16, h = hitTest(e);
       cv.setPointerCapture(e.pointerId);
       if (h && h.kind === "mk") { if (e.button === 2) return; pushUndo(); B.dragging = Object.assign(h, { x0: e.clientX, moved: false }); return; }
