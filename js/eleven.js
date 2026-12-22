@@ -8,11 +8,13 @@
   const ls = { get: k => { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }, set: (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} } };
   const key = () => ls.get(KEY), setKey = k => ls.set(KEY, (k || "").trim());
   const MODELS = [
+    ["eleven_v4", "v4: the newest and best; [whispers], [sighs]… in square brackets direct the delivery (and you can name the language)"],
     ["eleven_multilingual_v2", "Multilingual v2: the most natural for narration; picks up French, Japanese… by itself"],
     ["eleven_v3", "v3: the most expressive (and you can name the language)"],
     ["eleven_flash_v2_5", "Flash v2.5: half the credits, a little flatter"]];
   const LANGS = [["", "By itself"], ["en", "English"], ["fr", "French"], ["de", "German"], ["es", "Spanish"], ["it", "Italian"], ["pt", "Portuguese"], ["ja", "Japanese"], ["zh", "Chinese"], ["ko", "Korean"], ["el", "Greek"], ["ar", "Arabic"], ["he", "Hebrew"], ["hi", "Hindi"], ["ru", "Russian"], ["nl", "Dutch"], ["pl", "Polish"], ["sv", "Swedish"], ["tr", "Turkish"]];
   const takesLanguage = m => m !== "eleven_multilingual_v2";      // multilingual v2 works the language out for itself
+  const isV4 = m => /^eleven_v4/.test(m || "");
 
   function fail(status, j) {
     const d = j && (j.detail || j);
@@ -49,7 +51,7 @@
   const card = id => cards().find(c => c.id === id) || null;
   function newCard(v) {
     return { id: Prep.uid(), name: v.name, voiceId: v.voiceId, owner: me(), character: "", series: "", notes: "",
-      model: "eleven_multilingual_v2", stability: 0.5, similarity: 0.75, style: 0, speed: 1, boost: true, fx: "" };
+      model: "eleven_v4", stability: 0.5, similarity: 0.75, style: 0, speed: 1, boost: true, fx: "" };
   }
 
   // ---------- speaking ----------
@@ -62,10 +64,12 @@
   // text → audio at the Booth's rate (Float32Array, mono). opts: { card, language, previous, next }
   async function speak(text, opts) {
     const c = opts.card; if (!c || !c.voiceId) throw new Error("Choose a voice first (Settings ▸ This computer ▸ ElevenLabs ▸ Voice Library).");
-    const body = { text, model_id: c.model || "eleven_multilingual_v2",
-      voice_settings: { stability: +c.stability, similarity_boost: +c.similarity, style: +c.style, use_speaker_boost: !!c.boost, speed: +c.speed || 1 } };
-    if (opts.previous) body.previous_text = opts.previous.slice(-600);
-    if (opts.next) body.next_text = opts.next.slice(0, 600);
+    const model = c.model || "eleven_v4", v4 = isV4(model);
+    // v4 takes only stability and similarity (no style or speed), and directions go in the text itself as [tags]
+    const body = { text, model_id: model,
+      voice_settings: v4 ? { stability: +c.stability, similarity_boost: +c.similarity } : { stability: +c.stability, similarity_boost: +c.similarity, style: +c.style, use_speaker_boost: !!c.boost, speed: +c.speed || 1 } };
+    if (opts.previous && !v4) body.previous_text = opts.previous.slice(-600);
+    if (opts.next && !v4) body.next_text = opts.next.slice(0, 600);
     if (opts.language && takesLanguage(body.model_id)) body.language_code = opts.language;
     let fmt = ls.get(FMT) || "pcm_44100";
     const go = f => call("/v1/text-to-speech/" + encodeURIComponent(c.voiceId) + "?output_format=" + f, { method: "POST", headers: { "Content-Type": "application/json", Accept: "audio/*" }, body: JSON.stringify(body) });
@@ -115,5 +119,5 @@
     return n;
   }
 
-  window.LREleven = { historyOlderThan, deleteHistory, key, setKey, subscription, cachedSub, voices, cards, saveCards, card, newCard, speak, sayAs, cost, trim, MODELS, LANGS, takesLanguage, format: () => ls.get(FMT) || "pcm_44100" };
+  window.LREleven = { historyOlderThan, deleteHistory, key, setKey, subscription, cachedSub, voices, cards, saveCards, card, newCard, speak, sayAs, cost, trim, MODELS, LANGS, takesLanguage, isV4, format: () => ls.get(FMT) || "pcm_44100" };
 })();

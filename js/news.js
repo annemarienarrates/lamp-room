@@ -6,6 +6,7 @@
 (function () {
   "use strict";
   const NEWS = [
+    { id: "2026-12-22d", roles: ["all"], title: "🗣 ElevenLabs v4", body: "New voices in your Voice Library start on Eleven v4, ElevenLabs' newest model. In Tools ▸ Voice, direct it with tags in square brackets in the text: [whispers], [sighs], [excited]… v4 has Stability and Similarity but no Style or Speed. Voices you already have keep their model: switch one in Settings ▸ ElevenLabs ▸ Voice Library." },
     { id: "2026-12-22c", roles: ["all"], title: "🎙 Pickups stay in", body: "A pickup that comes in for a partner's line now stays that line's audio through fixes and new sends, and takes none of their takes. One marked missing (M) drops straight into its slot. A pickup marked in that went missing from the chapter comes back in when you open it." },
     { id: "2026-12-22b", roles: ["all"], title: "⤓ Place and ✓ Good", body: "Every line in Collaborate (All lines and To look at) has ⤓ Place again: in at the playhead, snapped to the pause, with room made, and a line that's already in moves there. ✓ Good takes a line you've checked off the To look at list until its take changes (also in a line's pop-up)." },
     { id: "2026-12-22a", roles: ["all"], title: "📌 Fixes stay put", body: "A pin or a fix now changes only that line and the ones after it. Everything before it (lines you moved, trimmed, took out or fixed) stays exactly as you left it, and lines you took out aren't put back. ⌘Z undoes a fix, takes and clips alike." },

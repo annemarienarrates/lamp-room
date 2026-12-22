@@ -63,7 +63,7 @@ async def main():
     tts = [c for c in calls if "/text-to-speech/" in c[1]]; print("tts calls:", [c[1].split("?")[1] for c in tts])
     if len(tts) != 2 or "mp3_44100_192" not in tts[1][1]: ERR.append("PCM refused should fall back to MP3")
     body = json.loads(tts[1][2]); print("sent:", body["text"], body["voice_settings"]["stability"], "prev:", bool(body.get("previous_text")))
-    if body["text"] != v["text"] or body["voice_settings"]["stability"] != 0.35 or body["model_id"] != "eleven_multilingual_v2": ERR.append("request body")
+    if body["text"] != v["text"] or body["voice_settings"]["stability"] != 0.35 or body["model_id"] != "eleven_v4" or "style" in body["voice_settings"] or "speed" in body["voice_settings"]: ERR.append("request body (a new voice is v4: stability and similarity only)")
     d0 = await pg.evaluate("Booth._test.V().takes[0].dur"); print("take:", round(d0,2), "s (trimmed)")
     if not (0.1 < d0 < 0.05*len(v["text"]) + 0.3 + 0.3): ERR.append("take should be trimmed of ElevenLabs' silence")
     # put it in at the playhead
