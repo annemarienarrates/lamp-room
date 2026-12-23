@@ -24,9 +24,17 @@
     const skip = new Set((fix && fix.skip) || []), u = (fix && fix.u) || {}, pin = (fix && fix.pin) || {}, keep = (fix && fix.keep) || {}, take = new Map();
     if (pieces.length && pieces.every(p => p.from != null)) {
       for (const x of runs) { const ks = pieces.map((p, k) => k).filter(k => pieces[k].from === x.from && !skip.has(k)); if (ks.length && u[x.from] !== 0) take.set(x.from, ks.slice(-1)); }
-      return { take, left: [] };
+      return { take, left: [], wants: new Map() };
     }
-    const order = runs.filter(x => pin[x.from] != null || keep[x.from] || !(held && held.has(x.from))), used = new Set();
+    const order = runs.filter(x => pin[x.from] != null || keep[x.from] || !(held && held.has(x.from))), used = new Set(), wants = new Map();
+    // a line written as several paragraphs or quotes is often read as one take: where the sender's word timing says so
+    // (the takes from here on heard as this line), it gets that many, never more than it has parts
+    const timed = pieces.some(p => p.heard != null);
+    const heardUnits = (x, k0, ceil) => {
+      if (!timed || x.units <= 1) return x.units;
+      let n = 0; for (let j = k0; j < ceil && n < x.units; j++) { if (skip.has(j)) continue; if (pieces[j].heard !== x.from) break; n++; }
+      return Math.max(1, n);
+    };
     let k = 0;
     order.forEach((x, i) => {
       if (keep[x.from]) {                        // a line before your last fix keeps exactly the takes it had
@@ -35,12 +43,12 @@
       }
       if (pin[x.from] != null) k = pin[x.from];
       let ceil = pieces.length; for (let j = i + 1; j < order.length; j++) if (pin[order[j].from] != null && !keep[order[j].from]) { ceil = pin[order[j].from]; break; }
-      const want = u[x.from] != null ? u[x.from] : x.units, got = [];
+      const want = u[x.from] != null ? u[x.from] : heardUnits(x, k, ceil), got = []; wants.set(x.from, want);
       while (got.length < want) { while (k < ceil && skip.has(k)) k++; if (k >= ceil) break; got.push(k); used.add(k); k++; }
       if (got.length) take.set(x.from, got);
     });
     const left = []; for (let j = 0; j < pieces.length; j++) if (!used.has(j) && !skip.has(j)) left.push(j);
-    return { take, left };
+    return { take, left, wants };
   }
   // a line's length from its pieces: each piece's speech, with the pause after it when another piece of the line follows
   const takeLen = (ks, pieces) => ks.reduce((s, k, j) => s + pieces[k].dur + (j < ks.length - 1 ? pieces[k].tail || 0 : 0), 0);
@@ -56,7 +64,7 @@
   async function buildLines(r, c, rec) {
     // a pickup that has come in for a line is that line's audio, placed or not: it stays, and takes none of their takes
     const pks = (rec.lines || []).filter(l => l.pk), held = heldOf(r, c); pks.forEach(l => { if (!(rec.fix && rec.fix.pin && rec.fix.pin[l.from] != null)) held.add(l.from); });
-    const runs = orderRuns(c, r), P = rec.pieces || [], { take, left } = allocate(runs, P, rec.fix, held), fit = fitOf(runs, take, P);
+    const runs = orderRuns(c, r), P = rec.pieces || [], { take, left, wants } = allocate(runs, P, rec.fix, held), fit = fitOf(runs, take, P);
     const d = c === B.chap ? await dir() : await Store.chapterAudioDir(B.book, c), R = LRAudio.RATE, stamp = Date.now().toString(36), lines = [];
     for (const x of runs) {
       const ks = take.get(x.from); if (!ks) continue;
@@ -74,7 +82,7 @@
     for (const pl of pks) if (!lines.some(l => l.from === pl.from)) lines.push(pl);
     rec.lines = lines; rec.left = left.length ? left.map(k => k + 1) : undefined;
     const miss = runs.filter(x => !take.has(x.from) && !held.has(x.from)).map(x => x.from); rec.missing = miss.length ? miss : undefined;
-    rec.places = runs.reduce((s, x) => s + (held.has(x.from) && !(rec.fix && rec.fix.pin && rec.fix.pin[x.from] != null) ? 0 : (rec.fix && rec.fix.u && rec.fix.u[x.from] != null) ? rec.fix.u[x.from] : x.units), 0);
+    rec.places = runs.reduce((s, x) => s + (held.has(x.from) && !(rec.fix && rec.fix.pin && rec.fix.pin[x.from] != null) ? 0 : (rec.fix && rec.fix.u && rec.fix.u[x.from] != null) ? rec.fix.u[x.from] : wants.has(x.from) ? wants.get(x.from) : x.units), 0);
     rec.held = held.size ? held.size : undefined;
     return rec;
   }
@@ -125,7 +133,7 @@
     if (op === "which") return whichLine(r, from);
     const runs = orderRuns(B.chap, r), x = runs.find(z => z.from === from); if (!x) return;
     pushUndo(); freezeBefore(r, rec, from);
-    const fix = fixOf(rec), { take } = allocate(runs, rec.pieces, fix, heldOf(r, B.chap)), ks = take.get(from) || [], cur = fix.u[from] != null ? fix.u[from] : x.units;
+    const fix = fixOf(rec), { take } = allocate(runs, rec.pieces, fix, heldOf(r, B.chap)), ks = take.get(from) || [], cur = fix.u[from] != null ? fix.u[from] : ks.length || x.units;
     if (op === "more") fix.u[from] = cur + 1;
     else if (op === "fewer") fix.u[from] = Math.max(0, Math.min(cur, ks.length) - 1);
     else if (op === "empty") fix.u[from] = 0;
@@ -187,23 +195,34 @@
   }
   async function cutAim(t) {
     const cp = B.cutPick, at = cutClip(cp); if (!at) { B.cutPick = null; drawWave(); return; }
-    const c = at.c;
-    if (t <= c.at + 0.05 || t >= c.at + c.dur - 0.05) { cp.miss = Date.now(); drawWave(); setTimeout(() => B && drawWave(), 2100); return; }   // the banner says so, in red
-    await cutPicked(t); reselectLine(cp.r, cp.from);
+    const c = at.c, miss = msg => { cp.miss = Date.now(); cp.msg = msg; drawWave(); setTimeout(() => B && drawWave(), 2600); };   // the banner says why, in red
+    if (t <= c.at + 0.05 || t >= c.at + c.dur - 0.05) return miss("Click inside the red clip");
+    const r = await cutPicked(t);
+    if (typeof r === "string") { B.cutPick = cp; return miss(r); }       // refused: still on, so you can click again
+    reselectLine(cp.r, cp.from);
   }
+  // the cut itself. A line made of several takes, clicked at (or near) the join between two of them: the takes after the
+  // join go to the next line (as − take would). Anywhere else the take is cut in two where you clicked.
+  // Returns a reason (a string) when it can't cut there.
   async function cutPicked(t) {
     const cp = B.cutPick; B.cutPick = null; if (!cp) return false;
-    const x = theirRuns().find(z => z.r === cp.r && z.from === cp.from), rec = duetData()[cp.r], l = x && lineFor(x), at = cutClip(cp) || (x && placedClip(x) && { c: B.audio.tracks[placedClip(x).ti].clips[placedClip(x).ci] }); if (!l || !at || !rec) return true;
-    const c = at.c; if (t < c.at || t > c.at + c.dur || c.file !== l.file) { toast("That's outside the line's clip: ✂ by hand again and click inside it."); return true; }
-    let pos = c.off + (t - c.at), k = -1, s = 0;
+    const x = theirRuns().find(z => z.r === cp.r && z.from === cp.from), rec = duetData()[cp.r], l = x && lineFor(x), pc = x && placedClip(x), at = cutClip(cp) || (pc && { c: B.audio.tracks[pc.ti].clips[pc.ci] }); if (!l || !at || !rec) return true;
+    const c = at.c; if (t < c.at || t > c.at + c.dur || c.file !== l.file) return "Click inside the red clip";
+    let pos = c.off + (t - c.at), k = -1, s = 0, join = -1;
     for (let j = 0; j < l.pieces.length; j++) {
       const P = rec.pieces[l.pieces[j] - 1], last = j === l.pieces.length - 1, a = j ? P.hin : 0, b = P.hin + P.dur + (last ? Math.min(0.6, P.post || 0) : P.tail || 0);
+      const speechEnd = s + (P.hin + P.dur - a);                           // where this take's words end, in the line's audio
+      if (!last && pos >= speechEnd - 0.3 && pos <= s + (b - a) + 0.3) { join = j + 1; break; }
+      if (j && pos <= s + 0.3) { join = j; break; }                        // just after the join, at the next take's start
       if (pos <= s + (b - a) || last) { k = l.pieces[j] - 1; pos = a + (pos - s); break; }
       s += b - a;
     }
-    if (k < 0) return true;
     pushUndo(); freezeBefore(cp.r, rec, cp.from);
-    if (!(await splitPiece(cp.r, rec, k, pos))) { toast("Too close to the start or end of the take to cut there."); return true; }
+    if (join > 0) { fixOf(rec).u[cp.from] = join; await reflow(cp.r, rec, cp.from); notice("✂ Cut at the join: this line keeps " + (join === 1 ? "its first take" : "its first " + join + " takes") + ", and the takes after it go to the next lines."); return true; }
+    if (k < 0) return true;
+    const P = rec.pieces[k];
+    if (pos < P.hin + 0.15 || pos > P.hin + P.dur - 0.15) { B.undo.pop(); return "Too close to the start or end of a take: click a little further in"; }
+    await splitPiece(cp.r, rec, k, pos);
     await reflow(cp.r, rec, cp.from); B.lastCut = { r: cp.r, from: cp.from, k };
     return true;
   }

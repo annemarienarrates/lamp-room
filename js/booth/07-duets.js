@@ -192,6 +192,27 @@
     }
     t = await spliceAt(x, l, t, true); B.playhead = t + l.dur + 0.3; edited(); renderSide();
   }
+  // Put here instead: the clip you clicked is the wrong line. The right line's take goes where it sits (what follows moves to
+  // fit its length); if that line was in somewhere else, it comes out of there (the gap closes where nothing else plays).
+  // The line that was here is left out, to ⤓ Place where it belongs.
+  function putHere(c, to) {
+    if (!c || !c.line || B.rec || B.busy) return;
+    const r = c.line.r, was = theirRuns().find(z => z.r === r && z.from === c.line.from), y = theirRuns().find(z => z.r === r && z.from === to), ly = y && lineFor(y);
+    if (!ly) { toast("That line has no take yet."); return; }
+    pushUndo();
+    const py = placedClip(y), other = py && B.audio.tracks[py.ti].clips[py.ci];
+    if (other && other !== c) {
+      B.audio.tracks[py.ti].clips.splice(py.ci, 1);
+      const shared = B.audio.tracks.some((_, k) => T().extract(B.audio, k, other.at, other.at + other.dur).length);
+      if (!shared) T().deleteRange(B.audio, other.at, other.at + other.dur);
+    }
+    let ti = -1, ci = -1; B.audio.tracks.forEach((t, k) => { const i = t.clips.indexOf(c); if (i >= 0) { ti = k; ci = i; } });
+    if (ti < 0) return;
+    c.line = { r, from: to }; swapClip(ti, ci, ly);
+    B.selTake = { ti, ci: B.audio.tracks[ti].clips.findIndex(z => z.line && z.line.r === r && z.line.from === to) };
+    edited(); renderSide(); renderEditBar(); renderTransport();
+    notice("“" + short(y.text, 8) + "” is in here now" + (was ? "; “" + short(was.text, 6) + "” is out, to ⤓ Place where it belongs" : "") + ". ⌘Z puts it back.");
+  }
   // 📍: the line's take at the playhead, on their track. Nothing else moves: its old place is left as it was, without it.
   function placeHere(x) {
     if (!x || B.rec || B.busy) return; const l = lineFor(x); if (!l) return;
@@ -376,7 +397,7 @@
         for (const n of old) await dd.removeEntry(n).catch(() => {});
       }
       // the same count and length check the lead will see, so a slip can be fixed at the source before they splice
-      const ord = runs.map(x => Object.assign({}, x, { units: unitsOf(ch, x) })), places = ord.reduce((s2, x) => s2 + x.units, 0), al = allocate(ord, pieces, null), fit = fitOf(ord, al.take, pieces);
+      const ord = runs.map(x => Object.assign({}, x, { units: unitsOf(ch, x) })), al = allocate(ord, pieces, null), places = ord.reduce((s2, x) => s2 + (al.wants && al.wants.has(x.from) ? al.wants.get(x.from) : x.units), 0), fit = fitOf(ord, al.take, pieces);
       const firstOff = ord.find(x => fit.has(x.from));
       const where = sh ? "the shared folder ▸ Lines ▸ " + ch.title + " ▸ " + who : B.book.shared ? "your Library only" : "the Library";
       B.sent = { where, shOk: !B.book.shared || !!sh, ci: ci, n: pieces.length, places: cuts.length ? places : null, firstOff: firstOff ? firstOff.text : null, when: Date.now(), marks: cuts.length,

@@ -129,7 +129,7 @@
       g.fillStyle = "rgba(255,70,70,.14)"; g.fillRect(xa, y0, xb - xa, HS[cpc.ti]); g.strokeStyle = "rgba(255,90,90,.9)"; g.lineWidth = 1.5; g.strokeRect(xa + .5, y0 + .5, xb - xa - 1, HS[cpc.ti] - 1); g.lineWidth = 1;
       if (cp.hover != null) { const hx = X(cp.hover); g.strokeStyle = inC(cp.hover) ? "rgba(255,90,90,.95)" : "rgba(160,160,160,.7)"; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(hx + .5, RULER); g.lineTo(hx + .5, H); g.stroke(); g.setLineDash([]); }
       const miss = cp.miss && Date.now() - cp.miss < 2000;
-      g.font = "600 12px system-ui"; const txt = miss ? "✂ Click inside the red clip · Esc cancels" : "✂ BY HAND · click where the cut goes · Esc cancels", tw = g.measureText(txt).width + 12;
+      g.font = "600 12px system-ui"; const txt = miss ? "✂ " + (cp.msg || "Click inside the red clip") + " · Esc cancels" : "✂ BY HAND · click where the cut goes · Esc cancels", tw = g.measureText(txt).width + 12;
       g.fillStyle = miss ? "rgba(140,20,20,.92)" : "rgba(10,10,10,.85)"; g.fillRect(6, RULER + 4, tw, 20); g.fillStyle = miss ? "#fff" : "#ff8a7a"; g.fillText(txt, 12, RULER + 18);
     }
     const ph = head();

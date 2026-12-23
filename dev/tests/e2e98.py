@@ -54,6 +54,16 @@ async def main():
     d = await pg.evaluate(L); print("in order:", d)
     w0, w1 = info["w0"], info["w1"]
     check(d["units"] == 2 and d["p"][0] == [1, 2], "line 1 is two quotes, so it takes the first two takes")
+    # ✂ by hand at the join between line 1's two takes: the second goes to the next line (as − take), then ⌘Z puts it back
+    j = await pg.evaluate("""(async()=>{ const R=Booth._test.runsIn(Booth.state.chap).filter(x=>x.r==='Cast 1'), d=Booth._test.duetData()['Cast 1'], l=d.lines.find(z=>z.from===R[0].from), P=d.pieces[l.pieces[0]-1];
+      let c=null; const find=()=>Booth.state.audio.tracks.forEach(t=>t.clips.forEach(z=>{ if (z.line&&z.line.from===R[0].from) c=z; }));
+      find(); if (!c) { Booth.state.playhead = 5; Booth._test.placeHere(R[0]); find(); } if (!c) return 'not placed';
+      Booth._test.cutByHand(R[0], c); await Booth._test.cutAim(c.at + (P.hin + P.dur - c.off) + 0.1);
+      const d2=Booth._test.duetData()['Cast 1']; return R.slice(0,3).map(x=>(d2.lines.find(z=>z.from===x.from)||{}).pieces); })()""")
+    print("cut at the join:", j)
+    check(j != "not placed" and j[0] == [1] and j[1] == [2], "✂ by hand at the join between two takes gives the second to the next line")
+    await pg.evaluate("Booth._test.undo()"); await pg.wait_for_timeout(500)
+    d = await pg.evaluate(L); check(d["p"][0] == [1, 2], "⌘Z puts the join back")
     check(d["l"][0] and d["l"][0] > w0/2.5 + 0.8, "the two takes of line 1 make one line, the pause between kept (%.1f s for %d words)" % (d["l"][0] or 0, w0))
     check(d["p"][1] == [3], "in order, line 2 first gets the stumble")
     await pg.evaluate("(async()=>{ const R=Booth._test.runsIn(Booth.state.chap).filter(x=>x.r==='Cast 1'); await Booth._test.orderFix('Cast 1', R[1].from, 'skip'); })()"); await pg.wait_for_timeout(800)

@@ -15,7 +15,7 @@ async def main():
   async with async_playwright() as p:
     b = await p.chromium.launch(executable_path=CHROME, args=["--no-sandbox","--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream","--autoplay-policy=no-user-gesture-required"])
     ctx = await b.new_context(permissions=["microphone"], viewport={"width":1440,"height":900}); pg = await ctx.new_page()
-    errs=[]; pg.on("pageerror", lambda e: errs.append(str(e))); pg.on("dialog", lambda d: asyncio.ensure_future(d.accept()))
+    errs=[]; pg.on("pageerror", lambda e: errs.append(str(e))); DLG=[]; pg.on("dialog", lambda d: (DLG.append(d.message), asyncio.ensure_future(d.dismiss() if "Use the file anyway" in d.message else d.accept())))
     await pg.goto(U+"#/import"); await pg.wait_for_timeout(500)
     await pg.set_input_files("#file",FIX+"/duet.docx"); await pg.wait_for_selector("#create")
     await pg.fill("#it","Pin Duet"); await pg.click("#create"); await pg.wait_for_selector("table.ch"); await pg.wait_for_timeout(400)
@@ -96,6 +96,24 @@ async def main():
     await pg.evaluate("Booth._test.undo()"); await pg.wait_for_timeout(300)
     mk2 = await pg.evaluate("Booth.state.audio.markers.map(m=>m.id)")
     check("f1" not in mk and "f2" not in mk and "c1" in mk and "f1" in mk2, "Clear all flags clears the flags, keeps ✂ marks, and ⌘Z brings them back")
+    # 7. takes per line by word timing: a line of 3 parts read as one take gets one; without word timing it gets 3
+    al = await pg.evaluate("""(()=>{ const A=Booth._test.allocate, runs=[{from:1,units:3},{from:9,units:1},{from:20,units:2}];
+      const f=ps=>{ const r=A(runs, ps, null); return [1,9,20].map(k=>(r.take.get(k)||[])); };
+      return [f([{heard:1},{heard:9},{heard:20},{heard:20}]), f([{},{},{},{},{},{}]), f([{heard:1},{heard:1},{heard:9},{heard:20}])]; })()""")
+    print("takes per line (timed / untimed / two of three):", al)
+    check(al[0] == [[0],[1],[2,3]] and al[1] == [[0,1,2],[3],[4,5]] and al[2] == [[0,1],[2],[3]], "a line gets as many takes as the word timing heard for it (never more than its parts)")
+    # 8. the wrong line placed here: Put here instead swaps in the right one, and the one that was here comes out
+    ph = await pg.evaluate("""(()=>{ const R=Booth._test.theirRuns(), A=Booth.state.audio, clip=x=>A.tracks.flatMap(t=>t.clips).find(c=>c.line&&c.line.from===x.from);
+      Booth.state.playhead=130; Booth._test.placeHere(R[10]); const c=clip(R[10]), at=c.at; Booth._test.putHere(c, R[4].from);
+      const n=clip(R[4]); return [at, n ? n.at : null, !!clip(R[10])]; })()""")
+    print("put here instead (was at, line 5 now at, line 11 still in):", ph)
+    check(ph[1] is not None and abs(ph[1] - ph[0]) < 0.01 and not ph[2], "Put here instead: the right line goes where the wrong one sat, and the wrong one comes out")
+    # 9. dropping a cast member's file over their Lamp Room send asks first (and says no: nothing changes)
+    before = await pg.evaluate("JSON.stringify(Booth._test.duetData().Jack.pieces.length)")
+    await pg.evaluate("(async()=>{ const R=48000, x=new Float32Array(R*3); for(let i=R;i<2*R;i++) x[i]=0.3*Math.sin(i/9); await Booth._test.castDrop('Jack', new File([LRBench.wav({ch:[x],rate:R,bits:16})], 'x.wav', {type:'audio/wav'}), false); })()"); await pg.wait_for_timeout(800)
+    after = await pg.evaluate("JSON.stringify(Booth._test.duetData().Jack.pieces.length)")
+    print("asked:", [m[:60] for m in DLG if "anyway" in m], "| pieces before/after:", before, after)
+    check(any("Use the file anyway" in m for m in DLG) and before == after, "a cast member's file over their send asks first, and No leaves their send in place")
     print("ERRORS:", errs); check(not errs, "no page errors")
     await b.close()
 asyncio.run(main()); srv.terminate()
