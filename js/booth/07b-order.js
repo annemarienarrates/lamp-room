@@ -4,12 +4,15 @@
   // sender's word timing point to it, and one fix (or a pin: "this take is that line") re-flows everything after. ----
 
   // how many takes a line is: one per quote (a new paragraph, or a quote straight after another)
-  function unitsOf(c, x) {
-    const toks = c === B.chap ? B.toks : Prep.tokens(c); let n = 1;
-    for (let i = x.from + 1; i <= x.to; i++) { const a = toks[i - 1], b = toks[i]; if (b.p !== a.p || (/[”"]$/.test(a.w) && /^[“"]/.test(b.w))) n++; }
-    return n;
+  // a line's parts: it starts a new one at each new paragraph, and where one quote ends and the next begins ("…” “…")
+  function partsOf(c, x) {
+    const toks = c === B.chap ? B.toks : Prep.tokens(c), starts = [x.from];
+    for (let i = x.from + 1; i <= x.to; i++) { const a = toks[i - 1], b = toks[i]; if (b.p !== a.p || (/[”"]$/.test(a.w) && /^[“"]/.test(b.w))) starts.push(i); }
+    return starts;
   }
-  const orderRuns = (c, r) => runsIn(c).filter(x => x.r === r).map(x => Object.assign({}, x, { units: unitsOf(c, x) }));
+  const unitsOf = (c, x) => partsOf(c, x).length;
+  const withParts = (c, x) => { const parts = partsOf(c, x); return Object.assign({}, x, { parts, units: parts.length }); };
+  const orderRuns = (c, r) => runsIn(c).filter(x => x.r === r).map(x => withParts(c, x));
   // lines already filled another way take none of their takes: a pickup dropped where nothing of theirs was (one that
   // replaced a take of theirs keeps its place in the order: that take is in their recording)
   function heldOf(r, c) {
@@ -27,13 +30,21 @@
       return { take, left: [], wants: new Map() };
     }
     const order = runs.filter(x => pin[x.from] != null || keep[x.from] || !(held && held.has(x.from))), used = new Set(), wants = new Map();
-    // a line written as several paragraphs or quotes is often read as one take: where the sender's word timing says so
-    // (the takes from here on heard as this line), it gets that many, never more than it has parts
-    const timed = pieces.some(p => p.heard != null);
-    const heardUnits = (x, k0, ceil) => {
-      if (!timed || x.units <= 1) return x.units;
-      let n = 0; for (let j = k0; j < ceil && n < x.units; j++) { if (skip.has(j)) continue; if (pieces[j].heard !== x.from) break; n++; }
-      return Math.max(1, n);
+    // Your ✂ marks decide: each take fills one part of a line (a paragraph, or a quote), in order. The reader's word timing
+    // can only combine, and only with proof: one take heard from the start of one part to the end of a later part of the
+    // same line, and long enough for those words at the reader's own pace. Then it fills all of them. Missing or unclear
+    // timing: one part. Timing never adds a take, never moves one to another line, never skips one, and loses to any fix.
+    const W = runs.reduce((n, x) => n + (x.words || 0), 0), S = pieces.reduce((n, p) => n + (p.dur || 0), 0), wps = W > 0 && S > 0 ? W / S : 2.5;
+    const covers = (p, x, part) => {
+      if (!p.hw || !x.parts || x.parts.length < 2) return 1;
+      const [w0, w1] = p.hw, P = x.parts, end = j => (j + 1 < P.length ? P[j + 1] : x.to + 1) - 1;
+      if (w0 < x.from || w1 > x.to) return 1;                                       // all of it inside this one line
+      const a = P.findIndex((s0, j) => w0 >= s0 && w0 <= end(j)), b = P.findIndex((s0, j) => w1 >= s0 && w1 <= end(j));
+      if (a !== part || b <= a) return 1;                                           // it starts at the part that's next
+      if (w0 > P[a] + 4 || w1 < end(b) - 4) return 1;                               // heard from (near) that part's start to the later part's end
+      const words = end(b) - P[a] + 1;
+      if (p.dur < 0.6 * words / wps) return 1;                                      // and long enough to hold them
+      return b - a + 1;
     };
     let k = 0;
     order.forEach((x, i) => {
@@ -43,8 +54,15 @@
       }
       if (pin[x.from] != null) k = pin[x.from];
       let ceil = pieces.length; for (let j = i + 1; j < order.length; j++) if (pin[order[j].from] != null && !keep[order[j].from]) { ceil = pin[order[j].from]; break; }
-      const want = u[x.from] != null ? u[x.from] : heardUnits(x, k, ceil), got = []; wants.set(x.from, want);
-      while (got.length < want) { while (k < ceil && skip.has(k)) k++; if (k >= ceil) break; got.push(k); used.add(k); k++; }
+      const got = [];
+      if (u[x.from] != null) {                   // a fix says how many takes: exactly that many
+        while (got.length < u[x.from]) { while (k < ceil && skip.has(k)) k++; if (k >= ceil) break; got.push(k); used.add(k); k++; }
+        wants.set(x.from, u[x.from]);
+      } else {                                   // one take per part, unless a take is proven to hold several
+        let part = 0;
+        while (part < x.units) { while (k < ceil && skip.has(k)) k++; if (k >= ceil) break; got.push(k); used.add(k); part += covers(pieces[k], x, part); k++; }
+        wants.set(x.from, got.length + Math.max(0, x.units - part));
+      }
       if (got.length) take.set(x.from, got);
     });
     const left = []; for (let j = 0; j < pieces.length; j++) if (!used.has(j) && !skip.has(j)) left.push(j);

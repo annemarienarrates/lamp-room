@@ -356,7 +356,9 @@
         const loud = (lo, hi) => { let f = Math.round(lo / 0.01), l = Math.min(E.env.length - 1, Math.round(hi / 0.01) - 1); while (f < l && E.env[f] < E.thr) f++; while (l > f && E.env[l] < E.thr) l--; return l - f < 15 ? null : [f * 0.01, (l + 1) * 0.01]; };
         // which of my lines follow-along had me reading in the second half of each take: the lead sees "may be …" where it disagrees
         const heardIn = (a, b) => { const n = new Map(); A.forEach(p => { if (p[0] < (a + b) / 2 || p[0] > b) return; const x = runs.find(z => z.from <= p[1] && p[1] <= z.to); if (x) n.set(x.from, (n.get(x.from) || 0) + 1); }); let best = null, bn = 0; n.forEach((v, f) => { if (v > bn) { bn = v; best = f; } }); return best; };
-        for (let k = 0; k < bounds.length - 1; k++) { const s2 = loud(bounds[k], bounds[k + 1]); if (s2) { const a = Math.max(bounds[k] + 0.02, s2[0] - 0.12), b = Math.min(bounds[k + 1] - 0.02, s2[1] + 0.2); spans.push({ a, b, heard: heardIn(a, b) }); } }   // a ✂ with nothing said before it adds nothing
+        // and the first and last word it heard in that take, within that line: the lead combines parts of a line only on this
+        const rangeIn = (a, b, f) => { const x = f != null && runs.find(z => z.from === f); if (!x) return undefined; let w0 = Infinity, w1 = -1; A.forEach(p => { if (p[0] < a || p[0] > b || p[1] < x.from || p[1] > x.to) return; w0 = Math.min(w0, p[1]); w1 = Math.max(w1, p[1]); }); return w1 >= 0 ? [w0, w1] : undefined; };
+        for (let k = 0; k < bounds.length - 1; k++) { const s2 = loud(bounds[k], bounds[k + 1]); if (s2) { const a = Math.max(bounds[k] + 0.02, s2[0] - 0.12), b = Math.min(bounds[k + 1] - 0.02, s2[1] + 0.2), heard = heardIn(a, b); spans.push({ a, b, heard, hw: rangeIn(a, b, heard) }); } }   // a ✂ with nothing said before it adds nothing
       } else {
         const tm = runs.map(x => ({ x, a: heardAt(x.from), b: heardAt(x.to) })), out = [];
         tm.forEach((t, i) => {
@@ -380,7 +382,7 @@
         const file = tag + "-piece-" + String(i + 1).padStart(3, "0") + ".wav", x = await render(o.a - hin, o.b - o.a + hin + post);
         const fade = Math.min(x.length >> 1, Math.round(R * 0.012)); for (let k = 0; k < fade; k++) { x[k] *= k / fade; x[x.length - 1 - k] *= k / fade; }
         for (const dd of dirs) { const w = await LRAudio.WavWriter.create(dd, file, R); w.push(x); await w.close(); }
-        pieces.push({ n: i + 1, file, dur: +(o.b - o.a).toFixed(4), hin: +hin.toFixed(4), post: +post.toFixed(4), tail: +tail.toFixed(4), from: o.from, text: o.text, heard: o.heard != null ? o.heard : undefined });
+        pieces.push({ n: i + 1, file, dur: +(o.b - o.a).toFixed(4), hin: +hin.toFixed(4), post: +post.toFixed(4), tail: +tail.toFixed(4), from: o.from, text: o.text, heard: o.heard != null ? o.heard : undefined, hw: o.hw });
         busyNote("Cutting take " + (i + 1) + " / " + spans.length);
       }
       const pack = { v: 2, book: B.book.title, bookId: B.book.id, chapter: ch.title, chapterId: ch.id, reader: who, made: new Date().toISOString(), rate: R, pieces };
@@ -397,7 +399,7 @@
         for (const n of old) await dd.removeEntry(n).catch(() => {});
       }
       // the same count and length check the lead will see, so a slip can be fixed at the source before they splice
-      const ord = runs.map(x => Object.assign({}, x, { units: unitsOf(ch, x) })), al = allocate(ord, pieces, null), places = ord.reduce((s2, x) => s2 + (al.wants && al.wants.has(x.from) ? al.wants.get(x.from) : x.units), 0), fit = fitOf(ord, al.take, pieces);
+      const ord = runs.map(x => withParts(ch, x)), al = allocate(ord, pieces, null), places = ord.reduce((s2, x) => s2 + (al.wants && al.wants.has(x.from) ? al.wants.get(x.from) : x.units), 0), fit = fitOf(ord, al.take, pieces);
       const firstOff = ord.find(x => fit.has(x.from));
       const where = sh ? "the shared folder ▸ Lines ▸ " + ch.title + " ▸ " + who : B.book.shared ? "your Library only" : "the Library";
       B.sent = { where, shOk: !B.book.shared || !!sh, ci: ci, n: pieces.length, places: cuts.length ? places : null, firstOff: firstOff ? firstOff.text : null, when: Date.now(), marks: cuts.length,
@@ -460,7 +462,7 @@
         const pieces = [];
         try { for (const p of pack.pieces) { const name = tag + String(p.n).padStart(3, "0") + ".wav"; await copy(p.file, name);
           const x = p.from != null ? (runs.find(z => z.from === p.from && z.text === p.text) || runs.find(z => z.text === p.text)) : null;
-          pieces.push({ file: name, dur: p.dur, hin: p.hin || 0, post: p.post || 0, tail: p.tail || 0, from: p.from != null ? (x ? x.from : -1) : undefined, heard: p.heard != null && runs.some(z => z.from === p.heard) ? p.heard : undefined }); } }
+          pieces.push({ file: name, dur: p.dur, hin: p.hin || 0, post: p.post || 0, tail: p.tail || 0, from: p.from != null ? (x ? x.from : -1) : undefined, heard: p.heard != null && runs.some(z => z.from === p.heard) ? p.heard : undefined, hw: Array.isArray(p.hw) ? p.hw : undefined }); } }
         catch (e) { (B.look = B.look || {})[r] = { ci: B.ci, text: "their send is there, but its recordings can't all be read yet (Drive still downloading them?): it's tried again next time" }; continue; }
         // the same takes sent again (same count and lengths): the fixes and pins made on them still hold
         const same = have && have.fix && have.pieces && have.pieces.length === pieces.length && have.pieces.every((q, k) => Math.abs(q.dur - pieces[k].dur) < 0.05);

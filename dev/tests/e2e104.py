@@ -96,12 +96,24 @@ async def main():
     await pg.evaluate("Booth._test.undo()"); await pg.wait_for_timeout(300)
     mk2 = await pg.evaluate("Booth.state.audio.markers.map(m=>m.id)")
     check("f1" not in mk and "f2" not in mk and "c1" in mk and "f1" in mk2, "Clear all flags clears the flags, keeps ✂ marks, and ⌘Z brings them back")
-    # 7. takes per line by word timing: a line of 3 parts read as one take gets one; without word timing it gets 3
-    al = await pg.evaluate("""(()=>{ const A=Booth._test.allocate, runs=[{from:1,units:3},{from:9,units:1},{from:20,units:2}];
-      const f=ps=>{ const r=A(runs, ps, null); return [1,9,20].map(k=>(r.take.get(k)||[])); };
-      return [f([{heard:1},{heard:9},{heard:20},{heard:20}]), f([{},{},{},{},{},{}]), f([{heard:1},{heard:1},{heard:9},{heard:20}])]; })()""")
-    print("takes per line (timed / untimed / two of three):", al)
-    check(al[0] == [[0],[1],[2,3]] and al[1] == [[0,1,2],[3],[4,5]] and al[2] == [[0,1],[2],[3]], "a line gets as many takes as the word timing heard for it (never more than its parts)")
+    # 7. ✂ marks first: one take per part (paragraph or quote), back to back included; word timing only combines, with proof
+    al = await pg.evaluate("""(()=>{ const A=Booth._test.allocate;
+      const runs=[{from:1,to:30,units:3,parts:[1,11,21],words:30},{from:40,to:44,units:1,parts:[40],words:5},{from:50,to:59,units:2,parts:[50,55],words:10}];
+      const f=ps=>{ const r=A(runs, ps, null); return [1,40,50].map(k=>(r.take.get(k)||[])); }, P=(dur,o)=>Object.assign({dur},o||{});
+      return {
+        none:  f([P(4),P(4),P(4),P(2),P(2),P(2)]),                                                    // no word timing at all
+        gaps:  f([P(4,{hw:[1,10]}),P(4),P(4,{hw:[21,30]}),P(2,{hw:[40,44]}),P(2,{hw:[50,54]}),P(2)]),   // the second quote heard nothing
+        lag:   f([P(4),P(4),P(4),P(2),P(2,{hw:[50,54]}),P(2,{hw:[50,54]})]),                          // the second quote heard as the first
+        one:   f([P(12,{hw:[1,30]}),P(2),P(2),P(2)]),                                                 // the passage read as one take
+        short: f([P(2,{hw:[1,30]}),P(4),P(4),P(2),P(2),P(2)]),                                        // timing claims it all, but the take's too short
+        late:  f([P(12,{hw:[8,30]}),P(4),P(4),P(2),P(2),P(2)]),                                       // heard from partway in: not proof
+        other: f([P(12,{hw:[1,44]}),P(4),P(4),P(2),P(2),P(2)]) };                                     // runs into the next line: not proof
+    })()""")
+    print("allocation:", al)
+    three = [[0,1,2],[3],[4,5]]
+    check(al["none"] == three and al["gaps"] == three and al["lag"] == three, "one take per part: back-to-back quotes both go in, with word timing missing or lagging")
+    check(al["one"] == [[0],[1],[2,3]], "a passage proven read as one take fills its line, and the lines after land right")
+    check(al["short"] == three and al["late"] == three and al["other"] == three, "without proof (too short, heard from partway, runs into another line) a take is one part")
     # 8. the wrong line placed here: Put here instead swaps in the right one, and the one that was here comes out
     ph = await pg.evaluate("""(()=>{ const R=Booth._test.theirRuns(), A=Booth.state.audio, clip=x=>A.tracks.flatMap(t=>t.clips).find(c=>c.line&&c.line.from===x.from);
       Booth.state.playhead=130; Booth._test.placeHere(R[10]); const c=clip(R[10]), at=c.at; Booth._test.putHere(c, R[4].from);

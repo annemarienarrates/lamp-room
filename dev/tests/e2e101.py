@@ -42,6 +42,8 @@ async def main():
     heard = await pg.evaluate("(async()=>{ const d=await Store.duetDir(Booth.state.book, Booth.state.chap, 'Jack', false); const p=JSON.parse(await (await (await d.getFileHandle('lines.json')).getFile()).text()), R=Booth._test.myRuns(); return p.pieces.map(q=>R.findIndex(x=>x.from===q.heard)+1); })()")
     print("takes, and the line his word timing heard in each:", heard)
     check(len(heard) == n and heard[3] == 5 and heard[4] == 5, "each take carries the line he was reading (the flub and line 5's take both heard as line 5)")
+    hw = await pg.evaluate("(async()=>{ const d=await Store.duetDir(Booth.state.book, Booth.state.chap, 'Jack', false); const p=JSON.parse(await (await (await d.getFileHandle('lines.json')).getFile()).text()), R=Booth._test.myRuns(); return p.pieces.map(q=>{ const x=R.find(z=>z.from===q.heard); return !!(q.hw && x && q.hw[0]>=x.from && q.hw[1]<=x.to); }); })()")
+    check(all(hw), "each take also carries the first and last word heard in it, inside its line")
     # Anne: line 1 already has a pickup (dropped where nothing of his was)
     await pg.evaluate("localStorage.setItem('lr-me','Anne')"); await pg.goto(U+"#/library"); await pg.wait_for_timeout(300)
     await pg.goto(U+f"#/booth/{bid}/0"); await pg.wait_for_selector("#booth-dock"); await pg.wait_for_timeout(1500)
