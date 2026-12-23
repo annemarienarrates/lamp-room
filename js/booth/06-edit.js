@@ -104,6 +104,40 @@
     await w.close(); B.peaks[name] = { mm: w.mm };
     return { file: name, off: 0, dur: n / R, at: 0, fx: list.map(e => e.k) };
   }
+  // ---- Remove effect: an effect clip keeps a note of the audio it covers (times from the start of its own file), so the
+  // original can go back at any time, also after reopening. A piece of a trimmed or cut effect restores just its part. ----
+  function underOf(ti, a, b) {
+    const out = [];
+    for (const c of B.audio.tracks[ti].clips) {
+      const s = Math.max(a, c.at), e = Math.min(b, c.at + c.dur); if (e - s <= 1e-3) continue;
+      const k = Object.assign({}, c, { off: c.off + (s - c.at), dur: e - s, at: s - a }); if (s > c.at + 1e-3) delete k.fi; if (e < c.at + c.dur - 1e-3) delete k.fo; out.push(k);
+    }
+    return out;
+  }
+  // the audio under this piece of an effect clip, where it sits on the timeline
+  function piecesUnder(c) {
+    return (c.under || []).filter(u => u.at < c.off + c.dur - 1e-3 && u.at + u.dur > c.off + 1e-3).map(u => {
+      const s = Math.max(u.at, c.off), e = Math.min(u.at + u.dur, c.off + c.dur), k = Object.assign({}, u, { off: u.off + (s - u.at), dur: e - s, at: c.at + (s - c.off) });
+      if (s > u.at + 1e-3) delete k.fi; if (e < u.at + u.dur - 1e-3) delete k.fo; return k;
+    });
+  }
+  function removeFx(ti, ci, all) {
+    if (B.rec || B.busy) return; const tr = B.audio.tracks[ti], c = tr && tr.clips[ci]; if (!c || !c.fx) return;
+    if (!c.under) { toast("That effect went on before effects could be taken off here. Ask Claude to put the original back from a backup."); return; }
+    pushUndo();
+    let back = piecesUnder(c);
+    if (all) for (let guard = 0; guard < 20 && back.some(k => k.fx && k.under); guard++) back = back.flatMap(k => k.fx && k.under ? piecesUnder(k) : [k]);
+    tr.clips.splice(ci, 1); back.forEach(k => tr.clips.push(k)); tr.clips.sort((x, y) => x.at - y.at);
+    B.selTake = null; edited(); renderLineEd();
+    notice("🎛 " + (all ? "All effects taken off" : (c.fx || []).map(k => (LRFx.KINDS[k] || { name: k }).name).join(" + ") + " taken off") + ": the original is back. ⌘Z puts the effect back.");
+  }
+  // the pop-up's row for a take with an effect on it
+  function fxHtml(c, dis) {
+    if (!c || !c.fx) return "";
+    const names = c.fx.map(k => (LRFx.KINDS[k] || { name: k }).name).join(" + "), deeper = (c.under || []).some(u => u.fx);
+    const b = (a, t, tip) => `<button class="stu-btn" data-le="${a}" title="${esc(tip)}" ${dis}>${t}</button>`;
+    return `<div class="le-row"><span class="stu-note">🎛 ${esc(names)} applied${deeper ? " (on top of another effect)" : ""}</span>${b("fxhear", "▶ Play", "Hear it in place")}${c.under ? b("fxoff", "Remove effect", "Put the take back as it was before this effect") + (deeper ? b("fxall", "Remove all effects", "Back to the raw recording") : "") : `<span class="stu-note">(applied before effects could be taken off here)</span>`}</div>`;
+  }
   async function applyFx(list, tgt) {
     if (B.rec || B.busy) return;
     tgt = tgt || fxTarget(fxTi());
@@ -111,9 +145,10 @@
     stopPreview(); B.player.stop(); B.busy = "fx"; renderSide();
     try {
       const clip = await processRegion(list, tgt);
+      clip.under = underOf(tgt.ti, tgt.a, tgt.a + clip.dur);   // what it covers, so Remove effect can put it back
       pushUndo(); T().overwrite(B.audio, tgt.ti, [clip], tgt.a);
       B.lastFx = list.map(e => ({ k: e.k, p: Object.assign({}, e.p) })); B.sel = { a: tgt.a, b: tgt.a + clip.dur }; B.track = tgt.ti;
-      notice("🎛 " + list.map(e => LRFx.KINDS[e.k].name).join(" + ") + " applied. Undo brings the original back.");
+      notice("🎛 " + list.map(e => LRFx.KINDS[e.k].name).join(" + ") + " applied. Click the take any time to remove it.");
     } catch (e) { console.error(e); toast("That effect failed: " + e.message); }
     B.busy = null; busyNote(""); edited(); renderSide();
   }

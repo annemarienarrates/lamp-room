@@ -193,16 +193,22 @@
   }
   // ---- the line pop-up: a partner's line that's selected shows which take it is, whether their word timing agrees, and
   // the same fixes as Collaborate's list (each re-flows the takes after it). ✂ by hand shows where it will cut first. ----
-  function selLine() { const st = B && B.selTake; if (!st || B.rec) return null; const c = B.audio.tracks[st.ti] && B.audio.tracks[st.ti].clips[st.ci]; return c && c.line ? { ti: st.ti, ci: st.ci, c } : null; }
+  function selLine() { const st = B && B.selTake; if (!st || B.rec) return null; const c = B.audio.tracks[st.ti] && B.audio.tracks[st.ti].clips[st.ci]; return c && (c.line || c.fx) ? { ti: st.ti, ci: st.ci, c } : null; }   // a partner's line, or a take with an effect on it
   function renderLineEd() {
     let el = $("#line-ed"); const s = selLine();
     if (!s) { if (el) el.remove(); return; }
     if (!el) { el = document.createElement("div"); el.id = "line-ed"; el.className = "line-ed"; document.body.appendChild(el); el.onclick = lineEdClick; el.onchange = lineEdChange; }
+    const fxRow = fxHtml(s.c, B.busy ? "disabled" : "");
+    if (!s.c.line) {                             // a take of yours with an effect on it: what's on it, and the way back
+      el.innerHTML = `<div class="le-h"><b>Take</b> <span class="stu-note">${clock(s.c.at)} · ${s.c.dur.toFixed(2)} s</span><button class="le-x" data-le="close" aria-label="Close">×</button></div>${fxRow}`;
+      return;
+    }
     const { c } = s, x = theirRuns().find(z => z.r === c.line.r && z.from === c.line.from) || { r: c.line.r, from: c.line.from, text: "" };
     const rec = duetData()[x.r], l = lineFor(x), ordered = !!(rec && rec.pieces && l && l.pieces && c.file === l.file), ti = ordered ? takeInfo(x, l) : {}, cp = B.cutPick, dis = B.busy ? "disabled" : "";
     const b = (a, t, tip) => `<button class="stu-btn" data-le="${a}" title="${esc(tip)}" ${dis}>${t}</button>`;
     const near = ordered ? orderRuns(B.chap, x.r) : [], at = near.findIndex(z => z.from === x.from), pinned = ordered && rec.fix && rec.fix.pin && rec.fix.pin[x.from] === l.pieces[0] - 1;
     const head = `<div class="le-h"><b>${esc(nm(x.r))}'s line</b> <i>${esc(qt(short(x.text, 12)))}</i> <span class="stu-note">${clock(c.at)} · ${c.dur.toFixed(2)} s${ti.label ? " · " + ti.label : ""}${pinned ? " · 📌" : ""}</span><button class="le-x" data-le="close" aria-label="Close">×</button></div>
+      ${fxRow}
       ${ordered && ti.dup ? `<div class="stu-note warn-note">⚠ Same take as “${esc(short(ti.dup.text, 10))}”: one of them has the wrong take.</div>` : ""}
       ${ordered ? (ti.other ? `<div class="stu-note warn-note">⚠ Their word timing says this take may be “${esc(short(ti.other.text, 10))}”.</div>` : `<div class="stu-note">✓ Their word timing agrees: this take is this line.</div>`) : (c.pk || /^pk-/.test(c.file || "") ? `<div class="stu-note">A pickup.</div>` : "")}`;
     if (cp && cp.r === x.r && cp.from === x.from) {
@@ -226,6 +232,8 @@
   async function lineEdClick(e) {
     const bt = e.target.closest("[data-le]"); if (!bt || bt.disabled) return; const a = bt.dataset.le; bt.blur();
     const s = selLine(); if (!s) { renderLineEd(); return; }
+    if (a === "fxhear" || a === "fxoff" || a === "fxall") { if (a === "fxhear") { B.sel = { a: Math.max(0, s.c.at - 1), b: Math.min(len(), s.c.at + s.c.dur + 1) }; await togglePlay(true); B.sel = null; return; } removeFx(s.ti, s.ci, a === "fxall"); return; }
+    if (!s.c.line) { if (a === "close") { B.selTake = null; renderEditBar(); renderTransport(); } return; }
     const { c } = s, r = c.line.r, from = c.line.from, x = theirRuns().find(z => z.r === r && z.from === from);
     if (a !== "keep2") B.lastCut = null;
     if (a === "close") { B.cutPick = null; B.selTake = null; renderEditBar(); renderTransport(); return; }
@@ -1865,6 +1873,40 @@
     await w.close(); B.peaks[name] = { mm: w.mm };
     return { file: name, off: 0, dur: n / R, at: 0, fx: list.map(e => e.k) };
   }
+  // ---- Remove effect: an effect clip keeps a note of the audio it covers (times from the start of its own file), so the
+  // original can go back at any time, also after reopening. A piece of a trimmed or cut effect restores just its part. ----
+  function underOf(ti, a, b) {
+    const out = [];
+    for (const c of B.audio.tracks[ti].clips) {
+      const s = Math.max(a, c.at), e = Math.min(b, c.at + c.dur); if (e - s <= 1e-3) continue;
+      const k = Object.assign({}, c, { off: c.off + (s - c.at), dur: e - s, at: s - a }); if (s > c.at + 1e-3) delete k.fi; if (e < c.at + c.dur - 1e-3) delete k.fo; out.push(k);
+    }
+    return out;
+  }
+  // the audio under this piece of an effect clip, where it sits on the timeline
+  function piecesUnder(c) {
+    return (c.under || []).filter(u => u.at < c.off + c.dur - 1e-3 && u.at + u.dur > c.off + 1e-3).map(u => {
+      const s = Math.max(u.at, c.off), e = Math.min(u.at + u.dur, c.off + c.dur), k = Object.assign({}, u, { off: u.off + (s - u.at), dur: e - s, at: c.at + (s - c.off) });
+      if (s > u.at + 1e-3) delete k.fi; if (e < u.at + u.dur - 1e-3) delete k.fo; return k;
+    });
+  }
+  function removeFx(ti, ci, all) {
+    if (B.rec || B.busy) return; const tr = B.audio.tracks[ti], c = tr && tr.clips[ci]; if (!c || !c.fx) return;
+    if (!c.under) { toast("That effect went on before effects could be taken off here. Ask Claude to put the original back from a backup."); return; }
+    pushUndo();
+    let back = piecesUnder(c);
+    if (all) for (let guard = 0; guard < 20 && back.some(k => k.fx && k.under); guard++) back = back.flatMap(k => k.fx && k.under ? piecesUnder(k) : [k]);
+    tr.clips.splice(ci, 1); back.forEach(k => tr.clips.push(k)); tr.clips.sort((x, y) => x.at - y.at);
+    B.selTake = null; edited(); renderLineEd();
+    notice("🎛 " + (all ? "All effects taken off" : (c.fx || []).map(k => (LRFx.KINDS[k] || { name: k }).name).join(" + ") + " taken off") + ": the original is back. ⌘Z puts the effect back.");
+  }
+  // the pop-up's row for a take with an effect on it
+  function fxHtml(c, dis) {
+    if (!c || !c.fx) return "";
+    const names = c.fx.map(k => (LRFx.KINDS[k] || { name: k }).name).join(" + "), deeper = (c.under || []).some(u => u.fx);
+    const b = (a, t, tip) => `<button class="stu-btn" data-le="${a}" title="${esc(tip)}" ${dis}>${t}</button>`;
+    return `<div class="le-row"><span class="stu-note">🎛 ${esc(names)} applied${deeper ? " (on top of another effect)" : ""}</span>${b("fxhear", "▶ Play", "Hear it in place")}${c.under ? b("fxoff", "Remove effect", "Put the take back as it was before this effect") + (deeper ? b("fxall", "Remove all effects", "Back to the raw recording") : "") : `<span class="stu-note">(applied before effects could be taken off here)</span>`}</div>`;
+  }
   async function applyFx(list, tgt) {
     if (B.rec || B.busy) return;
     tgt = tgt || fxTarget(fxTi());
@@ -1872,9 +1914,10 @@
     stopPreview(); B.player.stop(); B.busy = "fx"; renderSide();
     try {
       const clip = await processRegion(list, tgt);
+      clip.under = underOf(tgt.ti, tgt.a, tgt.a + clip.dur);   // what it covers, so Remove effect can put it back
       pushUndo(); T().overwrite(B.audio, tgt.ti, [clip], tgt.a);
       B.lastFx = list.map(e => ({ k: e.k, p: Object.assign({}, e.p) })); B.sel = { a: tgt.a, b: tgt.a + clip.dur }; B.track = tgt.ti;
-      notice("🎛 " + list.map(e => LRFx.KINDS[e.k].name).join(" + ") + " applied. Undo brings the original back.");
+      notice("🎛 " + list.map(e => LRFx.KINDS[e.k].name).join(" + ") + " applied. Click the take any time to remove it.");
     } catch (e) { console.error(e); toast("That effect failed: " + e.message); }
     B.busy = null; busyNote(""); edited(); renderSide();
   }
@@ -4744,5 +4787,5 @@
 
   window.Booth = { open, close, get state() { return B; }, ACTIONS, keyLabel: a => kl(a) };
   // Test hooks exist only in ?test mode, so the everyday app carries no back door.
-  if (/[?&]test\b/.test(location.search)) window.Booth._test = { dir: () => dir(), pkFromScript, pkLoadScript, pkDefaultName, pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, addSpace, drawWave,  castDrop, orderFix, orderClear, unitsOf, orderPin, placeHere, placeAt, orderOk, clearFlags, pkClearAll, togglePlay, loadPeaks, allocate, putHere, skipSpot, cutByHand, cutPicked, cutAim, whichLine, markKey, undoDrop, takeInfo, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, glide, flub, applyPreset, bulkSend, bulkResplice, placedClip, punchAt, insertAt, insertWord, leadStatus, openChapter, spliceCheck, statsNow, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
+  if (/[?&]test\b/.test(location.search)) window.Booth._test = { dir: () => dir(), pkFromScript, pkLoadScript, pkDefaultName, pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, addSpace, drawWave,  castDrop, orderFix, orderClear, unitsOf, orderPin, placeHere, placeAt, orderOk, clearFlags, pkClearAll, togglePlay, loadPeaks, allocate, putHere, skipSpot, applyFx, removeFx, cutByHand, cutPicked, cutAim, whichLine, markKey, undoDrop, takeInfo, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, glide, flub, applyPreset, bulkSend, bulkResplice, placedClip, punchAt, insertAt, insertWord, leadStatus, openChapter, spliceCheck, statsNow, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
 })();
