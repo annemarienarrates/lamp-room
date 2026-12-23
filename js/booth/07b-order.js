@@ -169,24 +169,32 @@
   // ✂ by hand: the line's clip is selected and marked on the waveform, and a red line follows the mouse over it. A click
   // inside the clip cuts there: the line keeps the part before, the part after goes to the next line and the rest follow
   // on (the pop-up offers the other way round). A click outside cuts nothing. Esc or Cancel leaves it.
-  function cutByHand(x) {
+  // the clip ✂ by hand works on: the one you clicked (a line can have two clips, after 📍, ⤓ Place or a pickup)
+  function cutClip(cp) {
+    if (!cp) return null;
+    for (let ti = 0; ti < B.audio.tracks.length; ti++) { const ci = B.audio.tracks[ti].clips.indexOf(cp.clip); if (ci >= 0) return { ti, ci, c: cp.clip }; }
+    return null;
+  }
+  function cutByHand(x, clip) {
     if (B.rec || B.busy) return;
-    const rec = duetData()[x.r], l = lineFor(x), p = placedClip(x);
+    const rec = duetData()[x.r], l = lineFor(x), p = placedClip(x), c = clip || (p && B.audio.tracks[p.ti].clips[p.ci]);
     if (!rec || !rec.pieces || !l || !l.pieces) { toast("Only takes cut at ✂ marks can be cut here."); return; }
-    if (!p) { toast("Place the line first (📍 or ⤓), then cut it where you hear the join."); return; }
-    B.cutPick = { r: x.r, from: x.from, hover: null }; B.lastCut = null; B.selTake = { ti: p.ti, ci: p.ci };
+    if (!c) { toast("Place the line first (📍 or ⤓), then cut it where you hear the join."); return; }
+    if (c.file !== l.file) { toast("That clip isn't this line's take any more (an old cut): ⤓ Place or 🔁 it first."); return; }
+    B.cutPick = { r: x.r, from: x.from, clip: c, hover: null }; B.lastCut = null;
+    const at = cutClip(B.cutPick); if (at) B.selTake = { ti: at.ti, ci: at.ci };
     renderEditBar(); renderTransport();
   }
   async function cutAim(t) {
-    const cp = B.cutPick, x = cp && theirRuns().find(z => z.r === cp.r && z.from === cp.from), pc = x && placedClip(x); if (!pc) { B.cutPick = null; return; }
-    const c = B.audio.tracks[pc.ti].clips[pc.ci];
-    if (t <= c.at + 0.05 || t >= c.at + c.dur - 0.05) { toast("Click inside the marked clip (Esc cancels)."); return; }
+    const cp = B.cutPick, at = cutClip(cp); if (!at) { B.cutPick = null; drawWave(); return; }
+    const c = at.c;
+    if (t <= c.at + 0.05 || t >= c.at + c.dur - 0.05) { cp.miss = Date.now(); drawWave(); setTimeout(() => B && drawWave(), 2100); return; }   // the banner says so, in red
     await cutPicked(t); reselectLine(cp.r, cp.from);
   }
   async function cutPicked(t) {
     const cp = B.cutPick; B.cutPick = null; if (!cp) return false;
-    const x = theirRuns().find(z => z.r === cp.r && z.from === cp.from), rec = duetData()[cp.r], l = x && lineFor(x), pc = x && placedClip(x); if (!l || !pc || !rec) return true;
-    const c = B.audio.tracks[pc.ti].clips[pc.ci]; if (t < c.at || t > c.at + c.dur) { toast("That's outside the line's clip: Cut by hand again and click inside it."); return true; }
+    const x = theirRuns().find(z => z.r === cp.r && z.from === cp.from), rec = duetData()[cp.r], l = x && lineFor(x), at = cutClip(cp) || (x && placedClip(x) && { c: B.audio.tracks[placedClip(x).ti].clips[placedClip(x).ci] }); if (!l || !at || !rec) return true;
+    const c = at.c; if (t < c.at || t > c.at + c.dur || c.file !== l.file) { toast("That's outside the line's clip: ✂ by hand again and click inside it."); return true; }
     let pos = c.off + (t - c.at), k = -1, s = 0;
     for (let j = 0; j < l.pieces.length; j++) {
       const P = rec.pieces[l.pieces[j] - 1], last = j === l.pieces.length - 1, a = j ? P.hin : 0, b = P.hin + P.dur + (last ? Math.min(0.6, P.post || 0) : P.tail || 0);
@@ -242,7 +250,7 @@
     const near = ordered ? orderRuns(B.chap, x.r) : [], at = near.findIndex(z => z.from === x.from);
     return (l ? `<button class="stu-btn" data-p="lin:${i}" ${dis} title="Place it at the playhead: snaps to the pause there and makes room (a line that's in moves there)">⤓ Place</button><button class="stu-btn" data-p="lhere:${i}" ${dis} title="Place this take at the playhead. Nothing else moves">📍</button>` : "") +
       (ordered ? `<button class="stu-btn" data-p="lcut:${i}" ${dis} title="Cut by hand: click on its clip where the cut goes (two takes stuck together)">✂ by hand</button>` +
-        `<select class="stu-in" data-opin="${esc(x.r)}:${l.pieces[0] - 1}" ${dis} title="This take is another line: everything after follows on from there"><option value="">This take is…</option>${near.slice(Math.max(0, at - 4), at + 6).filter(z => z.from !== x.from).map(z => `<option value="${z.from}">${esc(qt(short(z.text, 6)))}</option>`).join("")}</select>` : "") +
+        `<select class="stu-in" data-opin="${esc(x.r)}:${l.pieces[0] - 1}" ${dis} title="This take is another line: everything after follows on from there"><option value="">This take is…</option>${near.slice(Math.max(0, at - 6), at + 7).map(z => `<option value="${z.from}">${z.from === x.from ? "• this line: " : ""}${esc(qt(short(z.text, 6)))}</option>`).join("")}</select>` : "") +
       (rec && rec.pieces && !noSel ? orderFixSel(x, dis) : "");
   }
   // ✓ on a line you've checked: it leaves the To look at list until its take changes

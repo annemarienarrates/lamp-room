@@ -79,7 +79,7 @@
     const lc = B.lastCut, justCut = ordered && lc && lc.r === x.r && lc.from === x.from && l.pieces[0] - 1 === lc.k;
     el.innerHTML = head + `<div class="le-row">${b("hear", "▶ Play", "Hear it in place, from just before to just after")}
       ${ordered ? b("more", "+ take", "This line takes one more take; the rest follow on") + b("fewer", "− take", "This line gives a take back to the lines after it") + b("split", "Split", "Cut the take at its longest pause (two takes stuck together)") + b("hand", "✂ by hand", "Cut the take where you click: you see the line before you cut") + b("skip", "Skip take", "Leave this take out (a flub); the next one moves up") + b("empty", "Empty", "Not recorded: leave it empty (mark it as a pickup); the takes move up") + b("which", "👂 Which line?", "Listen to the take and put it on the line it matches; the rest follow on") + b("pin", pinned ? "📌 Pinned" : "📌 Pin", "This take is right here: later fixes won't move it") + b("ok", isOk(rec, l) ? "✓ Checked" : "✓ Good", "It's good: off the To look at list (until its take changes)") +
-        `<select class="stu-in" data-le-pin="1" ${dis} title="This take is another line: everything after follows on from there"><option value="">This take is…</option>${near.slice(Math.max(0, at - 4), at + 6).filter(z => z.from !== x.from).map(z => `<option value="${z.from}">${esc(qt(short(z.text, 6)))}</option>`).join("")}</select>` : ""}</div>
+        `<select class="stu-in" data-le-pin="1" ${dis} title="This take is another line: everything after follows on from there"><option value="">This take is…</option>${near.slice(Math.max(0, at - 6), at + 7).map(z => `<option value="${z.from}">${z.from === x.from ? "• this line: " : ""}${esc(qt(short(z.text, 6)))}</option>`).join("")}</select>` : ""}</div>
       ${justCut ? `<div class="le-row le-cut">✂ Cut at your line: this line kept the part before it, and the part after went to the next line. ${b("keep2", "Keep the part after instead", "This line takes the part after the cut; the part before is left out, and the rest follow on")}</div>` : ""}
       ${ordered ? `<div class="stu-note">Each fix re-flows the takes after it. ⌘Z undoes it.</div>` : `<div class="stu-note">Not from a ✂-cut send, so only ▶ Play here. Delete takes it out.</div>`}`;
   }
@@ -95,7 +95,7 @@
     if (a !== "keep2") B.lastCut = null;
     if (a === "close") { B.cutPick = null; B.selTake = null; renderEditBar(); renderTransport(); return; }
     if (a === "hear") { B.sel = { a: Math.max(0, c.at - 1.5), b: Math.min(len(), c.at + c.dur + 1.5) }; await togglePlay(true); B.sel = null; return; }
-    if (a === "hand") { if (x) cutByHand(x); renderLineEd(); drawWave(); return; }
+    if (a === "hand") { if (x) cutByHand(x, c); renderLineEd(); drawWave(); return; }
     if (a === "cutx") { B.cutPick = null; renderLineEd(); drawWave(); return; }
     if (a === "keep2") { const lc = B.lastCut; B.lastCut = null; if (lc) await orderPin(r, from, lc.k + 1); }
     else if (a === "ok") { if (x) orderOk(x); }

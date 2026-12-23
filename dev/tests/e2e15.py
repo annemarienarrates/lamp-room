@@ -81,6 +81,7 @@ async def main():
     await pg.evaluate("(()=>{try{Store.settings.fxPresets={'Very Deep':{armed:[{k:'pitch',p:{semis:-3}}],chain:{}}}; window.__runs=0; const o=LRFx.runList; LRFx.runList=async(...a)=>{window.__runs++; return o(...a);}; return 'ok'}catch(e){return e.stack}})()")
     skip_id = await pg.evaluate("Booth._test.pkMine ? Booth._test.pkForMe().find(q=>q.note==='').id : null")
     await pg.click(f"[data-p='pkskip:{skip_id}']"); await pg.wait_for_timeout(500)
+    await pg.evaluate("document.querySelectorAll('details[data-fold=pksent]').forEach(d=>d.open=true)")   # answered ones are filed under ✓ Sent
     row = await pg.evaluate(f"(document.querySelector('[data-p=\"pkunskip:{skip_id}\"]')||{{}}).closest?.('.co-line')?.innerText||''"); print("not needed row:", row.replace(chr(10)," | "))
     if "not needed" not in row: errs.append("Not needed should mark it, with a way back")
     await pg.click("[data-p^='pkrec:']"); await pg.wait_for_timeout(400)
@@ -105,6 +106,7 @@ async def main():
     # where did it go? "go" jumps to the pickup and selects it; a pickup replaced later says so, with Put in again
     pid = await pg.evaluate("Booth._test.pkMine()[0].id")
     await pg.evaluate("Booth._test.renderSide()"); await pg.wait_for_timeout(300)
+    await pg.evaluate("document.querySelectorAll('details[data-fold=pkdone]').forEach(d=>d.open=true)")   # a pickup that's in is filed under ✓ Done
     row = await pg.evaluate(f"(document.querySelector('[data-p=\"pkgo:{pid}\"]')||{{}}).closest?.('.co-line')?.innerText||''"); print("pickup row:", row.replace("\n"," | "))
     if "in at" not in row: errs.append("a placed pickup should say where it sits, with go")
     await pg.click(f"[data-p='pkgo:{pid}']"); await pg.wait_for_timeout(500)

@@ -364,7 +364,7 @@
       }
       const pack = { v: 2, book: B.book.title, bookId: B.book.id, chapter: ch.title, chapterId: ch.id, reader: who, made: new Date().toISOString(), rate: R, pieces };
       for (const dd of dirs) { const fh = await dd.getFileHandle("lines.json", { create: true }), w = await fh.createWritable(); await w.write(JSON.stringify(pack, null, 1)); await w.close(); }
-      const keep = new Set(["lines.json"].concat(pieces.map(l => l.file)));
+      const keep = new Set(["lines.json"].concat(pieces.map(l => l.file), pieces.map(l => l.file.replace(/\.wav$/, ".peaks2"))));   // each take keeps its waveform
       for (const dd of dirs) {
         const old = [];
         for await (const [name, h] of dd.entries()) {
@@ -431,7 +431,8 @@
       // their file, dropped in after this send, already has these lines: an older send never replaces it
       if (have && have.file && pack.made <= have.file) { got += (have.lines || []).length; continue; }
       const cd = await dir(), stamp = Date.now().toString(36), runs = theirRuns().filter(x => x.r === r), tag = "co-" + r.replace(/[^\w-]+/g, "") + "-" + stamp + "-";
-      const copy = async (from, name) => { const src = await (await d.getFileHandle(from)).getFile(); await src.slice(0, 16).arrayBuffer(); const fh = await cd.getFileHandle(name, { create: true }), w = await fh.createWritable(); await w.write(src); await w.close(); };
+      const copy = async (from, name) => { const src = await (await d.getFileHandle(from)).getFile(); await src.slice(0, 16).arrayBuffer(); const fh = await cd.getFileHandle(name, { create: true }), w = await fh.createWritable(); await w.write(src); await w.close();
+        try { const pk = await (await d.getFileHandle(from.replace(/\.wav$/, ".peaks2"))).getFile(), pw = await (await cd.getFileHandle(name.replace(/\.wav$/, ".peaks2"), { create: true })).createWritable(); await pw.write(pk); await pw.close(); } catch (e) {} };   // and its waveform
       let rec;
       if (pack.pieces) {
         // takes in order: copied in, then laid out over the lines one after another
@@ -657,8 +658,15 @@
         <div class="stu-note">Don't want to wait? Just keep reading, or press Space. Their line keeps its place and what you read lands after it, so you never record over them.</div>
         <div class="stu-note">To fix a line, click it on its track: its pop-up shows which take it is and has the same fixes as the list.</div></div>`;
   }
+  // every open flag in the chapter at once (✂ cut marks and partner slots stay): one Undo puts them back
+  const isFlag = m => !m.cut && !m.slot;
+  function clearFlags() {
+    if (B.rec) return; const n = B.audio.markers.filter(isFlag).length; if (!n) return;
+    if (!confirm("Clear all " + n + " flag" + (n === 1 ? "" : "s") + " in " + B.chap.title + "? ✂ cut marks and partner slots stay. ⌘Z puts them back.")) return;
+    pushUndo(); B.audio.markers = B.audio.markers.filter(m => !isFlag(m)); Store.saveBook(B.book); edited(); renderSide(); renderTransport();
+  }
   function pickupsTabHtml() {
     const open = B.audio.markers.filter(m => !m.done && !m.slot);
-    return myPkHtml() + pickupsAskedHtml() + `<div class="bd-sec"><b>Pickups</b><div class="stu-note">Your flags in this chapter: flub markers (${esc(kl("marker"))}), named markers (${esc(kl("custom"))}), proofing flags and the spots that clipped. Each is a single flag. To re-record, choose its range: <b>select the words in the text ▸ ⚑ Set as pickup range</b>, or drag across the waveform and press <b>⇔</b>. The range shows <b class="pk-t">red</b> on the waveform; drag its edges to fine-tune. <b>Fix</b> re-records exactly that range and the chapter closes up or opens to fit; it asks first if a partner's line is inside it.</div>
+    return myPkHtml() + pickupsAskedHtml() + `<div class="bd-sec"><b>Pickups</b>${B.audio.markers.some(isFlag) ? ` <button class="stu-btn quiet" data-p="pclearall" ${B.rec ? "disabled" : ""} title="Remove every flag in this chapter (✂ cut marks and slots stay)">Clear all flags</button>` : ""}<div class="stu-note">Your flags in this chapter: flub markers (${esc(kl("marker"))}), named markers (${esc(kl("custom"))}), proofing flags and the spots that clipped. Each is a single flag. To re-record, choose its range: <b>select the words in the text ▸ ⚑ Set as pickup range</b>, or drag across the waveform and press <b>⇔</b>. The range shows <b class="pk-t">red</b> on the waveform; drag its edges to fine-tune. <b>Fix</b> re-records exactly that range and the chapter closes up or opens to fit; it asks first if a partner's line is inside it.</div>
         ${open.length ? open.map(m => { const z = pkRange(m); return `<div class="co-line"><span class="n">⚑</span><span><b data-p="pgo:${m.id}" class="lnk" title="Play it in context">▶ ${clock(z ? z.a : m.t)}</b> ${esc(m.note || "Flub")}${z ? ` <span class="pk-t small">range ${clock(z.a)}–${clock(z.b)}</span>` : ""}<br><i>${m.ctx ? "“…" + esc(m.ctx) + "…”" : ""}</i></span><span class="fx-chips">${assembled() ? (pkAsked(m) ? `<span class="stu-note">asked ${esc(pkAsked(m).to)}</span>` : `<button class="stu-btn stu-rec" data-p="pask:${m.id}" ${B.rec ? "disabled" : ""} title="Send this to whoever read it">🔁 Ask ${esc(whoRead(m) || "…")}</button>`) : `<button class="stu-btn" data-p="prange:${m.id}" ${B.rec ? "disabled" : ""} title="Use what you've dragged across on the waveform as this pickup's range">⇔</button>${z ? `<button class="stu-btn" data-p="pnorange:${m.id}" title="Clear the range (the flag stays)">✕ range</button>` : ""}<button class="stu-btn ${z ? "stu-rec" : ""}" data-p="pfix:${m.id}" ${B.rec ? "disabled" : ""} title="${z ? "Re-record exactly the red range" : "Choose the range first (⚑ Set as pickup range in the text, or ⇔)"}">Fix</button>`}<button class="stu-btn" data-p="pdone:${m.id}" title="It's fine: remove the flag">✓</button>${m.proof && m.proof.text ? `<button class="stu-btn" data-p="pign:${m.id}" title="This is right (a name, a word the proofer doesn't know): never flag it again, in any of your books">Always ignore</button>` : ""}</span></div>`; }).join("") : `<div class="stu-note">No open flags. Clean chapter.</div>`}</div>`;
   }

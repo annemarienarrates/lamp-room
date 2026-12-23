@@ -128,6 +128,9 @@
       case "bench": { const ti = B.fxTrack != null ? Math.min(B.fxTrack, B.audio.tracks.length - 1) : B.track; location.hash = "#/calc?bench=" + encodeURIComponent(B.book.id) + "&fx=t" + ti; return; }
       case "pkagain": return putPickupAgain(x);
       case "pkcancel": return cancelPickup(x);
+      case "pkcleardone": return pkClearAll(x, "done");
+      case "pkcancelall": return pkClearAll(x, "waiting");
+      case "pclearall": return clearFlags();
       case "lask": return askPickupPrompt(theirRuns()[+x]);
       case "miss": return markMissing(x);
       case "pgo": return pickupPlay(x);
@@ -455,13 +458,14 @@
     const draw = () => ov.innerHTML = `<div class="card reader" style="max-width:620px"><h2>${ICON.flag} Flags in ${esc(B.chap.title)}</h2>
       ${B.audio.markers.length ? `<table class="ch">${B.audio.markers.map((m, i) => `<tr><td style="width:70px"><b>${clock(m.t)}</b></td><td>${m.note ? "<b>" + esc(m.note) + "</b> · " : ""}<span class="muted">“…${esc(m.ctx || "")}…”</span></td>
         <td style="white-space:nowrap"><button class="btn small" data-go="${i}">Go</button><button class="btn small quiet" data-del="${i}">✕</button></td></tr>`).join("")}</table>` : `<p class="muted">No flags yet. Press M while recording to drop one.</p>`}
-      <div class="row"><div class="spacer"></div><button class="btn primary" data-x>Close</button></div></div>`;
+      <div class="row">${B.audio.markers.some(isFlag) ? `<button class="btn quiet" data-clearall title="Remove every flag (✂ cut marks and partner slots stay)">Clear all flags</button>` : ""}<div class="spacer"></div><button class="btn primary" data-x>Close</button></div></div>`;
     draw(); document.body.appendChild(ov);
     ov.onclick = e => {
       const g = e.target.closest("[data-go]"), d = e.target.closest("[data-del]");
       if (e.target.closest("[data-x]") || e.target === ov) { ov.remove(); renderTransport(); return; }
       if (g) { const t = B.audio.markers[+g.dataset.go].t; ov.remove(); seek(Math.max(0, t - 1)); }
       if (d) { pushUndo(); B.audio.markers.splice(+d.dataset.del, 1); Store.saveBook(B.book); draw(); }
+      if (e.target.closest("[data-clearall]")) { clearFlags(); draw(); }
     };
   }
 

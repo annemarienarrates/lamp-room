@@ -123,13 +123,14 @@
     for (const m of B.audio.markers) { const x = X(m.t); if (x < -8 || x > W + 8) continue;
       if (m.cut) { g.fillStyle = "#b7a1ff"; g.fillRect(x - 0.5, RULER, 1, H - RULER); g.font = "11px system-ui"; g.fillText("✂", x - 5, RULER + 10); continue; }   // your ✂: its own flag
       g.fillStyle = "#e5473b"; g.fillRect(x - 1, RULER, 2, H - RULER); g.beginPath(); g.moveTo(x, RULER); g.lineTo(x + 8, RULER + 4.5); g.lineTo(x, RULER + 9); g.fill(); }
-    const cp = B.cutPick, cx = cp && theirRuns().find(z => z.r === cp.r && z.from === cp.from), cpc = cx && placedClip(cx);
+    const cp = B.cutPick, cpc = cutClip(cp);
     if (cpc) {                                   // ✂ by hand is on: the clip it will cut, the line under the mouse, the cut you set
       const c = B.audio.tracks[cpc.ti].clips[cpc.ci], xa = X(c.at), xb = X(c.at + c.dur), y0 = laneTop(cpc.ti, HS), inC = t => t > c.at + 0.05 && t < c.at + c.dur - 0.05;
       g.fillStyle = "rgba(255,70,70,.14)"; g.fillRect(xa, y0, xb - xa, HS[cpc.ti]); g.strokeStyle = "rgba(255,90,90,.9)"; g.lineWidth = 1.5; g.strokeRect(xa + .5, y0 + .5, xb - xa - 1, HS[cpc.ti] - 1); g.lineWidth = 1;
       if (cp.hover != null) { const hx = X(cp.hover); g.strokeStyle = inC(cp.hover) ? "rgba(255,90,90,.95)" : "rgba(160,160,160,.7)"; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(hx + .5, RULER); g.lineTo(hx + .5, H); g.stroke(); g.setLineDash([]); }
-      g.font = "600 12px system-ui"; const txt = "✂ BY HAND · click where the cut goes · Esc cancels", tw = g.measureText(txt).width + 12;
-      g.fillStyle = "rgba(10,10,10,.85)"; g.fillRect(6, RULER + 4, tw, 20); g.fillStyle = "#ff8a7a"; g.fillText(txt, 12, RULER + 18);
+      const miss = cp.miss && Date.now() - cp.miss < 2000;
+      g.font = "600 12px system-ui"; const txt = miss ? "✂ Click inside the red clip · Esc cancels" : "✂ BY HAND · click where the cut goes · Esc cancels", tw = g.measureText(txt).width + 12;
+      g.fillStyle = miss ? "rgba(140,20,20,.92)" : "rgba(10,10,10,.85)"; g.fillRect(6, RULER + 4, tw, 20); g.fillStyle = miss ? "#fff" : "#ff8a7a"; g.fillText(txt, 12, RULER + 18);
     }
     const ph = head();
     if (ph != null) { const x = X(ph); g.fillStyle = B.rec ? "#ff5a4d" : "#f5ecd6"; g.fillRect(x - 1, 0, 2, H); if (B.rec) { g.shadowColor = "#ff3b57"; g.shadowBlur = 12; g.fillRect(x - 1, 0, 2, H); g.shadowBlur = 0; } }

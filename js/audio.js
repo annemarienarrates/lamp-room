@@ -293,7 +293,15 @@
   // { mm: Int8Array of min,max pairs } for new takes; older takes have { abs: Uint8Array }
   async function loadPeaks(dir, clip) {
     try { const f = await (await dir.getFileHandle(clip.file.replace(/\.wav$/, ".peaks2"))).getFile(); return { mm: new Int8Array(await f.arrayBuffer()) }; } catch (e) {}
-    try { const f = await (await dir.getFileHandle(clip.file.replace(/\.wav$/, ".peaks"))).getFile(); return { abs: new Uint8Array(await f.arrayBuffer()) }; } catch (e) { return null; }
+    try { const f = await (await dir.getFileHandle(clip.file.replace(/\.wav$/, ".peaks"))).getFile(); return { abs: new Uint8Array(await f.arrayBuffer()) }; } catch (e) {}
+    // no waveform file (a take copied in without one): build it from the audio, once, and keep it beside the take
+    try {
+      const f = await (await dir.getFileHandle(clip.file)).getFile(), h = await wavInfo(f); if (h.dataLen > 400e6) return null;
+      const x = await readPCM(f, 0, h.dataLen / (h.bits / 8 * h.ch) / h.rate), spp = Math.round(h.rate / PEAKS_PER_SEC), mm = new Int8Array(2 * Math.floor(x.length / spp));
+      for (let k = 0; k < mm.length / 2; k++) { let mn = 0, mx = 0; for (let i = k * spp, e = i + spp; i < e; i++) { const v = x[i]; if (v < mn) mn = v; if (v > mx) mx = v; } mm[2 * k] = Math.max(-127, Math.round(mn * 127)); mm[2 * k + 1] = Math.min(127, Math.round(mx * 127)); }
+      try { const pw = await (await dir.getFileHandle(clip.file.replace(/\.wav$/, ".peaks2"), { create: true })).createWritable(); await pw.write(mm); await pw.close(); } catch (e) {}
+      return { mm };
+    } catch (e) { return null; }
   }
 
   // mix(dir, audio, trackSet) → render(from, dur): audible tracks, each through its live chain, summed at their volumes.

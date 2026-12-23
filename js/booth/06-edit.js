@@ -20,7 +20,7 @@
   }
   async function togglePlay(restart) {
     if (B.rec) return;
-    if (B.player.playing && !restart) { B.player.stop(); renderTransport(); return; }
+    if (B.player.playing && !restart) { const t = B.player.time; B.player.stop(); if (!B.sel && t != null) B.playhead = t; renderTransport(); drawWave(); return; }   // stops right where it is
     const L = len(); if (!L) return;
     let from = B.sel ? B.sel.a : B.playhead != null ? B.playhead : Math.max(0, L - 10);
     if (from >= L - 0.1) from = Math.max(0, L - 10);
