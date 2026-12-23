@@ -80,7 +80,8 @@
     el.innerHTML = head + `<div class="le-row">${b("hear", "▶ Play", "Hear it in place, from just before to just after")}
       ${ordered ? b("more", "+ take", "This line takes one more take; the rest follow on") + b("fewer", "− take", "This line gives a take back to the lines after it") + b("split", "Split", "Cut the take at its longest pause (two takes stuck together)") + b("hand", "✂ by hand", "Cut the take where you click: you see the line before you cut") + b("skip", "Skip take", "Leave this take out (a flub); the next one moves up") + b("empty", "Empty", "Not recorded: leave it empty (mark it as a pickup); the takes move up") + b("which", "👂 Which line?", "Listen to the take and put it on the line it matches; the rest follow on") + b("pin", pinned ? "📌 Pinned" : "📌 Pin", "This take is right here: later fixes won't move it") + b("ok", isOk(rec, l) ? "✓ Checked" : "✓ Good", "It's good: off the To look at list (until its take changes)") +
         `<select class="stu-in" data-le-pin="1" ${dis} title="This take is another line: everything after follows on from there"><option value="">This take is…</option>${near.slice(Math.max(0, at - 6), at + 7).map(z => `<option value="${z.from}">${z.from === x.from ? "• this line: " : ""}${esc(qt(short(z.text, 6)))}</option>`).join("")}</select>` : ""}</div>
-      <div class="le-row"><span class="stu-note">The wrong line here?</span><select class="stu-in" data-le-put="1" ${dis} title="Put that line here instead: its take goes where this clip sits, and this line comes out (⤓ Place it where it belongs)"><option value="">Put here instead…</option>${theirRuns().filter(z => z.r === x.r).map((z, i, all) => ({ z, i, at: all.findIndex(w => w.from === x.from) })).filter(o => Math.abs(o.i - o.at) <= 6 && o.z.from !== x.from && lineFor(o.z)).map(o => `<option value="${o.z.from}">${esc(qt(short(o.z.text, 6)))}</option>`).join("")}</select>${b("out", "↩ Take out", "Take this line out: the gap closes where nothing else plays")}</div>
+      <div class="le-row"><span class="stu-note">The wrong line here?</span><select class="stu-in" data-le-put="1" ${dis} title="Put that line here instead: its take goes where this clip sits, and this line comes out (⤓ Place it where it belongs)"><option value="">Put here instead…</option>${theirRuns().filter(z => z.r === x.r).map((z, i, all) => ({ z, i, at: all.findIndex(w => w.from === x.from) })).filter(o => Math.abs(o.i - o.at) <= 6 && o.z.from !== x.from && lineFor(o.z)).map(o => `<option value="${o.z.from}">${esc(qt(short(o.z.text, 6)))}</option>`).join("")}</select>${b("out", "↩ Take out", "Take this line out: the gap closes where nothing else plays")}${b("skip1", "⤵ Skip this spot", "A C pressed by accident put this line here: clear this spot and move this line and the ones after it down one spot each")}</div>
+      ${B.skipAsk === c ? `<div class="le-row le-cut"><b>⤵ Skip this spot:</b> move this line and the ones after it down one spot, ${b("skipend", "to the end of the chapter", "Every line after this moves down one spot; the last one comes out, to ⤓ Place")}${b("skippick", "up to a clip I click", "Only up to a clip you click (the lines after it are already right): that clip's line comes out")}${b("skipx", "Cancel", "Leave it")}</div>` : ""}
       ${justCut ? `<div class="le-row le-cut">✂ Cut at your line: this line kept the part before it, and the part after went to the next line. ${b("keep2", "Keep the part after instead", "This line takes the part after the cut; the part before is left out, and the rest follow on")}</div>` : ""}
       ${ordered ? `<div class="stu-note">Each fix re-flows the takes after it. ⌘Z undoes it.</div>` : `<div class="stu-note">Not from a ✂-cut send, so only ▶ Play here. Delete takes it out.</div>`}`;
   }
@@ -99,6 +100,10 @@
     if (a === "hand") { if (x) cutByHand(x, c); renderLineEd(); drawWave(); return; }
     if (a === "cutx") { B.cutPick = null; renderLineEd(); drawWave(); return; }
     if (a === "keep2") { const lc = B.lastCut; B.lastCut = null; if (lc) await orderPin(r, from, lc.k + 1); }
+    else if (a === "skip1") { B.skipAsk = c; renderLineEd(); return; }
+    else if (a === "skipx") { B.skipAsk = null; B.skipPick = null; renderLineEd(); drawWave(); return; }
+    else if (a === "skipend") { B.skipAsk = null; skipSpot(c); return; }
+    else if (a === "skippick") { B.skipAsk = null; B.skipPick = { clip: c, r: c.line.r }; notice("⤵ Click the last clip to move down (its line comes out). Esc cancels."); drawWave(); return; }
     else if (a === "ok") { if (x) orderOk(x); }
     else if (a === "out") { const s2 = selLine(); if (s2) deleteTake(s2.ti, s2.ci); return; }
     else if (a === "pin") { const l = x && lineFor(x); if (l && l.pieces) await orderPin(r, from, l.pieces[0] - 1); }
@@ -246,7 +251,7 @@
       case "prevFlag": return jumpFlag(-1);
       case "nextFlag": return jumpFlag(1);
       case "tools": B.side = B.side === "tools" ? null : "tools"; return renderSide();
-      case "escape": B.cutPick = null; B.player.stop(); stopPreview(); B.sel = null; B.selTake = null; hidePartPop(); renderEditBar(); renderTransport(); return;
+      case "escape": B.cutPick = null; B.skipPick = null; B.skipAsk = null; B.player.stop(); stopPreview(); B.sel = null; B.selTake = null; hidePartPop(); renderEditBar(); renderTransport(); return;
     }
   }
   function textZoom(d) {

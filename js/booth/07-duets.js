@@ -192,6 +192,28 @@
     }
     t = await spliceAt(x, l, t, true); B.playhead = t + l.dur + 0.3; edited(); renderSide();
   }
+  // Skip this spot: a C pressed by accident dropped a line where none belongs, so each line after it sits one spot early.
+  // This spot is cleared (its gap closes where nothing else plays) and this line and the ones after it each move down into
+  // the next spot, sized to fit, up to the end of the chapter or a clip you pick. The last of them has no spot left (the
+  // C where it belonged had nothing to drop, so the spot was never kept): it comes out, to ⤓ Place. Pickups stay put.
+  function skipSpot(c, upTo) {
+    if (!c || !c.line || B.rec || B.busy) return;
+    const r = c.line.r, isPk = z => z.pk || /^pk-/.test(z.file || "");
+    const all = []; B.audio.tracks.forEach((t, ti) => t.clips.forEach(z => { if (z.line && z.line.r === r && !isPk(z) && z.at >= c.at - 1e-3) all.push({ ti, z }); }));
+    all.sort((a, b) => a.z.at - b.z.at);
+    let chain = all; if (upTo) { const k = all.findIndex(o => o.z === upTo); if (k < 1) { toast("Pick one of their clips after this one."); return; } chain = all.slice(0, k + 1); }
+    if (chain.length < 2) { toast("There's no spot after this one to move into."); return; }
+    pushUndo();
+    const lines = chain.map(o => o.z.line.from), out = theirRuns().find(z => z.r === r && z.from === lines[lines.length - 1]);
+    for (let i = chain.length - 1; i >= 1; i--) {                 // latest first, so a resize never moves an earlier one
+      const { ti, z } = chain[i], ci = B.audio.tracks[ti].clips.indexOf(z), x = theirRuns().find(q => q.r === r && q.from === lines[i - 1]), l = x && lineFor(x);
+      if (ci < 0) continue; z.line = { r, from: lines[i - 1] }; if (l) swapClip(ti, ci, l);
+    }
+    const first = chain[0], fi = B.audio.tracks[first.ti].clips.indexOf(first.z);
+    if (fi >= 0) { B.audio.tracks[first.ti].clips.splice(fi, 1); const shared = B.audio.tracks.some((_, k) => T().extract(B.audio, k, first.z.at, first.z.at + first.z.dur).length); if (!shared) T().deleteRange(B.audio, first.z.at, first.z.at + first.z.dur); }
+    B.selTake = null; B.skipPick = null; edited(); renderSide(); renderEditBar(); renderTransport();
+    notice("⤵ Moved " + (chain.length - 1) + " line" + (chain.length === 2 ? "" : "s") + " down one spot." + (out ? " “" + short(out.text, 8) + "” is out: click where it goes and ⤓ Place it." : "") + " ⌘Z puts it all back.");
+  }
   // Put here instead: the clip you clicked is the wrong line. The right line's take goes where it sits (what follows moves to
   // fit its length); if that line was in somewhere else, it comes out of there (the gap closes where nothing else plays).
   // The line that was here is left out, to ⤓ Place where it belongs.

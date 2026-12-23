@@ -132,6 +132,7 @@
       g.font = "600 12px system-ui"; const txt = miss ? "✂ " + (cp.msg || "Click inside the red clip") + " · Esc cancels" : "✂ BY HAND · click where the cut goes · Esc cancels", tw = g.measureText(txt).width + 12;
       g.fillStyle = miss ? "rgba(140,20,20,.92)" : "rgba(10,10,10,.85)"; g.fillRect(6, RULER + 4, tw, 20); g.fillStyle = miss ? "#fff" : "#ff8a7a"; g.fillText(txt, 12, RULER + 18);
     }
+    if (B.skipPick) { g.font = "600 12px system-ui"; const txt = "⤵ SKIP THIS SPOT · click the last clip to move down · Esc cancels", tw = g.measureText(txt).width + 12; g.fillStyle = "rgba(10,10,10,.85)"; g.fillRect(6, RULER + 4, tw, 20); g.fillStyle = "#ffcf6b"; g.fillText(txt, 12, RULER + 18); }
     const ph = head();
     if (ph != null) { const x = X(ph); g.fillStyle = B.rec ? "#ff5a4d" : "#f5ecd6"; g.fillRect(x - 1, 0, 2, H); if (B.rec) { g.shadowColor = "#ff3b57"; g.shadowBlur = 12; g.fillRect(x - 1, 0, 2, H); g.shadowBlur = 0; } }
   }
@@ -172,6 +173,11 @@
     cv.onpointerdown = e => {
       if (!B || B.rec) return;
       if (B.cutPick) { cutAim(pos(e).t); return; }          // ✂ by hand: this click is where the take is cut
+      if (B.skipPick) {                                      // ⤵ Skip this spot, up to a clip: this click picks that clip
+        const p = pos(e), sp = B.skipPick, tr = B.audio.tracks[p.ti], hit = tr && tr.clips.find(z => z.line && z.line.r === sp.r && p.t >= z.at && p.t <= z.at + z.dur);
+        if (!hit) { toast("Click one of their clips after this one (Esc cancels)."); return; }
+        skipSpot(sp.clip, hit); return;
+      }
       const p = pos(e), ci = T().clipAt(B.audio, p.ti, p.t), inStrip = p.ly < 16, h = hitTest(e);
       cv.setPointerCapture(e.pointerId);
       if (h && h.kind === "mk") { if (e.button === 2) return; pushUndo(); B.dragging = Object.assign(h, { x0: e.clientX, moved: false }); return; }

@@ -120,6 +120,16 @@ async def main():
       const n=clip(R[4]); return [at, n ? n.at : null, !!clip(R[10])]; })()""")
     print("put here instead (was at, line 5 now at, line 11 still in):", ph)
     check(ph[1] is not None and abs(ph[1] - ph[0]) < 0.01 and not ph[2], "Put here instead: the right line goes where the wrong one sat, and the wrong one comes out")
+    # 10. ⤵ Skip this spot: an accidental C put line 2 at 25 s, so lines 3–9 sit one spot early (30…90; 100 never kept)
+    sk = await pg.evaluate("""(()=>{ const R=Booth._test.theirRuns(), mine=()=>Booth.state.audio.tracks.flatMap(t=>t.clips).filter(c=>c.line&&c.line.r==='Jack'&&!(c.pk||/^pk-/.test(c.file)));
+      mine().forEach(c=>{ Booth.state.audio.tracks.forEach(t=>{ const i=t.clips.indexOf(c); if (i>=0) t.clips.splice(i,1); }); });
+      Booth.state.playhead=225; Booth._test.placeHere(R[1]); for (let k=2;k<=8;k++) { Booth.state.playhead=230+10*(k-2); Booth._test.placeHere(R[k]); }
+      const at=()=>mine().sort((a,b)=>a.at-b.at).map(c=>[+c.at.toFixed(1), R.findIndex(x=>x.from===c.line.from)+1]);
+      const before=at(), c25=mine().find(c=>Math.abs(c.at-225)<0.01); Booth._test.skipSpot(c25); const end=at(); Booth._test.undo(); window._afterUndo=at();
+      const c25b=mine().find(c=>Math.abs(c.at-225)<0.01), c60=mine().find(c=>Math.abs(c.at-260)<0.01); Booth._test.skipSpot(c25b, c60); return [before, end, at()]; })()""")
+    print("before:", sk[0]); print("to the end:", sk[1]); print("after undo:", await pg.evaluate("window._afterUndo")); print("up to 260 s:", sk[2])
+    check([l for _, l in sk[1]] == [2,3,4,5,6,7] and len(sk[1]) == 6, "Skip this spot, to the end: the accidental spot is cleared, each line moves down one spot, the last one comes out")
+    check([l for _, l in sk[2]] == [2,3,4,5,7,8], "Skip this spot, up to a clip: only up to that clip; the lines after it stay where they were")
     # 9. dropping a cast member's file over their Lamp Room send asks first (and says no: nothing changes)
     before = await pg.evaluate("JSON.stringify(Booth._test.duetData().Jack.pieces.length)")
     await pg.evaluate("(async()=>{ const R=48000, x=new Float32Array(R*3); for(let i=R;i<2*R;i++) x[i]=0.3*Math.sin(i/9); await Booth._test.castDrop('Jack', new File([LRBench.wav({ch:[x],rate:R,bits:16})], 'x.wav', {type:'audio/wav'}), false); })()"); await pg.wait_for_timeout(800)
