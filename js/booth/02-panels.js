@@ -102,7 +102,7 @@
       case "lplay": { const l = lineFor(theirRuns()[+x]); if (l) toggleAud("l:" + x, () => playLine(l, null, "l:" + x)); return; }
       case "ofix": return orderFix(x, +y, z0);
       case "ofixclear": return orderClear(x);
-      case "opin": B.which = null; return orderPin(x, +y, +z0);
+      case "opin": { const w = B.which; B.which = null; return w && w.clip && w.k === +z0 ? labelAs(x, +y, w.clip) : labelTake(x, +z0, +y); }
       case "owhichx": B.which = null; return renderSide();
       case "lhere": return placeHere(theirRuns()[+x]);
       case "lcut": return cutByHand(theirRuns()[+x]);
@@ -148,7 +148,7 @@
     if (t.dataset.tab != null) { if (t.value === "__more") B.allTabs = true; else if (t.value === "__fewer") B.allTabs = false; else B.tab = t.value; renderSide(); t.blur(); return; }
     if (t.dataset.duet) { setDuetOpt(t.dataset.duet, t.checked); renderSide(); return; }
     if (t.dataset.ofix) { const [r, f] = t.dataset.ofix.split(":"); if (t.value) orderFix(r, +f, t.value); return; }
-    if (t.dataset.opin) { const [r, k] = t.dataset.opin.split(":"); if (t.value) orderPin(r, +t.value, +k); return; }
+    if (t.dataset.opin) { const [r, k, f] = t.dataset.opin.split(":"); if (t.value) labelTake(r, +t.value, +k, f !== undefined && f !== "" ? +f : null); return; }
     if (t.dataset.p2 === "ocorr") { B.book.corrections = t.checked; Store.saveBook(B.book, true); renderSide(); return; }
     if (t.dataset.p2 === "omatch") { Store.lsSet("lr-matchlvl", t.checked ? "1" : "0"); return; }
     if (t.dataset.dv) { const k = t.dataset.dv, d = Store.settings.duet = Object.assign({}, Store.settings.duet || {}); d[k] = k === "clean" ? t.checked : k === "vol" ? (+t.value || 0) / 100 : Math.max(0.3, +t.value || 0.8); Store.saveSettings(); if (k !== "vol" || e.type === "change") renderSide(); return; }

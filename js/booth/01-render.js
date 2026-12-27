@@ -76,6 +76,7 @@
     const near = ordered ? orderRuns(B.chap, x.r) : [], at = near.findIndex(z => z.from === x.from), pinned = ordered && rec.fix && rec.fix.pin && rec.fix.pin[x.from] === l.pieces[0] - 1;
     const head = `<div class="le-h"><b>${esc(nm(x.r))}'s line</b> <i>${esc(qt(short(x.text, 12)))}</i> <span class="stu-note">${clock(c.at)} · ${c.dur.toFixed(2)} s${ti.label ? " · " + ti.label : ""}${pinned ? " · 📌" : ""}</span><button class="le-x" data-le="close" aria-label="Close">×</button></div>
       ${fxRow}
+      ${lockHtml(c, x, rec, l, b)}
       ${ordered && ti.dup ? `<div class="stu-note warn-note">⚠ Same take as “${esc(short(ti.dup.text, 10))}”: one of them has the wrong take.</div>` : ""}
       ${ordered ? (ti.other ? `<div class="stu-note warn-note">⚠ Their word timing says this take may be “${esc(short(ti.other.text, 10))}”.</div>` : `<div class="stu-note">✓ Their word timing agrees: this take is this line.</div>`) : (c.pk || /^pk-/.test(c.file || "") ? `<div class="stu-note">A pickup.</div>` : "")}`;
     if (cp && cp.r === x.r && cp.from === x.from) {
@@ -84,14 +85,29 @@
     }
     const lc = B.lastCut, justCut = ordered && lc && lc.r === x.r && lc.from === x.from && l.pieces[0] - 1 === lc.k;
     el.innerHTML = head + `<div class="le-row">${b("hear", "▶ Play", "Hear it in place, from just before to just after")}
-      ${ordered ? b("more", "+ take", "This line takes one more take; the rest follow on") + b("fewer", "− take", "This line gives a take back to the lines after it") + b("split", "Split", "Cut the take at its longest pause (two takes stuck together)") + b("hand", "✂ by hand", "Cut the take where you click: you see the line before you cut") + b("skip", "Skip take", "Leave this take out (a flub); the next one moves up") + b("empty", "Empty", "Not recorded: leave it empty (mark it as a pickup); the takes move up") + b("which", "👂 Which line?", "Listen to the take and put it on the line it matches; the rest follow on") + b("pin", pinned ? "📌 Pinned" : "📌 Pin", "This take is right here: later fixes won't move it") + b("ok", isOk(rec, l) ? "✓ Checked" : "✓ Good", "It's good: off the To look at list (until its take changes)") +
-        `<select class="stu-in" data-le-pin="1" ${dis} title="This take is another line: everything after follows on from there"><option value="">This take is…</option>${near.slice(Math.max(0, at - 6), at + 7).map(z => `<option value="${z.from}">${z.from === x.from ? "• this line: " : ""}${esc(qt(short(z.text, 6)))}</option>`).join("")}</select>` : ""}</div>
+      ${ordered ? b("more", "+ take", "This line takes one more take; the rest follow on") + b("fewer", "− take", "This line gives a take back to the lines after it") + b("split", "Split", "Cut the take at its longest pause (two takes stuck together)") + b("hand", "✂ by hand", "Cut the take where you click: you see the line before you cut") + b("skip", "Skip take", "Leave this take out (a flub); the next one moves up") + b("empty", "Empty", "Not recorded: leave it empty (mark it as a pickup); the takes move up") + b("which", "👂 Which line?", "Listen to the take and label this clip with the line it matches (nothing else changes)") + b("pin", pinned ? "📌 Pinned" : "📌 Pin", "This take is right here: later fixes won't move it") + (isOk(rec, l) ? "" : b("ok", "✓ Good", "It's good: off the To look at list, and locked (until you unlock it)")) +
+        `<select class="stu-in" data-le-pin="1" ${dis} title="This clip is another line: only its label changes (↪ Line up the rest then re-flows the clips after it)"><option value="">This take is…</option>${near.slice(Math.max(0, at - 6), at + 7).map(z => `<option value="${z.from}">${z.from === x.from ? "• this line: " : ""}${esc(qt(short(z.text, 6)))}</option>`).join("")}</select>` : ""}</div>
       <div class="le-row"><span class="stu-note">The wrong line here?</span><select class="stu-in" data-le-put="1" ${dis} title="Put that line here instead: its take goes where this clip sits, and this line comes out (⤓ Place it where it belongs)"><option value="">Put here instead…</option>${theirRuns().filter(z => z.r === x.r).map((z, i, all) => ({ z, i, at: all.findIndex(w => w.from === x.from) })).filter(o => Math.abs(o.i - o.at) <= 6 && o.z.from !== x.from && lineFor(o.z)).map(o => `<option value="${o.z.from}">${esc(qt(short(o.z.text, 6)))}</option>`).join("")}</select>${b("out", "↩ Take out", "Take this line out: the gap closes where nothing else plays")}${b("skip1", "⤵ Skip this spot", "A C pressed by accident put this line here: clear this spot and move this line and the ones after it down one spot each")}</div>
       ${B.skipAsk === c ? `<div class="le-row le-cut"><b>⤵ Skip this spot:</b> move this line and the ones after it down one spot, ${b("skipend", "to the end of the chapter", "Every line after this moves down one spot; the last one comes out, to ⤓ Place")}${b("skippick", "up to a clip I click", "Only up to a clip you click (the lines after it are already right): that clip's line comes out")}${b("skipx", "Cancel", "Leave it")}</div>` : ""}
       ${justCut ? `<div class="le-row le-cut">✂ Cut at your line: this line kept the part before it, and the part after went to the next line. ${b("keep2", "Keep the part after instead", "This line takes the part after the cut; the part before is left out, and the rest follow on")}</div>` : ""}
-      ${ordered ? `<div class="stu-note">Each fix re-flows the takes after it. ⌘Z undoes it.</div>` : `<div class="stu-note">Not from a ✂-cut send, so only ▶ Play here. Delete takes it out.</div>`}`;
+      ${ordered ? `<div class="stu-note">Each fix works from this clip on: nothing before it moves. ⌘Z undoes it.</div>` : `<div class="stu-note">Not from a ✂-cut send, so only ▶ Play here. Delete takes it out.</div>`}`;
+  }
+  // a clip's lock: ✓ Good (until you unlock it), or before your last fix; a line in twice; a clip just labelled
+  function lockHtml(c, x, rec, l, b) {
+    const fix = rec && rec.fix, out = [], r = x.r;
+    if (isOk(rec, l)) out.push(`<div class="le-row"><span class="stu-note">🔒 ✓ Good: locked. Fixes elsewhere never change it.</span>${b("ok", "🔓 Unlock", "Take the ✓ off, so fixes before it can re-flow it again")}</div>`);
+    else if (fix && fix.lockAt != null && c.at < fix.lockAt - 0.01) out.push(`<div class="stu-note">🔒 Before your last fix (${clock(fix.lockAt)}): locked. A fix you make on this clip still works on it.</div>`);
+    const twin = B.audio.tracks.flatMap(t => t.clips).find(z => z !== c && z.line && z.line.r === r && z.line.from === x.from);
+    if (twin) out.push(`<div class="stu-note warn-note">⚠ This line is in twice: its other clip is at ${clock(twin.at)}. One of them is the wrong line.</div>`);
+    const ll = B.lastLabel; if (ll && ll.clip === c) out.push(`<div class="le-row le-cut">🏷 Labelled. ${b("rest", "↪ Line up the rest from here", "The takes after this one go to the lines after it, from this clip on; nothing before it moves")}</div>`);
+    return out.join("");
   }
   // after a fix the pop-up stays on the same line (its clip may have been swapped)
+  // the pop-up stays on this very clip (a line can be in twice)
+  function selectClip(c) {
+    for (let ti = 0; ti < B.audio.tracks.length; ti++) { const ci = B.audio.tracks[ti].clips.indexOf(c); if (ci >= 0) { B.selTake = { ti, ci }; renderEditBar(); renderTransport(); return true; } }
+    return false;
+  }
   function reselectLine(r, from) {
     for (let ti = 0; ti < B.audio.tracks.length; ti++) { const ci = B.audio.tracks[ti].clips.findIndex(z => z.line && z.line.r === r && z.line.from === from); if (ci >= 0) { B.selTake = { ti, ci }; break; } }
     renderEditBar(); renderTransport();
@@ -103,26 +119,28 @@
     if (!s.c.line) { if (a === "close") { B.selTake = null; renderEditBar(); renderTransport(); } return; }
     const { c } = s, r = c.line.r, from = c.line.from, x = theirRuns().find(z => z.r === r && z.from === from);
     if (a !== "keep2") B.lastCut = null;
+    if (a === "rest") { const ll = B.lastLabel; if (ll && ll.clip === c) { await lineUpRest(r, from, c); selectClip(c); } return; }
+    if (a !== "close") B.lastLabel = null;
     if (a === "close") { B.cutPick = null; B.selTake = null; renderEditBar(); renderTransport(); return; }
     if (a === "hear") { B.sel = { a: Math.max(0, c.at - 1.5), b: Math.min(len(), c.at + c.dur + 1.5) }; await togglePlay(true); B.sel = null; return; }
     if (a === "hand") { if (x) cutByHand(x, c); renderLineEd(); drawWave(); return; }
     if (a === "cutx") { B.cutPick = null; renderLineEd(); drawWave(); return; }
-    if (a === "keep2") { const lc = B.lastCut; B.lastCut = null; if (lc) await orderPin(r, from, lc.k + 1); }
+    if (a === "keep2") { const lc = B.lastCut; B.lastCut = null; if (lc) await orderPin(r, from, lc.k + 1, { src: c }); }
     else if (a === "skip1") { B.skipAsk = c; renderLineEd(); return; }
     else if (a === "skipx") { B.skipAsk = null; B.skipPick = null; renderLineEd(); drawWave(); return; }
     else if (a === "skipend") { B.skipAsk = null; skipSpot(c); return; }
     else if (a === "skippick") { B.skipAsk = null; B.skipPick = { clip: c, r: c.line.r }; notice("⤵ Click the last clip to move down (its line comes out). Esc cancels."); drawWave(); return; }
     else if (a === "ok") { if (x) orderOk(x); }
     else if (a === "out") { const s2 = selLine(); if (s2) deleteTake(s2.ti, s2.ci); return; }
-    else if (a === "pin") { const l = x && lineFor(x); if (l && l.pieces) await orderPin(r, from, l.pieces[0] - 1); }
-    else if (["more", "fewer", "split", "skip", "empty", "which"].includes(a)) await orderFix(r, from, a);
+    else if (a === "pin") { const l = x && lineFor(x); if (l && l.pieces) await orderPin(r, from, l.pieces[0] - 1, { src: c }); }
+    else if (a === "which") { await orderFix(r, from, a, c); if (selectClip(c)) return; }
+    else if (["more", "fewer", "split", "skip", "empty"].includes(a)) await orderFix(r, from, a, c);
     reselectLine(r, from);
   }
   async function lineEdChange(e) {
     const t = e.target; if (t.dataset.lePut && t.value) { const s = selLine(); if (s) putHere(s.c, +t.value); return; }
     if (!t.dataset.lePin || !t.value) return; const s = selLine(); if (!s) return;
-    const r = s.c.line.r, x = theirRuns().find(z => z.r === r && z.from === s.c.line.from), l = x && lineFor(x); if (!l || !l.pieces) return;
-    const to = +t.value; await orderPin(r, to, l.pieces[0] - 1); reselectLine(r, to);
+    const c = s.c, to = +t.value; await labelAs(c.line.r, to, c); selectClip(c);
   }
   function layout() {
     const eb = $("#booth-editbar"), sb = $("#stats-bar"), dk = $("#booth-dock"); if (!eb || !dk) return;

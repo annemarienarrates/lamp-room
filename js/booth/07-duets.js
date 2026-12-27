@@ -188,7 +188,8 @@
     if (p) {
       const c = B.audio.tracks[p.ti].clips[p.ci]; B.audio.tracks[p.ti].clips.splice(p.ci, 1);
       const shared = B.audio.tracks.some((_, k) => T().extract(B.audio, k, c.at, c.at + c.dur).length);
-      if (!shared) { T().deleteRange(B.audio, c.at, c.at + c.dur); if (t >= c.at + c.dur) t -= c.dur; else if (t > c.at) t = c.at; }
+      if (c.at + c.dur <= t + 0.01) gapFlag(c, x);          // before where it goes: its gap stays (closing it would slide your work)
+      else if (!shared) { T().deleteRange(B.audio, c.at, c.at + c.dur); if (t > c.at) t = c.at; }
     }
     t = await spliceAt(x, l, t, true); B.playhead = t + l.dur + 0.3; edited(); renderSide();
   }
@@ -226,7 +227,8 @@
     if (other && other !== c) {
       B.audio.tracks[py.ti].clips.splice(py.ci, 1);
       const shared = B.audio.tracks.some((_, k) => T().extract(B.audio, k, other.at, other.at + other.dur).length);
-      if (!shared) T().deleteRange(B.audio, other.at, other.at + other.dur);
+      if (other.at < c.at) gapFlag(other, y);              // before this spot: its gap stays, flagged
+      else if (!shared) T().deleteRange(B.audio, other.at, other.at + other.dur);
     }
     let ti = -1, ci = -1; B.audio.tracks.forEach((t, k) => { const i = t.clips.indexOf(c); if (i >= 0) { ti = k; ci = i; } });
     if (ti < 0) return;
@@ -234,6 +236,11 @@
     B.selTake = { ti, ci: B.audio.tracks[ti].clips.findIndex(z => z.line && z.line.r === r && z.line.from === to) };
     edited(); renderSide(); renderEditBar(); renderTransport();
     notice("“" + short(y.text, 8) + "” is in here now" + (was ? "; “" + short(was.text, 6) + "” is out, to ⤓ Place where it belongs" : "") + ". ⌘Z puts it back.");
+  }
+  // a line taken out from before where you're working leaves its silence, with a flag to close it yourself
+  function gapFlag(c, x) {
+    B.audio.markers.push({ id: Prep.uid(), t: c.at, w: x ? x.from : 0, ctx: x ? short(x.text, 8) : "", note: "Gap: " + (x ? "“" + short(x.text, 6) + "”" : "a line") + " moved out of here (" + c.dur.toFixed(1) + " s). Close it if nothing belongs here.", done: false });
+    B.audio.markers.sort((a, b) => a.t - b.t);
   }
   // 📍: the line's take at the playhead, on their track. Nothing else moves: its old place is left as it was, without it.
   function placeHere(x) {
@@ -273,7 +280,7 @@
   }
   async function missingLive(x, t) {
     const rec = duetData()[x.r];
-    if (rec && rec.pieces) { freezeBefore(x.r, rec, x.from); fixOf(rec).u[x.from] = 0; await buildLines(x.r, B.chap, rec); }
+    if (rec && rec.pieces) { lockBefore(x.r, rec, x.from, null); fixOf(rec).u[x.from] = 0; await buildLines(x.r, B.chap, rec); }
     liveSlot(x, t);
     await askPickup(x, "Missing from your recording");
     duetBanner("MISSING → PICKUP", qt(short(x.text, 8)) + " · the next takes move up", 1.8, true);
@@ -488,8 +495,9 @@
         catch (e) { (B.look = B.look || {})[r] = { ci: B.ci, text: "their send is there, but its recordings can't all be read yet (Drive still downloading them?): it's tried again next time" }; continue; }
         // the same takes sent again (same count and lengths): the fixes and pins made on them still hold
         const same = have && have.fix && have.pieces && have.pieces.length === pieces.length && have.pieces.every((q, k) => Math.abs(q.dur - pieces[k].dur) < 0.05);
-        rec = await buildLines(r, B.chap, { made: pack.made, got: new Date().toISOString(), pieces, fix: same ? have.fix : undefined, lines: ((have && have.lines) || []).filter(l => l.pk) });   // pickups that came in stay
-        if (have && have.fix && !same) rec.fixCleared = true;
+        const kept = !same && have && have.fix && have.pieces ? fixUpTo(r, have, pieces) : null;
+        rec = await buildLines(r, B.chap, { made: pack.made, got: new Date().toISOString(), pieces, fix: same ? have.fix : kept ? kept.fix : undefined, lines: ((have && have.lines) || []).filter(l => l.pk) });   // pickups that came in stay
+        if (have && have.fix && !same) rec.fixCleared = kept ? kept.n : true;
       } else {
         // an old-style send (one file per line), until they send again
         const lines = [];
@@ -516,6 +524,20 @@
     return got;
   }
 
+  // a re-send whose takes changed part way through: the fixes on the lines before the first changed take still hold
+  function fixUpTo(r, have, pieces) {
+    let n = 0; while (n < have.pieces.length && n < pieces.length && Math.abs(have.pieces[n].dur - pieces[n].dur) < 0.05) n++;
+    if (!n) return null;
+    const fx = have.fix, runs = orderRuns(B.chap, r), inside = f => { const l = (have.lines || []).find(z => z.from === +f); return l && l.pieces && l.pieces.every(p => p <= n); };
+    let last = -1; runs.forEach((x, i) => { if (inside(x.from)) last = i; });
+    if (last < 0) return null;
+    const upto = new Set(runs.slice(0, last + 1).map(x => String(x.from))), out = { u: {}, skip: (fx.skip || []).filter(k => k < n), pin: {}, keep: {}, ok: {} };
+    for (const f in fx.u || {}) if (upto.has(f)) out.u[f] = fx.u[f];
+    for (const f in fx.pin || {}) if (upto.has(f) && fx.pin[f] < n) out.pin[f] = fx.pin[f];
+    for (const f in fx.keep || {}) if (upto.has(f) && fx.keep[f].every(k => k < n)) out.keep[f] = fx.keep[f];
+    for (const f in fx.ok || {}) if (upto.has(f) && inside(f)) out.ok[f] = fx.ok[f];
+    return { fix: out, n };
+  }
   // placed lines whose newest version (from a re-send) isn't the one in the chapter
   // a send you've already swapped in (or chosen to keep yours over) stays quiet until a newer one arrives
   function recutOf(r) {
@@ -559,7 +581,7 @@
     }
     if (!fromFile) {
       if (!bulk && !confirm("Take all of " + nm(r) + "'s clips out of this chapter and splice the new cuts in afresh? Any moves or fixes you made to their clips go; Undo brings them back.")) return;
-      pushUndo(); if (d.next) { duetData()[r] = d.next; if (d.next.fixCleared) { delete d.next.fixCleared; toast("📌 " + nm(r) + "'s takes changed (new ✂ marks), so the fixes and pins in " + B.chap.title + " were cleared. Check the order again in Collaborate."); } }
+      pushUndo(); if (d.next) { duetData()[r] = d.next; if (d.next.fixCleared) { const n = d.next.fixCleared; delete d.next.fixCleared; toast(n === true ? "📌 " + nm(r) + "'s takes changed from the first one (new ✂ marks), so the fixes and pins in " + B.chap.title + " were cleared. Check the order again in Collaborate." : "📌 " + nm(r) + "'s takes changed from take " + (n + 1) + " on: the fixes before it still hold; check the order from there in Collaborate."); } }
     }
     // each line's old clip(s), latest line first, so taking one out and putting the new cut in never moves an earlier one
     const byLine = new Map(); B.audio.tracks.forEach((t, ti) => t.clips.forEach(c => { if (c.line && c.line.r === r) { const k = c.line.from; if (!byLine.has(k)) byLine.set(k, []); byLine.get(k).push({ ti, c }); } }));

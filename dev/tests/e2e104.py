@@ -61,7 +61,7 @@ async def main():
     print("line 3's part after cutting its second clip 0.3 s in:", cut)
     check(abs(cut - 0.3) < 0.02, "✂ by hand cuts the clip you clicked (its second clip), right where you clicked")
     # a click outside the clip cuts nothing, and says so on the waveform
-    await pg.evaluate("Booth._test.cutByHand(" + R3 + ")"); await pg.evaluate("Booth._test.cutAim(1)"); await pg.wait_for_timeout(200)
+    await pg.evaluate("(()=>{ const x=" + R3 + "; let c=null; Booth.state.audio.tracks.forEach(t=>t.clips.forEach(z=>{ if (z.line&&z.line.from===x.from&&z.at>60) c=z; })); Booth._test.cutByHand(x, c); })()"); await pg.evaluate("Booth._test.cutAim(1)"); await pg.wait_for_timeout(200)
     miss = await pg.evaluate("[!!Booth.state.cutPick, !!(Booth.state.cutPick||{}).miss]"); print("a click outside:", miss)
     check(miss[0] and miss[1], "a click outside the clip cuts nothing, stays on, and shows it in red")
     await pg.keyboard.press("Escape"); await pg.wait_for_timeout(200)

@@ -120,6 +120,8 @@
       const ex = X(tv.edge); g.strokeStyle = "rgba(255,255,255,.75)"; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(ex + .5, RULER); g.lineTo(ex + .5, H); g.stroke(); g.setLineDash([]);
       g.font = "600 12px system-ui"; const txt = tv.label, tw = g.measureText(txt).width + 12, lx = Math.min(W - tw - 4, Math.max(4, X(tv.cursor) + 10));
       g.fillStyle = "rgba(10,10,10,.82)"; g.fillRect(lx, RULER + 4, tw, 20); g.fillStyle = tv.open ? "#7fe3d8" : "#ff8a7a"; g.fillText(txt, lx + 6, RULER + 18); }
+    if (B.audio.duet) for (const r in B.audio.duet) { const lk = B.audio.duet[r] && B.audio.duet[r].fix && B.audio.duet[r].fix.lockAt; if (lk == null) continue;   // 🔒 where your last fix was: before it is locked
+      const x = X(lk); if (x < -8 || x > W + 8) continue; g.fillStyle = "rgba(245,236,214,.28)"; g.fillRect(x - 0.5, RULER, 1, H - RULER); g.font = "10px system-ui"; g.fillText("🔒", x - 14, H - 4); }
     for (const m of B.audio.markers) { const x = X(m.t); if (x < -8 || x > W + 8) continue;
       if (m.cut) { g.fillStyle = "#b7a1ff"; g.fillRect(x - 0.5, RULER, 1, H - RULER); g.font = "11px system-ui"; g.fillText("✂", x - 5, RULER + 10); continue; }   // your ✂: its own flag
       g.fillStyle = "#e5473b"; g.fillRect(x - 1, RULER, 2, H - RULER); g.beginPath(); g.moveTo(x, RULER); g.lineTo(x + 8, RULER + 4.5); g.lineTo(x, RULER + 9); g.fill(); }
