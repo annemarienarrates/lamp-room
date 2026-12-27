@@ -46,7 +46,8 @@ async def main():
     await pg.screenshot(path=SHOTS+"/line-ed.png")
     before = await pg.evaluate(C)
     ed = await pg.evaluate("(document.querySelector('#line-ed')||{}).innerText")
-    check_ok = "take 1" in ed and "▶ Play" in ed and "Split" in ed and "This take is" in ed
+    srch = await pg.evaluate("!!document.querySelector('#line-ed input[data-le-pin][list]')")
+    check_ok = "take 1" in ed and "▶ Play" in ed and "Split" in ed and srch
     print("pop-up shows its take and the fixes:", check_ok)
     if not check_ok: errs.append("the line pop-up should show its take and the order fixes")
     await pg.click("#line-ed [data-le='pin']"); await pg.wait_for_timeout(1200)

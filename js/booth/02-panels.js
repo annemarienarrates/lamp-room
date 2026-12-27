@@ -26,6 +26,8 @@
   function renderSide() { const t0 = performance.now(); try { return renderSide0(); } finally { if (window.LRHealth) LRHealth.note("the side panel", t0, performance.now()); } }
   function renderSide0() { if (B && !B.rec) setTimeout(() => B && applyProofMarks(), 0);
     const el = $("#bd-side"); if (!el) return;
+    const fa = document.activeElement; if (fa && fa.classList && fa.classList.contains("ln-find") && el.contains(fa)) { B.sideLater = true; return; }   // typing a search: after it
+    el.onfocusout = e => { if (B && B.sideLater && e.target.classList && e.target.classList.contains("ln-find")) setTimeout(() => { if (B && B.sideLater && !(document.activeElement && document.activeElement.classList.contains("ln-find"))) { B.sideLater = false; renderSide(); } }, 300); };
     const which = B.side || null;
     document.body.classList.toggle("booth-side-open", !!which);
     if (!which) el.innerHTML = `<button class="bd-tools-tab" data-s="tools">${ICON.sliders} Tools ${ICON.chevR}</button><button class="bd-tools-tab bd-ch-tab" data-s="chapters">${ICON.rows} Chapters ${ICON.chevR}</button>`;
@@ -104,6 +106,11 @@
       case "ofixclear": return orderClear(x);
       case "opin": { const w = B.which; B.which = null; return w && w.clip && w.k === +z0 ? labelAs(x, +y, w.clip) : labelTake(x, +z0, +y); }
       case "owhichx": B.which = null; return renderSide();
+      case "oalign": return alignFrom(x, +y);
+      case "tkplay": { const ks = y.split("-").map(Number); toggleAud("tk:" + x + ":" + ks[0], () => playTakes(x, ks, "tk:" + x + ":" + ks[0])); return; }
+      case "tkuse": case "tkhere": case "tkplace": case "tkclip": { const ks = y.split("-").map(Number), inp = document.querySelector(`[data-tkline="${CSS.escape(x + ":" + y)}"]`), to = lineFrom(x, inp && inp.value);
+        if (to == null && cmd !== "tkclip") { toast("Type its line first: a few of its words, or pick it from the list."); return; }
+        return useTakes(x, ks, to, cmd === "tkuse" ? "use" : cmd === "tkhere" ? "here" : cmd === "tkplace" ? "place" : "clip"); }
       case "lhere": return placeHere(theirRuns()[+x]);
       case "lcut": return cutByHand(theirRuns()[+x]);
       case "sphear": { const p = placedClip(theirRuns()[+x]); if (p) { seek(Math.max(0, B.audio.tracks[p.ti].clips[p.ci].at - 1.5)); togglePlay(true); } return; }
@@ -148,7 +155,8 @@
     if (t.dataset.tab != null) { if (t.value === "__more") B.allTabs = true; else if (t.value === "__fewer") B.allTabs = false; else B.tab = t.value; renderSide(); t.blur(); return; }
     if (t.dataset.duet) { setDuetOpt(t.dataset.duet, t.checked); renderSide(); return; }
     if (t.dataset.ofix) { const [r, f] = t.dataset.ofix.split(":"); if (t.value) orderFix(r, +f, t.value); return; }
-    if (t.dataset.opin) { const [r, k, f] = t.dataset.opin.split(":"); if (t.value) labelTake(r, +t.value, +k, f !== undefined && f !== "" ? +f : null); return; }
+    if (t.dataset.opin) { t.blur(); const [r, k, f] = t.dataset.opin.split(":"), to = lineFrom(r, t.value); if (to != null) labelTake(r, to, +k, f !== undefined && f !== "" ? +f : null); else if (t.value) toast("No single line matches: type a few more of its words, or pick it from the list."); return; }
+    if (t.dataset.tkline) return;
     if (t.dataset.p2 === "ocorr") { B.book.corrections = t.checked; Store.saveBook(B.book, true); renderSide(); return; }
     if (t.dataset.p2 === "omatch") { Store.lsSet("lr-matchlvl", t.checked ? "1" : "0"); return; }
     if (t.dataset.dv) { const k = t.dataset.dv, d = Store.settings.duet = Object.assign({}, Store.settings.duet || {}); d[k] = k === "clean" ? t.checked : k === "vol" ? (+t.value || 0) / 100 : Math.max(0.3, +t.value || 0.8); Store.saveSettings(); if (k !== "vol" || e.type === "change") renderSide(); return; }

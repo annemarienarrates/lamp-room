@@ -65,10 +65,10 @@ async def main():
     miss = await pg.evaluate("[!!Booth.state.cutPick, !!(Booth.state.cutPick||{}).miss]"); print("a click outside:", miss)
     check(miss[0] and miss[1], "a click outside the clip cuts nothing, stays on, and shows it in red")
     await pg.keyboard.press("Escape"); await pg.wait_for_timeout(200)
-    # 3. This take is… lists the line itself and six either side
+    # 3. This take is… searches every line of theirs in the chapter
     await pg.evaluate("(()=>{ const x=Booth._test.theirRuns()[6]; for (let ti=0; ti<Booth.state.audio.tracks.length; ti++) { const ci=Booth.state.audio.tracks[ti].clips.findIndex(c=>c.line&&c.line.from===x.from); if (ci>=0) return Booth._test.selectTake(ti,ci); } Booth.state.playhead=90; Booth._test.placeHere(x); for (let ti=0; ti<Booth.state.audio.tracks.length; ti++) { const ci=Booth.state.audio.tracks[ti].clips.findIndex(c=>c.line&&c.line.from===x.from); if (ci>=0) Booth._test.selectTake(ti,ci); } })()"); await pg.wait_for_timeout(300)
-    opts = await pg.evaluate("[...document.querySelectorAll('#line-ed [data-le-pin] option')].map(o=>o.textContent)"); print("This take is…:", len(opts) - 1, "lines,", [o for o in opts if "this line" in o])
-    check(len(opts) - 1 >= 10 and any("this line" in o for o in opts), "This take is… lists the line itself and the lines around it")
+    opts = await pg.evaluate("(()=>{ const i=document.querySelector('#line-ed [data-le-pin]'), d=i&&document.getElementById(i.getAttribute('list')); return d ? [...d.options].map(o=>o.value) : []; })()"); n = await pg.evaluate("Booth._test.theirRuns().length"); print("This take is… searches:", len(opts), "of", n, "lines")
+    check(len(opts) == n and n > 10, "This take is… searches every line of theirs in the chapter, not just the ones nearby")
     await pg.keyboard.press("Escape")
     # 4. space to stop leaves the playhead where it stopped
     await pg.evaluate("Booth.state.playhead=0; Booth.state.sel=null; Booth._test.togglePlay()"); await pg.wait_for_timeout(1200)

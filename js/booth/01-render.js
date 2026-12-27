@@ -64,6 +64,7 @@
   function renderLineEd() {
     let el = $("#line-ed"); const s = selLine();
     if (!s) { if (el) el.remove(); return; }
+    if (el && s && document.activeElement && document.activeElement.classList.contains("ln-find") && el.contains(document.activeElement)) return;   // typing a search: leave it be
     if (!el) { el = document.createElement("div"); el.id = "line-ed"; el.className = "line-ed"; document.body.appendChild(el); el.onclick = lineEdClick; el.onchange = lineEdChange; }
     const fxRow = fxHtml(s.c, B.busy ? "disabled" : "");
     if (!s.c.line) {                             // a take of yours with an effect on it: what's on it, and the way back
@@ -86,7 +87,7 @@
     const lc = B.lastCut, justCut = ordered && lc && lc.r === x.r && lc.from === x.from && l.pieces[0] - 1 === lc.k;
     el.innerHTML = head + `<div class="le-row">${b("hear", "▶ Play", "Hear it in place, from just before to just after")}
       ${ordered ? b("more", "+ take", "This line takes one more take; the rest follow on") + b("fewer", "− take", "This line gives a take back to the lines after it") + b("split", "Split", "Cut the take at its longest pause (two takes stuck together)") + b("hand", "✂ by hand", "Cut the take where you click: you see the line before you cut") + b("skip", "Skip take", "Leave this take out (a flub); the next one moves up") + b("empty", "Empty", "Not recorded: leave it empty (mark it as a pickup); the takes move up") + b("which", "👂 Which line?", "Listen to the take and label this clip with the line it matches (nothing else changes)") + b("pin", pinned ? "📌 Pinned" : "📌 Pin", "This take is right here: later fixes won't move it") + (isOk(rec, l) ? "" : b("ok", "✓ Good", "It's good: off the To look at list, and locked (until you unlock it)")) +
-        `<select class="stu-in" data-le-pin="1" ${dis} title="This clip is another line: only its label changes (↪ Line up the rest then re-flows the clips after it)"><option value="">This take is…</option>${near.slice(Math.max(0, at - 6), at + 7).map(z => `<option value="${z.from}">${z.from === x.from ? "• this line: " : ""}${esc(qt(short(z.text, 6)))}</option>`).join("")}</select>` : ""}</div>
+        lineList(x.r) + lineSearch(x.r, `data-le-pin="1"`, dis, "This take is… (type to search)", "This clip is another line: type a few of its words, or pick it. Only its label changes") + (ti.other ? b("align", "🎯 By word timing from here", "From this line on, each take goes to the line their word timing heard it on. Nothing before this clip moves") : "") : ""}</div>
       <div class="le-row"><span class="stu-note">The wrong line here?</span><select class="stu-in" data-le-put="1" ${dis} title="Put that line here instead: its take goes where this clip sits, and this line comes out (⤓ Place it where it belongs)"><option value="">Put here instead…</option>${theirRuns().filter(z => z.r === x.r).map((z, i, all) => ({ z, i, at: all.findIndex(w => w.from === x.from) })).filter(o => Math.abs(o.i - o.at) <= 6 && o.z.from !== x.from && lineFor(o.z)).map(o => `<option value="${o.z.from}">${esc(qt(short(o.z.text, 6)))}</option>`).join("")}</select>${b("out", "↩ Take out", "Take this line out: the gap closes where nothing else plays")}${b("skip1", "⤵ Skip this spot", "A C pressed by accident put this line here: clear this spot and move this line and the ones after it down one spot each")}</div>
       ${B.skipAsk === c ? `<div class="le-row le-cut"><b>⤵ Skip this spot:</b> move this line and the ones after it down one spot, ${b("skipend", "to the end of the chapter", "Every line after this moves down one spot; the last one comes out, to ⤓ Place")}${b("skippick", "up to a clip I click", "Only up to a clip you click (the lines after it are already right): that clip's line comes out")}${b("skipx", "Cancel", "Leave it")}</div>` : ""}
       ${justCut ? `<div class="le-row le-cut">✂ Cut at your line: this line kept the part before it, and the part after went to the next line. ${b("keep2", "Keep the part after instead", "This line takes the part after the cut; the part before is left out, and the rest follow on")}</div>` : ""}
@@ -99,7 +100,7 @@
     else if (fix && fix.lockAt != null && c.at < fix.lockAt - 0.01) out.push(`<div class="stu-note">🔒 Before your last fix (${clock(fix.lockAt)}): locked. A fix you make on this clip still works on it.</div>`);
     const twin = B.audio.tracks.flatMap(t => t.clips).find(z => z !== c && z.line && z.line.r === r && z.line.from === x.from);
     if (twin) out.push(`<div class="stu-note warn-note">⚠ This line is in twice: its other clip is at ${clock(twin.at)}. One of them is the wrong line.</div>`);
-    const ll = B.lastLabel; if (ll && ll.clip === c) out.push(`<div class="le-row le-cut">🏷 Labelled. ${b("rest", "↪ Line up the rest from here", "The takes after this one go to the lines after it, from this clip on; nothing before it moves")}</div>`);
+    const ll = B.lastLabel; if (ll && ll.clip === c) out.push(`<div class="le-row le-cut">🏷 Labelled. The clips after it: ${b("rest2", "🎯 Line up the rest by word timing", "Each take after this one goes to the line their word timing heard it on, from this clip on; nothing before it moves")}${b("rest", "↪ in order", "The takes after this one go to the lines after it, one after another, from this clip on")}</div>`);
     return out.join("");
   }
   // after a fix the pop-up stays on the same line (its clip may have been swapped)
@@ -120,6 +121,8 @@
     const { c } = s, r = c.line.r, from = c.line.from, x = theirRuns().find(z => z.r === r && z.from === from);
     if (a !== "keep2") B.lastCut = null;
     if (a === "rest") { const ll = B.lastLabel; if (ll && ll.clip === c) { await lineUpRest(r, from, c); selectClip(c); } return; }
+    if (a === "rest2") { const ll = B.lastLabel; if (ll && ll.clip === c) { B.lastLabel = null; await restByTiming(r, from, c); selectClip(c); } return; }
+    if (a === "align") { await alignFrom(r, from, c); selectClip(c); return; }
     if (a !== "close") B.lastLabel = null;
     if (a === "close") { B.cutPick = null; B.selTake = null; renderEditBar(); renderTransport(); return; }
     if (a === "hear") { B.sel = { a: Math.max(0, c.at - 1.5), b: Math.min(len(), c.at + c.dur + 1.5) }; await togglePlay(true); B.sel = null; return; }
@@ -139,8 +142,9 @@
   }
   async function lineEdChange(e) {
     const t = e.target; if (t.dataset.lePut && t.value) { const s = selLine(); if (s) putHere(s.c, +t.value); return; }
-    if (!t.dataset.lePin || !t.value) return; const s = selLine(); if (!s) return;
-    const c = s.c, to = +t.value; await labelAs(c.line.r, to, c); selectClip(c);
+    if (!t.dataset.lePin || !t.value) return; t.blur(); const s = selLine(); if (!s) return;
+    const c = s.c, to = lineFrom(c.line.r, t.value); if (to == null) { toast("No single line matches: type a few more of its words, or pick it from the list."); return; }
+    await labelAs(c.line.r, to, c); selectClip(c);
   }
   function layout() {
     const eb = $("#booth-editbar"), sb = $("#stats-bar"), dk = $("#booth-dock"); if (!eb || !dk) return;

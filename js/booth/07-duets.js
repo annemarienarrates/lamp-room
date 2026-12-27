@@ -105,7 +105,7 @@
   async function playLine(l, onEnd, key) {
     stopLine(); if (key) { B.audKey = key; paintAud(); }
     try {
-      const x = await LRAudio.renderRange(await dir(), [{ file: l.file, off: l.hin || 0, dur: l.dur, at: 0 }], 0, l.dur);
+      const x = await LRAudio.renderRange(await dir(), l.clips || [{ file: l.file, off: l.hin || 0, dur: l.dur, at: 0 }], 0, l.dur);
       const ctx = new AudioContext({ sampleRate: LRAudio.RATE }), buf = ctx.createBuffer(1, x.length, LRAudio.RATE); buf.copyToChannel(x, 0);
       const src = ctx.createBufferSource(); src.buffer = buf;
       const gn = ctx.createGain(); gn.gain.value = coVol(); src.connect(gn); gn.connect(ctx.destination); src.start();   // their line, at your headphone level
@@ -181,9 +181,9 @@
   const turnSecs = () => { const v = (Store.settings.duet || {}).turn; return v == null ? 0.8 : Math.max(0.3, Math.min(3, v)); };
   // ⤓ Place: the line's take goes in at the playhead (snapped to the pause there), with room made for it. A line that's
   // already in comes out of its old spot first (the gap closes where nothing else plays), so this moves it.
-  async function placeAt(x) {
+  async function placeAt(x, noUndo) {
     if (!x || B.rec || B.busy) return; const l = lineFor(x); if (!l) return;
-    pushUndo();
+    if (!noUndo) pushUndo();
     let t = B.playhead != null ? B.playhead : len(); const p = placedClip(x);
     if (p) {
       const c = B.audio.tracks[p.ti].clips[p.ci]; B.audio.tracks[p.ti].clips.splice(p.ci, 1);
@@ -243,11 +243,11 @@
     B.audio.markers.sort((a, b) => a.t - b.t);
   }
   // 📍: the line's take at the playhead, on their track. Nothing else moves: its old place is left as it was, without it.
-  function placeHere(x) {
+  function placeHere(x, noUndo) {
     if (!x || B.rec || B.busy) return; const l = lineFor(x); if (!l) return;
     if (B.playhead == null) { toast("Click where it goes first (that puts the playhead there), then 📍."); return; }
     const ti = coTrack(x.r); if (ti < 0) { toast("No free track for " + nm(x.r) + "'s lines."); return; }
-    pushUndo();
+    if (!noUndo) pushUndo();
     B.audio.tracks.forEach(tr => { tr.clips = tr.clips.filter(c => !(c.line && c.line.r === x.r && c.line.from === x.from)); });
     T().overwrite(B.audio, ti, [{ file: l.file, off: l.hin || 0, dur: l.dur, at: 0, line: { r: x.r, from: x.from } }], B.playhead);
     const sl = slotOf(x); if (sl) B.audio.markers = B.audio.markers.filter(m => m !== sl);
@@ -702,7 +702,7 @@
     const arrived = runs.filter(x => lineFor(x)).length, placed = runs.filter(x => placedClip(x)).length, slots = runs.filter(x => !placedClip(x) && slotOf(x)).length, who = [...new Set(runs.map(x => x.r))].join(" & ");
     const nexts = [...new Set(runs.map(x => x.r))].map(r => [r, ((duetData()[r] || {}).next || { lines: [] }).lines.length]).filter(z => z[1]);
     const miss = [...new Set(runs.map(x => x.r))].map(r => [r, runs.filter(x => x.r === r && ((duetData()[r] || {}).missing || []).includes(x.from) && !lineFor(x)).length]).filter(z => z[1]);
-    return `${[...new Set(runs.map(x => x.r))].map(r => orderHtml(r, dis)).join("")}${miss.map(([r, n]) => `<div class="bd-sec recut"><b>⚠ ${n} line${n === 1 ? "" : "s"} missing from ${esc(nm(r))}'s recording</b><div class="stu-note">Their recording had no take of ${n === 1 ? "this line" : "these lines"} (marked below). If a take of theirs went to the wrong line instead, fix the order above (Fix… on the line). Otherwise mark them as pickups and they go on ${esc(r)}'s list${isNarrator(r) ? "" : " for you to send"}.</div><div class="fx-chips"><button class="stu-btn stu-rec" data-p="miss:${esc(r)}" ${dis}>🔁 Mark as pickups</button></div></div>`).join("")}${nexts.map(([r, n]) => `<div class="bd-sec recut"><b>🔁 ${esc(nm(r))} sent new cuts (${n} line${n === 1 ? "" : "s"})</b><div class="stu-note">Their lines are already in this chapter, so nothing has changed yet. <b>Replace the list</b> makes the new cuts the ones listed here and leaves your placed clips as they are. <b>Re-splice with new cuts</b> takes all of ${esc(nm(r))}'s clips out and splices the new ones in afresh (your moves to their clips go; Undo brings them back).</div><div class="fx-chips"><button class="stu-btn" data-p="newlist:${esc(r)}" ${dis}>Replace the list</button><button class="stu-btn stu-rec" data-p="resplice:${esc(r)}" ${dis}>Re-splice with new cuts</button><button class="stu-btn quiet" data-p="recutkeep:${esc(r)}" ${dis}>Keep mine</button></div></div>`).join("")}<div class="bd-sec"><b>${esc(who)}'s lines</b>
+    return `${[...new Set(runs.map(x => x.r))].map(r => orderHtml(r, dis) + unusedHtml(r, dis)).join("")}${miss.map(([r, n]) => `<div class="bd-sec recut"><b>⚠ ${n} line${n === 1 ? "" : "s"} missing from ${esc(nm(r))}'s recording</b><div class="stu-note">Their recording had no take of ${n === 1 ? "this line" : "these lines"} (marked below). If a take of theirs went to the wrong line instead, fix the order above (Fix… on the line). Otherwise mark them as pickups and they go on ${esc(r)}'s list${isNarrator(r) ? "" : " for you to send"}.</div><div class="fx-chips"><button class="stu-btn stu-rec" data-p="miss:${esc(r)}" ${dis}>🔁 Mark as pickups</button></div></div>`).join("")}${nexts.map(([r, n]) => `<div class="bd-sec recut"><b>🔁 ${esc(nm(r))} sent new cuts (${n} line${n === 1 ? "" : "s"})</b><div class="stu-note">Their lines are already in this chapter, so nothing has changed yet. <b>Replace the list</b> makes the new cuts the ones listed here and leaves your placed clips as they are. <b>Re-splice with new cuts</b> takes all of ${esc(nm(r))}'s clips out and splices the new ones in afresh (your moves to their clips go; Undo brings them back).</div><div class="fx-chips"><button class="stu-btn" data-p="newlist:${esc(r)}" ${dis}>Replace the list</button><button class="stu-btn stu-rec" data-p="resplice:${esc(r)}" ${dis}>Re-splice with new cuts</button><button class="stu-btn quiet" data-p="recutkeep:${esc(r)}" ${dis}>Keep mine</button></div></div>`).join("")}<div class="bd-sec"><b>${esc(who)}'s lines</b>
         <div class="co-chips"><span>${runs.length} in this chapter</span><span class="${arrived === runs.length ? "ok" : arrived ? "" : "warn"}">${arrived} arrived</span><span class="${placed ? "ok" : ""}">${placed} in</span>${slots ? `<span class="warn">${slots} slots waiting</span>` : ""}</div>
         ${spliceCheckHtml()}
         ${[...new Set(runs.map(x => x.r))].filter(r => !duetData()[r] && B.look && B.look[r] && B.look[r].ci === B.ci).map(r => `<div class="stu-note warn-note">Nothing from ${esc(nm(r))} yet. Looked in ${esc(B.look[r].text)}.</div>`).join("")}

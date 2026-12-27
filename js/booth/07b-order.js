@@ -105,6 +105,12 @@
     }
     for (const pl of pks) if (!lines.some(l => l.from === pl.from)) lines.push(pl);
     rec.lines = lines; rec.left = left.length ? left.map(k => k + 1) : undefined;
+    if (c === B.chap) {                          // which takes each line file holds, while a clip or the list uses it (🧩 takes not in)
+      const lf = Object.assign({}, rec.lf || {}); lines.forEach(l => { if (l.pieces && l.pieces.length > 1) lf[l.file] = l.pieces.map(n => n - 1); });
+      const used = new Set(lines.map(l => l.file)); B.audio.tracks.forEach(t => t.clips.forEach(z => used.add(z.file)));
+      for (const f in lf) if (!used.has(f)) delete lf[f];
+      rec.lf = Object.keys(lf).length ? lf : undefined;
+    }
     const miss = runs.filter(x => !take.has(x.from) && !held.has(x.from)).map(x => x.from); rec.missing = miss.length ? miss : undefined;
     rec.places = runs.reduce((s, x) => s + (held.has(x.from) && !(rec.fix && rec.fix.pin && rec.fix.pin[x.from] != null) ? 0 : (rec.fix && rec.fix.u && rec.fix.u[x.from] != null) ? rec.fix.u[x.from] : wants.has(x.from) ? wants.get(x.from) : x.units), 0);
     rec.held = held.size ? held.size : undefined;
@@ -233,6 +239,13 @@
     B.lastLabel = null;
     return orderPin(r, y.from, k, { t0: clip.at + clip.dur - 0.05 });
   }
+  // the same after a labelled clip, by word timing: from the line after it, starting with the take after its own
+  async function restByTiming(r, from, clip) {
+    const rec = duetData()[r]; if (!rec || !rec.pieces || !clip) return;
+    const runs = orderRuns(B.chap, r), i = runs.findIndex(z => z.from === from), y = runs[i + 1], l = (rec.lines || []).find(z => z.from === from);
+    if (!y || !l || !l.pieces) { toast("No lines after this one to line up."); return; }
+    return alignFrom(r, y.from, null, { k0: l.pieces[l.pieces.length - 1], t0: clip.at + clip.dur - 0.05 });
+  }
   // a take named by its number (the lists): the clip it's on is relabelled; a take not in yet is pinned
   async function labelTake(r, k, to, from) {
     const rec = duetData()[r]; if (!rec || !rec.pieces) return;
@@ -258,6 +271,7 @@
     rec.pieces.splice(k, 1, ps[0], ps[1]);
     if (rec.fix) { if (rec.fix.skip) rec.fix.skip = rec.fix.skip.map(z => z > k ? z + 1 : z); if (rec.fix.pin) for (const f2 in rec.fix.pin) if (rec.fix.pin[f2] > k) rec.fix.pin[f2]++;
       if (rec.fix.keep) for (const f2 in rec.fix.keep) rec.fix.keep[f2] = rec.fix.keep[f2].map(z => z > k ? z + 1 : z); }
+    if (rec.lf) for (const f2 in rec.lf) rec.lf[f2] = rec.lf[f2].flatMap(z => z > k ? [z + 1] : z === k ? [k, k + 1] : [z]);
     return true;
   }
   // ✂ by hand: the line's clip is selected and marked on the waveform, and a red line follows the mouse over it. A click
@@ -355,8 +369,104 @@
     const near = ordered ? orderRuns(B.chap, x.r) : [], at = near.findIndex(z => z.from === x.from);
     return (l ? `<button class="stu-btn" data-p="lin:${i}" ${dis} title="Place it at the playhead: snaps to the pause there and makes room (a line that's in moves there)">⤓ Place</button><button class="stu-btn" data-p="lhere:${i}" ${dis} title="Place this take at the playhead. Nothing else moves">📍</button>` : "") +
       (ordered ? `<button class="stu-btn" data-p="lcut:${i}" ${dis} title="Cut by hand: click on its clip where the cut goes (two takes stuck together)">✂ by hand</button>` +
-        `<select class="stu-in" data-opin="${esc(x.r)}:${l.pieces[0] - 1}:${x.from}" ${dis} title="This take is another line: only its label changes (then ↪ Line up the rest, in its pop-up, if you want the clips after it to follow)"><option value="">This take is…</option>${near.slice(Math.max(0, at - 6), at + 7).map(z => `<option value="${z.from}">${z.from === x.from ? "• this line: " : ""}${esc(qt(short(z.text, 6)))}</option>`).join("")}</select>` : "") +
+        lineSearch(x.r, `data-opin="${esc(x.r)}:${l.pieces[0] - 1}:${x.from}"`, dis, "This take is… (type to search)", "This take is another line: type a few of its words. Only its label changes") : "") +
       (rec && rec.pieces && !noSel ? orderFixSel(x, dis) : "");
+  }
+  // ---- finding a line by its words: a box that searches every line of theirs in the chapter (its list: lineList) ----
+  const lineVal = (i, x) => (i + 1) + " · " + qt(short(x.text, 10));
+  const listId = r => "ln-" + String(r).replace(/[^\w-]+/g, "");
+  function lineList(r) { return `<datalist id="${listId(r)}">${orderRuns(B.chap, r).map((x, i) => `<option value="${esc(lineVal(i, x))}"></option>`).join("")}</datalist>`; }
+  const lineSearch = (r, attr, dis, ph, tip, val) => `<input class="stu-in ln-find" list="${listId(r)}" ${attr} ${dis} placeholder="${esc(ph)}" title="${esc(tip)}" value="${esc(val || "")}">`;
+  // the line a search box names (its number), or null
+  function lineFrom(r, v) { const m = /^\s*(\d+)\s*·/.exec(v || "") || /^\s*(\d+)\s*$/.exec(v || ""); const x = m && orderRuns(B.chap, r)[+m[1] - 1]; if (x) return x.from;
+    const q = String(v || "").toLowerCase().replace(/[“”"]/g, "").trim(); if (q.length < 3) return null; const hit = orderRuns(B.chap, r).filter(z => z.text.toLowerCase().replace(/[“”"]/g, "").includes(q)); return hit.length === 1 ? hit[0].from : null; }
+
+  // ---- 🎯 by word timing: from this line on, each take goes to the line their word timing heard it on (a take with none
+  // goes with the one before it). Nothing before the clip you're on moves; ✓ Good lines keep theirs. Only when you ask. ----
+  async function alignFrom(r, from, clip, o) {
+    if (B.rec || B.busy) return; o = o || {};
+    const rec = duetData()[r]; if (!rec || !rec.pieces) return;
+    const P = rec.pieces; if (!P.some(p => p.heard != null)) { toast("This send has no word timing to line up by."); return; }
+    const runs = orderRuns(B.chap, r), at = runs.findIndex(z => z.from === from); if (at < 0) return;
+    const l = (rec.lines || []).find(z => z.from === from), k0 = o.k0 != null ? o.k0 : l && l.pieces ? l.pieces[0] - 1 : null;
+    if (k0 == null) { toast("This line has no take to start from."); return; }
+    const src = clip || clipOf(r, from), t0 = o.t0 != null ? o.t0 : src ? src.at : null;
+    pushUndo(); lockBefore(r, rec, from, t0);
+    const fix = fixOf(rec), after = runs.slice(at).filter(x => !fix.keep[x.from]), keys = new Set(after.map(x => x.from)), locked = new Set(Object.values(fix.keep).flat());
+    const groups = new Map(); let cur = null;
+    for (let k = k0; k < P.length; k++) {
+      if (fix.skip.includes(k) || locked.has(k)) continue;
+      const h = P[k].heard; if (h != null) cur = keys.has(h) ? h : null;
+      if (cur == null) continue; if (!groups.has(cur)) groups.set(cur, []); groups.get(cur).push(k);
+    }
+    let n = 0; after.forEach(x => { const ks = groups.get(x.from) || []; fix.keep[x.from] = ks; delete fix.u[x.from]; delete fix.pin[x.from]; if (ks.length) n++; });
+    if (!(await reflow(r, rec, from, { t0 }))) return;
+    const empty = after.length - n;
+    notice("🎯 Lined up by word timing from “" + short(runs[at].text, 6) + "”: " + n + " line" + (n === 1 ? "" : "s") + " got the takes heard on them" + (empty ? "; " + empty + " heard none (left empty, to check)" : "") + ". Nothing before it moved. ⌘Z undoes it.");
+  }
+  // where several takes in a row sound like other lines: the first of them (null when it all agrees)
+  function driftAt(r) {
+    const rec = duetData()[r]; if (!rec || !rec.pieces) return null;
+    const runs = orderRuns(B.chap, r); let run = 0;
+    for (let i = 0; i < runs.length; i++) {
+      const x = runs[i], l = (rec.lines || []).find(z => z.from === x.from), ti = l && l.pieces && !isOk(rec, l) ? takeInfo(x, l) : null;
+      if (ti && ti.other) { if (++run >= 2) { for (let j = i - 1; j >= 0; j--) { const y = runs[j], ly = (rec.lines || []).find(z => z.from === y.from), tj = ly && ly.pieces ? takeInfo(y, ly) : null; if (!tj || !tj.other) return runs[j + 1]; } return runs[0]; } }
+      else if (l && l.pieces) run = 0;
+    }
+    return null;
+  }
+
+  // ---- 🧩 takes not in the chapter: every take of theirs whose audio no clip holds, with what it sounds like ----
+  function clipTakes(rec, c) {
+    const P = rec.pieces || [], k = P.findIndex(p => p.file === c.file); if (k >= 0) return [k];
+    const l = (rec.lines || []).find(z => z.file === c.file && z.pieces); if (l) return l.pieces.map(n => n - 1);
+    if (rec.lf && rec.lf[c.file]) return rec.lf[c.file].slice();
+    // an older line file: the run of takes as long as it (when only one run is)
+    if (c.line && /-L\d+\.wav$/.test(c.file)) { const hits = []; for (let a = 0; a < P.length; a++) for (let b = a + 1; b < Math.min(P.length, a + 5); b++) { const ks = []; for (let z = a; z <= b; z++) ks.push(z); if (Math.abs(takeLen(ks, P) - c.dur) < 0.03) hits.push(ks); } if (hits.length === 1) return hits[0]; }
+    return null;
+  }
+  function unusedTakes(r) {
+    const rec = duetData()[r]; if (!rec || !rec.pieces) return [];
+    const inn = new Set(); B.audio.tracks.forEach(t => t.clips.forEach(c => { if (c.line ? c.line.r === r : c.piece === r) (clipTakes(rec, c) || []).forEach(k => inn.add(k)); }));
+    const out = []; rec.pieces.forEach((p, k) => { if (inn.has(k)) return; const g = out[out.length - 1];
+      if (g && g.ks[g.ks.length - 1] === k - 1 && p.heard != null && g.heard === p.heard) g.ks.push(k); else out.push({ ks: [k], heard: p.heard }); });
+    return out;
+  }
+  async function playTakes(r, ks, key) {
+    const rec = duetData()[r], P = rec && rec.pieces; if (!P) return; let at = 0;
+    const clips = ks.map((k, j) => { const p = P[k], c = { file: p.file, off: p.hin || 0, dur: p.dur + (j < ks.length - 1 ? p.tail || 0 : 0), at }; at += c.dur; return c; });
+    return playLine({ clips, dur: at }, null, key);
+  }
+  // these takes are line `to` (every other line keeps what it has), then: just that ("use": swapped in where the line
+  // sits, if it's in), 📍 at the playhead ("here"), ⤓ placed at the playhead ("place"), or onto a clip you've selected ("clip")
+  async function useTakes(r, ks, to, how) {
+    if (B.rec || B.busy) return;
+    const rec = duetData()[r], x = orderRuns(B.chap, r).find(z => z.from === to); if (!rec || !rec.pieces) return;
+    const st = B.selTake, sel = st && B.audio.tracks[st.ti] && B.audio.tracks[st.ti].clips[st.ci];
+    if (how === "clip") { if (!sel || !sel.line || sel.line.r !== r) { toast("Click one of " + nm(r) + "'s clips first: its line gets these takes."); return; } to = sel.line.from; }
+    const y = orderRuns(B.chap, r).find(z => z.from === to) || x; if (!y) { toast("Type the line first: a few of its words, or pick it from the list."); return; }
+    if (how === "here" && B.playhead == null) { toast("Click where it goes first (that puts the playhead there)."); return; }
+    pushUndo();
+    const fix = fixOf(rec);
+    orderRuns(B.chap, r).forEach(z => { fix.keep[z.from] = takesOf(rec, z.from).filter(k => !ks.includes(k)); });
+    fix.keep[y.from] = ks.slice(); fix.skip = fix.skip.filter(k => !ks.includes(k)); delete fix.pin[y.from]; delete fix.u[y.from]; if (fix.ok) delete fix.ok[y.from];
+    await buildLines(r, B.chap, rec);
+    const l = lineFor(y), tk = "take" + (ks.length > 1 ? "s " : " ") + ks.map(k => k + 1).join("+");
+    if (how === "clip") { const ci = B.audio.tracks[st.ti].clips.indexOf(sel); if (ci >= 0 && l) swapClip(st.ti, ci, l); edited(); renderSide(); notice("🧩 " + tk + " now play" + (ks.length > 1 ? "" : "s") + " on this clip (“" + short(y.text, 6) + "”). Its old take is back in the list. ⌘Z undoes it."); return; }
+    if (how === "here") { placeHere(y, true); return; }
+    if (how === "place") { await placeAt(y, true); notice("🧩 " + tk + " placed as “" + short(y.text, 6) + "”. ⌘Z undoes it."); return; }
+    const p = placedClip(y); if (p && l) swapClip(p.ti, p.ci, l);
+    edited(); renderSide(); notice("🧩 " + tk + " " + (ks.length > 1 ? "are" : "is") + " now “" + short(y.text, 6) + "”" + (p ? ", swapped in where it sits" : ": ⤓ Place it where it goes") + ". ⌘Z undoes it.");
+  }
+  function unusedHtml(r, dis) {
+    const rec = duetData()[r], gs = unusedTakes(r); if (!rec || !gs.length) return "";
+    const runs = orderRuns(B.chap, r), skip = new Set((rec.fix && rec.fix.skip) || []);
+    return `<div class="bd-sec"><details class="fold" data-fold="unused" ${foldOpen("unused") ? "open" : ""}><summary><b>🧩 ${gs.length} take${gs.length === 1 ? "" : "s"} of ${esc(nm(r))}'s not in the chapter</b></summary>
+      <div class="stu-note">Every take no clip plays. Listen; type its line (or keep the one their word timing heard), then <b>Use</b> it (swapped in where that line sits), 📍 / ⤓ <b>Place</b> it at the playhead, or put it <b>on the selected clip</b>.</div>${lineList(r)}
+      ${gs.map(g => { const i = runs.findIndex(z => z.from === g.heard), x = runs[i], key = "tk:" + r + ":" + g.ks[0], ks = g.ks.join("-"), e = esc(r), len = takeLen(g.ks, rec.pieces);
+        return `<div class="co-line"><span class="n">🧩</span><span>take${g.ks.length > 1 ? "s" : ""} ${g.ks.map(k => k + 1).join("+")} · ${len.toFixed(1)} s${g.ks.some(k => skip.has(k)) ? " · skipped" : ""}<br><i>${x ? "sounds like " + esc(qt(short(x.text, 8))) : "no word timing"}</i></span>
+          <span class="fx-chips">${audBtn(key, `data-p="tkplay:${e}:${ks}"`, "Listen")}${lineSearch(r, `data-tkline="${e}:${ks}"`, dis, "Its line… (type to search)", "Which line these takes are", x ? lineVal(i, x) : "")}<button class="stu-btn" data-p="tkuse:${e}:${ks}" ${dis} title="Make it that line: swapped in where the line sits (if it's in)">Use</button><button class="stu-btn" data-p="tkhere:${e}:${ks}" ${dis} title="Place it at the playhead as that line. Nothing else moves">📍</button><button class="stu-btn" data-p="tkplace:${e}:${ks}" ${dis} title="Place it at the playhead as that line: snaps to the pause and makes room">⤓ Place</button><button class="stu-btn" data-p="tkclip:${e}:${ks}" ${dis} title="The clip you've selected plays this take instead (its old take comes back to this list)">On selected clip</button></span></div>`; }).join("")}
+    </details></div>`;
   }
   // ✓ on a line you've checked: it leaves the To look at list until its take changes
   const okSig = l => l && l.pieces ? l.pieces.join("+") : "";
@@ -375,6 +485,8 @@
     return `<div class="bd-sec ${ok ? "" : "recut"}"><details class="fold" data-fold="order" ${foldOpen("order") ? "open" : ""}><summary><b>${ok ? "✓" : "⚠"} ${esc(nm(r))}: ${have} take${have === 1 ? "" : "s"} for ${places} place${places === 1 ? "" : "s"}</b> <span class="muted">· in order${bad.length ? " · " + bad.length + " to look at" : ""}</span></summary>
       <div class="stu-note">Their takes go in one after another, as their ✂ marks cut them.${rec.held ? " " + rec.held + " line" + (rec.held === 1 ? " has" : "s have") + " a pickup already, so take" + (rec.held === 1 ? "s" : "") + " skip " + (rec.held === 1 ? "it" : "them") + "." : ""} ${have > places ? (have - places) + " more than the lines: an extra ✂ or a flub left in." : have < places ? (places - have) + " fewer than the lines: a missed ✂ or a line not recorded." : ""} ${first ? "The first line to look at is below: fix it there (or say which line its take is) and everything after re-flows." : ""}${rec.left ? " Not used: take" + (rec.left.length === 1 ? " " : "s ") + rec.left.join(", ") + "." : ""}</div>
       ${whichHtml(r, dis)}
+      ${(() => { const d = driftAt(r); return d ? `<div class="stu-note warn-note">⚠ From “${esc(short(d.text, 8))}” on, several takes in a row sound like other lines (more takes than lines there: retakes or extra ✂).</div><div class="fx-chips"><button class="stu-btn" data-p="oalign:${esc(r)}:${d.from}" ${dis} title="From that line on, each take goes to the line their word timing heard it on. Nothing before it moves">🎯 Line up by word timing from there</button></div>` : ""; })()}
+      ${(() => { const n = unusedTakes(r).length; return n ? `<div class="stu-note">🧩 ${n} take${n === 1 ? "" : "s"} not in the chapter: listed below${rec.missing ? "" : ", though every line has a take (some may have the wrong one: 🎯 helps)"}.</div>` : ""; })()}
       ${bad.slice(0, 3).map(l => { const x = runs.find(z => z.from === l.from), i = theirRuns().findIndex(z => z.r === r && z.from === l.from), ti = x ? takeInfo(x, l) : {};
         return x ? `<div class="co-line slot"><span class="n">⚠</span><span>${esc(qt(short(x.text, 14)))}<br><i>${ti.label} · ${l.dur.toFixed(1)} s${l.check ? " · " + esc(l.check) : ""}${ti.other ? ' · <b class="warn-t">may be “' + esc(short(ti.other.text, 6)) + '”</b>' : ""}${ti.dup ? ' · <b class="warn-t">same take as “' + esc(short(ti.dup.text, 6)) + '”</b>' : ""}</i></span><span class="fx-chips">${audBtn("l:" + i, `data-p="lplay:${i}"`, "Listen")}<button class="stu-btn" data-p="lok:${i}" ${dis} title="It's good: off this list (until its take changes)">✓ Good</button>${orderFixBtns(r, x, dis)}${rowBtns(x, i, dis, true)}</span></div>` : ""; }).join("")}
       ${fixes ? `<div class="fx-chips"><button class="stu-btn" data-p="ofixclear:${esc(r)}" ${dis} title="Back to one take per quote: no pins, nothing skipped">Undo all fixes${pins ? " and pins" : ""}</button></div>` : ""}</details></div>`;
