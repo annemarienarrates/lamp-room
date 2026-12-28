@@ -107,12 +107,12 @@ async def main():
     print("dropped line 9:", dropped, "after ⌘Z (still recording, clips):", st)
     check(dropped == 1 and st[0] and st[1] == 0, "⌘Z right after a drop takes only that line out, and recording carries on")
     await pg.evaluate("Booth._test.stopRecording()"); await pg.wait_for_timeout(800)
-    # ⤓ Place on a line that's in: it moves to the playhead (snapped to the pause, with room made)
+    # ⤓ Place on a line that's in: it goes in at the playhead too (the other stays, flagged in twice)
     mv = await pg.evaluate("""(async()=>{ const R=Booth._test.theirRuns(), x=R[3], c=()=>Booth.state.audio.tracks.flatMap(t=>t.clips).filter(z=>z.line&&z.line.from===x.from);
       if (!c().length) { Booth.state.playhead = 20; Booth._test.placeHere(x); }
       const was = c()[0].at, to = was > 10 ? 2 : 40; Booth.state.playhead = to; await Booth._test.placeAt(x); return [was, to].concat(c().map(z=>+z.at.toFixed(2))); })()""")
     print("⤓ Place a line that's in (was at, playhead, now at):", mv)
-    check(len(mv) == 3 and abs(mv[2] - mv[1]) < 1.5, "⤓ Place moves a line that's already in to the playhead (one clip, no copy left behind)")
+    check(len(mv) == 4 and any(abs(v - mv[1]) < 1.5 for v in mv[2:]) and any(v >= mv[0] - 0.01 for v in mv[2:]), "⤓ Place on a line that's already in: it goes in at the playhead, and the other stays (nothing taken out)")
     # ✓ Good takes a line off the To look at list
     await pg.evaluate("Booth.state.side=null; Booth.state.tab='duet'; Booth._test.act('tools')"); await pg.wait_for_timeout(400)
     n0 = await pg.evaluate("document.querySelectorAll('[data-fold=order] [data-p^=lok]').length")

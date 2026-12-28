@@ -40,7 +40,7 @@ async def main():
     await pg.goto(U+f"#/booth/{bid}/0"); await pg.wait_for_selector("#booth-dock"); await pg.wait_for_timeout(1500)
     await pg.evaluate("Booth._test.bringLines(null,true)"); await pg.wait_for_timeout(1500)
     # every line of his placed 10 s apart; line 10's clip also sits before line 9's (a C dropped it early)
-    await pg.evaluate("(()=>{ const R=Booth._test.theirRuns(); R.forEach((x,i)=>{ if (i) { Booth.state.playhead = 10*i; Booth._test.placeHere(x); } }); })()"); await pg.wait_for_timeout(300)
+    await pg.evaluate("(()=>{ const R=Booth._test.theirRuns(); Booth.state.audio.tracks.forEach(t=>{ t.clips=t.clips.filter(c=>!c.line); }); R.forEach((x,i)=>{ if (i) { Booth.state.playhead = 10*i; Booth._test.placeHere(x); } }); })()"); await pg.wait_for_timeout(300)
     await pg.evaluate("""(()=>{ const R=Booth._test.theirRuns(), A=Booth.state.audio; A.tracks.forEach(t=>t.clips.forEach(c=>{ if (c.line&&c.line.from===R[2].from) { c.at = 23.3; c.dur -= 0.2; } }));
       const t=A.tracks.find(t=>t.clips.some(c=>c.line&&c.line.from===R[9].from)), c=t.clips.find(c=>c.line&&c.line.from===R[9].from); t.clips.push(Object.assign({}, c, { at: 85 })); t.clips.sort((a,b)=>a.at-b.at); Booth._test.edited(); })()""")
     # the lines before line 9's clip (at 80 s), as they are: clips on every track, takes and labels
@@ -71,11 +71,22 @@ async def main():
     check(await pg.evaluate(S) == s0, "↪ Line up the rest: nothing before the clip moves")
     await pg.evaluate("Booth._test.undo()"); await pg.wait_for_timeout(300); await pg.evaluate("Booth._test.undo()"); await pg.wait_for_timeout(300)
     check(await pg.evaluate(S) == s0, "⌘Z twice: back as it was")
-    # ⤓ Place a line that's in earlier, to a later spot: its old spot keeps its gap (flagged), nothing between slides
+    # ⤓ Place a line that's in earlier, at a later spot: nothing is taken out (both stay, in twice), nothing before it moves
+    B4 = "Booth.state.audio.tracks.map(t=>t.clips.map(c=>[c.file,+c.at.toFixed(3),+c.dur.toFixed(3)]))"
+    pre = await pg.evaluate(B4)
     await pg.evaluate("Booth.state.playhead = 125; Booth._test.placeAtX(Booth._test.theirRuns()[4])"); await pg.wait_for_timeout(600)
-    mid = await pg.evaluate("(()=>{ const A=Booth.state.audio; return [JSON.stringify(A.tracks.map(t=>t.clips.filter(c=>c.at>40.5&&c.at<79.99).map(c=>[c.file,+c.at.toFixed(3)]))), A.markers.some(m=>/^Gap:/.test(m.note||''))]; })()")
-    want = json.dumps([[ [c[0], c[1]] for c in tr if c[1] > 40.5 ] for tr in json.loads(s0)], separators=(",",":"))
-    check(mid[0] == want and mid[1], "⤓ Place to a later spot: the clips between stay put, and the gap it left is flagged")
+    two = await pg.evaluate("Booth.state.audio.tracks.flatMap(t=>t.clips).filter(c=>c.line&&c.line.from===Booth._test.theirRuns()[4].from).map(c=>+c.at.toFixed(1))")
+    print("line 5 now at:", two)
+    cut = lambda A, t: [[c for c in tr if c[1] < t - 0.01] for tr in A]
+    post = await pg.evaluate(B4)
+    check(cut(post, max(two)) == cut(pre, max(two)) and len(two) == 2 and min(two) == 40, "⤓ Place a line that's in earlier: both copies stay, and nothing before the new one moves")
+    # its pop-up: in twice, Take this one out (only that clip goes; its silence is flagged)
+    ed = await pg.evaluate("(()=>{ const x=Booth._test.theirRuns()[4]; for (let ti=0;ti<Booth.state.audio.tracks.length;ti++){ const ci=Booth.state.audio.tracks[ti].clips.findIndex(c=>c.line&&c.line.from===x.from&&c.at>100); if (ci>=0) Booth._test.selectTake(ti,ci); } return (document.querySelector('#line-ed')||{}).innerText||''; })()")
+    check("in twice" in ed and "Take this one out" in ed, "its pop-up says it's in twice, with Take this one out")
+    whole = await pg.evaluate("JSON.stringify(Booth.state.audio.tracks.map(t=>t.clips.filter(c=>!(c.line&&c.line.from===Booth._test.theirRuns()[4].from&&c.at>100)).map(c=>[c.file,+c.at.toFixed(3),+c.dur.toFixed(3)])))")
+    await pg.click("#line-ed [data-le='twinout']"); await pg.wait_for_timeout(400)
+    after = await pg.evaluate("[JSON.stringify(Booth.state.audio.tracks.map(t=>t.clips.map(c=>[c.file,+c.at.toFixed(3),+c.dur.toFixed(3)]))), Booth.state.audio.markers.some(m=>/^Gap:/.test(m.note||''))]")
+    check(after[0] == whole and after[1], "Take this one out: only that clip goes, nothing else moves, and its silence is flagged")
     # a resend whose takes change part way: the fixes before the first changed take still hold
     fx = await pg.evaluate("""(()=>{ const d=Booth._test.duetData().Jack, R=Booth._test.theirRuns(); d.fix={u:{},skip:[],pin:{},keep:{},ok:{}}; d.fix.keep[R[2].from]=[1]; d.fix.u[R[3].from]=1; d.fix.u[R[9].from]=2;
       const p2=d.pieces.map(p=>Object.assign({},p)); p2[8].dur+=0.5; const k=Booth._test.fixUpTo('Jack', d, p2); return k ? [k.n, Object.keys(k.fix.keep).length, R.findIndex(x=>String(x.from) in k.fix.u)+1, String(R[9].from) in k.fix.u] : null; })()""")

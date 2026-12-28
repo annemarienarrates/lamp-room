@@ -40,10 +40,10 @@ async def main():
     await pg.goto(U+f"#/booth/{bid}/0"); await pg.wait_for_selector("#booth-dock"); await pg.wait_for_timeout(1500)
     await pg.evaluate("Booth._test.bringLines(null,true)"); await pg.wait_for_timeout(1500)
     # every line of his placed 10 s apart; line 10's clip also sits before line 9's (a C dropped it early)
-    await pg.evaluate("(()=>{ const R=Booth._test.theirRuns(); R.forEach((x,i)=>{ if (i) { Booth.state.playhead = 10*i; Booth._test.placeHere(x); } }); })()"); await pg.wait_for_timeout(300)
+    await pg.evaluate("(()=>{ const R=Booth._test.theirRuns(); Booth.state.audio.tracks.forEach(t=>{ t.clips=t.clips.filter(c=>!c.line); }); R.forEach((x,i)=>{ if (i) { Booth.state.playhead = 10*i; Booth._test.placeHere(x); } }); })()"); await pg.wait_for_timeout(300)
     await pg.evaluate("""(()=>{ const R=Booth._test.theirRuns(), A=Booth.state.audio; A.tracks.forEach(t=>t.clips.forEach(c=>{ if (c.line&&c.line.from===R[2].from) { c.at = 23.3; c.dur -= 0.2; } }));
       const t=A.tracks.find(t=>t.clips.some(c=>c.line&&c.line.from===R[9].from)), c=t.clips.find(c=>c.line&&c.line.from===R[9].from); t.clips.push(Object.assign({}, c, { at: 85 })); t.clips.sort((a,b)=>a.at-b.at); Booth._test.edited(); })()""")
-    await pg.evaluate("(()=>{ const R=Booth._test.theirRuns(); R.forEach((x,i)=>{ if (i) { Booth.state.playhead = 10*i; Booth._test.placeHere(x); } }); })()"); await pg.wait_for_timeout(300)
+    await pg.evaluate("(()=>{ const R=Booth._test.theirRuns(); Booth.state.audio.tracks.forEach(t=>{ t.clips=t.clips.filter(c=>!c.line); }); R.forEach((x,i)=>{ if (i) { Booth.state.playhead = 10*i; Booth._test.placeHere(x); } }); })()"); await pg.wait_for_timeout(300)
     INFO = """(()=>{ const R=Booth._test.theirRuns(), d=Booth._test.duetData().Jack; return R.map(x=>{ const l=d.lines.find(z=>z.from===x.from); const t=l&&l.pieces?Booth._test.takeInfo(x,l):{}; return [l&&l.pieces?l.pieces.join('+'):null, !!t.other]; }); })()"""
     i0 = await pg.evaluate(INFO); print("before:", i0)
     dr = await pg.evaluate("(()=>{ const d=Booth._test.driftAt('Jack'), R=Booth._test.theirRuns(); return d ? R.findIndex(x=>x.from===d.from)+1 : 0; })()")
@@ -70,6 +70,8 @@ async def main():
     pl = await pg.evaluate("(()=>{ const R=Booth._test.theirRuns(); let c=null; Booth.state.audio.tracks.forEach(t=>t.clips.forEach(z=>{ if (z.line&&z.line.from===R[11].from) c=z; })); return c ? +c.at.toFixed(2) : null; })()")
     un2 = await pg.evaluate("Booth._test.unusedTakes('Jack')"); print("📍 placed at", pl, "| list now:", un2)
     check(pl == 130 and not any(u["ks"] == g for u in un2), "📍 puts a take in at the playhead as the line you name, and it leaves the list")
+    n12 = await pg.evaluate("Booth.state.audio.tracks.flatMap(t=>t.clips).filter(c=>c.line&&c.line.from===Booth._test.theirRuns()[11].from).length")
+    check(n12 == 2, "📍 a line that was in already: its other clip stays (in twice), nothing is taken out")
     # on the selected clip: the clip of line 3 plays line 4's take; line 3's own take comes back to the list
     k4 = await pg.evaluate("(()=>{ const R=Booth._test.theirRuns(), d=Booth._test.duetData().Jack; return d.lines.find(z=>z.from===R[3].from).pieces[0]-1; })()")
     await pg.evaluate("(()=>{ const R=Booth._test.theirRuns(); for (let ti=0; ti<Booth.state.audio.tracks.length; ti++) { const ci=Booth.state.audio.tracks[ti].clips.findIndex(c=>c.line&&c.line.from===R[2].from); if (ci>=0) return Booth._test.selectTake(ti,ci); } })()")
@@ -77,6 +79,15 @@ async def main():
     await pg.evaluate("Booth._test.useTakes('Jack', [%d], null, 'clip')" % k4); await pg.wait_for_timeout(600)
     un3 = await pg.evaluate("Booth._test.unusedTakes('Jack')"); print("after On selected clip:", un3)
     check(any(k3 in u["ks"] for u in un3), "On selected clip: the clip plays the take you chose, and its old take comes back to the list")
+    # 🧩 Use on a line whose clip plays other audio (placed by ear): that clip is left alone
+    await pg.evaluate("(()=>{ const R=Booth._test.theirRuns(); Booth.state.audio.tracks.forEach(t=>t.clips.forEach(c=>{ if (c.line&&c.line.from===R[5].from) c.line={r:'Jack',from:R[6].from}; })); })()")
+    f7 = await pg.evaluate("JSON.stringify(Booth.state.audio.tracks.flatMap(t=>t.clips).filter(c=>c.line&&c.line.from===Booth._test.theirRuns()[6].from).map(c=>[c.file,+c.at.toFixed(2)]))")
+    ku = await pg.evaluate("Booth._test.unusedTakes('Jack').map(u=>u.ks)"); print("unused before Use:", ku)
+    if ku:
+      await pg.evaluate("Booth._test.useTakes('Jack', %s, Booth._test.theirRuns()[6].from, 'use')" % json.dumps(ku[0])); await pg.wait_for_timeout(500)
+      f7b = await pg.evaluate("JSON.stringify(Booth.state.audio.tracks.flatMap(t=>t.clips).filter(c=>c.line&&c.line.from===Booth._test.theirRuns()[6].from).map(c=>[c.file,+c.at.toFixed(2)]))")
+      check(f7b == f7, "🧩 Use: a clip placed by ear under that line's label (its audio is another take) is left alone")
+      await pg.evaluate("Booth._test.undo()"); await pg.wait_for_timeout(300)
     # search by words, and the pop-up's search box lists every line
     q = await pg.evaluate("(()=>{ const R=Booth._test.theirRuns(), w=R[7].text.replace(/[“”]/g,'').split(/\\s+/).slice(0,4).join(' '); return [Booth._test.lineFrom('Jack', w) === R[7].from || Booth._test.lineFrom('Jack', w) === null, Booth._test.lineFrom('Jack', '8 · x') === R[7].from]; })()")
     check(q[0] and q[1], "a search box finds a line by its number or its words")

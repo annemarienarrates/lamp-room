@@ -6,7 +6,7 @@
   const waits = {};
   function w() {
     if (worker) return worker;
-    worker = new Worker("js/proof-worker.js?v=202612272028", { type: "module" });
+    worker = new Worker("js/proof-worker.js?v=202612280046", { type: "module" });
     worker.onmessage = e => {
       const m = e.data || {};
       if (m.type === "progress") { onProgress && onProgress(m); return; }

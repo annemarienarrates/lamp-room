@@ -184,14 +184,14 @@
   async function placeAt(x, noUndo) {
     if (!x || B.rec || B.busy) return; const l = lineFor(x); if (!l) return;
     if (!noUndo) pushUndo();
+    // placing never takes another clip out: if the line is in somewhere already, both stay (its pop-up says so)
     let t = B.playhead != null ? B.playhead : len(); const p = placedClip(x);
-    if (p) {
-      const c = B.audio.tracks[p.ti].clips[p.ci]; B.audio.tracks[p.ti].clips.splice(p.ci, 1);
-      const shared = B.audio.tracks.some((_, k) => T().extract(B.audio, k, c.at, c.at + c.dur).length);
-      if (c.at + c.dur <= t + 0.01) gapFlag(c, x);          // before where it goes: its gap stays (closing it would slide your work)
-      else if (!shared) { T().deleteRange(B.audio, c.at, c.at + c.dur); if (t > c.at) t = c.at; }
-    }
     t = await spliceAt(x, l, t, true); B.playhead = t + l.dur + 0.3; edited(); renderSide();
+    if (p) twiceNote(x, t);
+  }
+  function twiceNote(x, t) {
+    const o = B.audio.tracks.flatMap(z => z.clips).find(c => c.line && c.line.r === x.r && c.line.from === x.from && Math.abs(c.at - t) > 0.05);
+    if (o) notice("“" + short(x.text, 8) + "” is in twice now: the other is at " + clock(o.at) + ". Nothing was taken out; click either clip to Take that one out.");
   }
   // Skip this spot: a C pressed by accident dropped a line where none belongs, so each line after it sits one spot early.
   // This spot is cleared (its gap closes where nothing else plays) and this line and the ones after it each move down into
@@ -223,24 +223,24 @@
     const r = c.line.r, was = theirRuns().find(z => z.r === r && z.from === c.line.from), y = theirRuns().find(z => z.r === r && z.from === to), ly = y && lineFor(y);
     if (!ly) { toast("That line has no take yet."); return; }
     pushUndo();
-    const py = placedClip(y), other = py && B.audio.tracks[py.ti].clips[py.ci];
-    if (other && other !== c) {
-      B.audio.tracks[py.ti].clips.splice(py.ci, 1);
-      const shared = B.audio.tracks.some((_, k) => T().extract(B.audio, k, other.at, other.at + other.dur).length);
-      if (other.at < c.at) gapFlag(other, y);              // before this spot: its gap stays, flagged
-      else if (!shared) T().deleteRange(B.audio, other.at, other.at + other.dur);
-    }
+    const py = placedClip(y), other = py && B.audio.tracks[py.ti].clips[py.ci];   // if it's in elsewhere, that stays (flagged in twice)
     let ti = -1, ci = -1; B.audio.tracks.forEach((t, k) => { const i = t.clips.indexOf(c); if (i >= 0) { ti = k; ci = i; } });
     if (ti < 0) return;
     c.line = { r, from: to }; swapClip(ti, ci, ly);
     B.selTake = { ti, ci: B.audio.tracks[ti].clips.findIndex(z => z.line && z.line.r === r && z.line.from === to) };
     edited(); renderSide(); renderEditBar(); renderTransport();
-    notice("“" + short(y.text, 8) + "” is in here now" + (was ? "; “" + short(was.text, 6) + "” is out, to ⤓ Place where it belongs" : "") + ". ⌘Z puts it back.");
+    notice("“" + short(y.text, 8) + "” is in here now" + (was ? "; “" + short(was.text, 6) + "” is out, to ⤓ Place where it belongs" : "") + (other && other !== c ? ". It's also in at " + clock(other.at) + " (nothing was taken out: click either to Take that one out)" : "") + ". ⌘Z puts it back.");
   }
-  // a line taken out from before where you're working leaves its silence, with a flag to close it yourself
-  function gapFlag(c, x) {
-    B.audio.markers.push({ id: Prep.uid(), t: c.at, w: x ? x.from : 0, ctx: x ? short(x.text, 8) : "", note: "Gap: " + (x ? "“" + short(x.text, 6) + "”" : "a line") + " moved out of here (" + c.dur.toFixed(1) + " s). Close it if nothing belongs here.", done: false });
+  // Take that one out (a line in twice): only that clip goes; its silence stays, flagged, so nothing else moves
+  function twinOut(c) {
+    if (!c || !c.line || B.rec || B.busy) return;
+    let ti = -1, ci = -1; B.audio.tracks.forEach((t, k) => { const i = t.clips.indexOf(c); if (i >= 0) { ti = k; ci = i; } }); if (ti < 0) return;
+    const x = theirRuns().find(z => z.r === c.line.r && z.from === c.line.from);
+    pushUndo(); B.audio.tracks[ti].clips.splice(ci, 1);
+    B.audio.markers.push({ id: Prep.uid(), t: c.at, w: x ? x.from : 0, ctx: x ? short(x.text, 8) : "", note: "Gap: " + (x ? "“" + short(x.text, 6) + "”" : "a line") + " taken out of here (" + c.dur.toFixed(1) + " s). Close it if nothing belongs here.", done: false });
     B.audio.markers.sort((a, b) => a.t - b.t);
+    B.selTake = null; edited(); renderSide(); renderEditBar(); renderTransport();
+    notice("Taken out at " + clock(c.at) + "; its silence is flagged. Nothing else moved. ⌘Z puts it back.");
   }
   // 📍: the line's take at the playhead, on their track. Nothing else moves: its old place is left as it was, without it.
   function placeHere(x, noUndo) {
@@ -248,10 +248,12 @@
     if (B.playhead == null) { toast("Click where it goes first (that puts the playhead there), then 📍."); return; }
     const ti = coTrack(x.r); if (ti < 0) { toast("No free track for " + nm(x.r) + "'s lines."); return; }
     if (!noUndo) pushUndo();
-    B.audio.tracks.forEach(tr => { tr.clips = tr.clips.filter(c => !(c.line && c.line.r === x.r && c.line.from === x.from)); });
-    T().overwrite(B.audio, ti, [{ file: l.file, off: l.hin || 0, dur: l.dur, at: 0, line: { r: x.r, from: x.from } }], B.playhead);
+    const t = B.playhead, was = placedClip(x), under = B.audio.tracks[ti].clips.some(c => c.at < t + l.dur - 0.01 && c.at + c.dur > t + 0.01);
+    if (under) T().insertGap(B.audio, t, l.dur + 0.35);   // never covers another clip: makes room, as ⤓ Place does
+    T().overwrite(B.audio, ti, [{ file: l.file, off: l.hin || 0, dur: l.dur, at: 0, line: { r: x.r, from: x.from } }], t);
     const sl = slotOf(x); if (sl) B.audio.markers = B.audio.markers.filter(m => m !== sl);
-    edited(); renderSide(); notice("📍 “" + short(x.text, 8) + "” placed at " + clock(B.playhead) + ". Nothing else moved.");
+    edited(); renderSide(); notice("📍 “" + short(x.text, 8) + "” placed at " + clock(t) + (under ? ": a clip was there, so room was made for it" : ". Nothing else moved") + ".");
+    if (was) twiceNote(x, t);
   }
   // ⌘Z right after their line dropped in while you record: only that line comes out, and you keep recording
   function undoDrop() {

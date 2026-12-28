@@ -450,13 +450,14 @@
     const fix = fixOf(rec);
     orderRuns(B.chap, r).forEach(z => { fix.keep[z.from] = takesOf(rec, z.from).filter(k => !ks.includes(k)); });
     fix.keep[y.from] = ks.slice(); fix.skip = fix.skip.filter(k => !ks.includes(k)); delete fix.pin[y.from]; delete fix.u[y.from]; if (fix.ok) delete fix.ok[y.from];
+    const p0 = placedClip(y), c0 = p0 && B.audio.tracks[p0.ti].clips[p0.ci], l0 = lineFor(y), real = !!(c0 && l0 && c0.file === l0.file);   // is it really that line (label and audio agree)?
     await buildLines(r, B.chap, rec);
     const l = lineFor(y), tk = "take" + (ks.length > 1 ? "s " : " ") + ks.map(k => k + 1).join("+");
     if (how === "clip") { const ci = B.audio.tracks[st.ti].clips.indexOf(sel); if (ci >= 0 && l) swapClip(st.ti, ci, l); edited(); renderSide(); notice("🧩 " + tk + " now play" + (ks.length > 1 ? "" : "s") + " on this clip (“" + short(y.text, 6) + "”). Its old take is back in the list. ⌘Z undoes it."); return; }
     if (how === "here") { placeHere(y, true); return; }
     if (how === "place") { await placeAt(y, true); notice("🧩 " + tk + " placed as “" + short(y.text, 6) + "”. ⌘Z undoes it."); return; }
-    const p = placedClip(y); if (p && l) swapClip(p.ti, p.ci, l);
-    edited(); renderSide(); notice("🧩 " + tk + " " + (ks.length > 1 ? "are" : "is") + " now “" + short(y.text, 6) + "”" + (p ? ", swapped in where it sits" : ": ⤓ Place it where it goes") + ". ⌘Z undoes it.");
+    const p = real ? placedClip(y) : null; if (p && l) swapClip(p.ti, p.ci, l);   // a clip placed by ear under that label is left alone
+    edited(); renderSide(); notice("🧩 " + tk + " " + (ks.length > 1 ? "are" : "is") + " now “" + short(y.text, 6) + "”" + (p ? ", swapped in where it sits" : c0 ? ": its clip at " + clock(c0.at) + " plays other audio, so it was left alone. ⤓ Place this where it goes" : ": ⤓ Place it where it goes") + ". ⌘Z undoes it.");
   }
   function unusedHtml(r, dis) {
     const rec = duetData()[r], gs = unusedTakes(r); if (!rec || !gs.length) return "";

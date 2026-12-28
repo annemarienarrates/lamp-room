@@ -99,7 +99,7 @@
     if (isOk(rec, l)) out.push(`<div class="le-row"><span class="stu-note">🔒 ✓ Good: locked. Fixes elsewhere never change it.</span>${b("ok", "🔓 Unlock", "Take the ✓ off, so fixes before it can re-flow it again")}</div>`);
     else if (fix && fix.lockAt != null && c.at < fix.lockAt - 0.01) out.push(`<div class="stu-note">🔒 Before your last fix (${clock(fix.lockAt)}): locked. A fix you make on this clip still works on it.</div>`);
     const twin = B.audio.tracks.flatMap(t => t.clips).find(z => z !== c && z.line && z.line.r === r && z.line.from === x.from);
-    if (twin) out.push(`<div class="stu-note warn-note">⚠ This line is in twice: its other clip is at ${clock(twin.at)}. One of them is the wrong line.</div>`);
+    if (twin) out.push(`<div class="le-row"><span class="stu-note warn-note">⚠ This line is in twice: its other clip is at ${clock(twin.at)}.</span>${b("twinout", "Take this one out", "Only this clip goes; its silence stays, flagged. Nothing else moves")}</div>`);
     const ll = B.lastLabel; if (ll && ll.clip === c) out.push(`<div class="le-row le-cut">🏷 Labelled. The clips after it: ${b("rest2", "🎯 Line up the rest by word timing", "Each take after this one goes to the line their word timing heard it on, from this clip on; nothing before it moves")}${b("rest", "↪ in order", "The takes after this one go to the lines after it, one after another, from this clip on")}</div>`);
     return out.join("");
   }
@@ -123,6 +123,7 @@
     if (a === "rest") { const ll = B.lastLabel; if (ll && ll.clip === c) { await lineUpRest(r, from, c); selectClip(c); } return; }
     if (a === "rest2") { const ll = B.lastLabel; if (ll && ll.clip === c) { B.lastLabel = null; await restByTiming(r, from, c); selectClip(c); } return; }
     if (a === "align") { await alignFrom(r, from, c); selectClip(c); return; }
+    if (a === "twinout") { twinOut(c); return; }
     if (a !== "close") B.lastLabel = null;
     if (a === "close") { B.cutPick = null; B.selTake = null; renderEditBar(); renderTransport(); return; }
     if (a === "hear") { B.sel = { a: Math.max(0, c.at - 1.5), b: Math.min(len(), c.at + c.dur + 1.5) }; await togglePlay(true); B.sel = null; return; }
