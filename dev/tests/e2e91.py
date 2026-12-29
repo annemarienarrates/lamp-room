@@ -58,5 +58,10 @@ async def main():
     await pg.click('[data-act="ot-stop"][data-id="t-gale"]'); await pg.wait_for_timeout(1200)
     r5 = await pg.evaluate("(LL.compute(), {cfg:(LL.S.cfg.overtime||[]).length, late:LL.S.sim.out['t-gale'].late, cap:LL.capacity('anne', LL.addDays(LL.TODAY(),1))})")
     check(r5["cfg"] == 0 and r5["late"], "Turn off removes it and the title is late again")
+    # delivered past its due date (waiting only on pickups): no late or overtime notice any more
+    await pg.evaluate("""(async()=>{ const t=LL.tById('t-gale'); const st=t.stages.map(s=>Object.assign({}, s, { done:true, doneDate: LL.TODAY() })); st.push({id:'pk',type:'pickups',owner:'anne',after:['deliver']}); await LL.patch('titles','t-gale',{stages:st, due: LL.addDays(LL.TODAY(), -10)}); })()"""); await pg.wait_for_timeout(500)
+    await pg.goto(U+"#/library"); await pg.wait_for_timeout(300); await pg.goto(U+"#/almanac"); await pg.wait_for_timeout(1200)
+    r6 = await pg.evaluate("(LL.compute(), {late:LL.S.sim.out['t-gale'].late, ot:LL.S.sim.out['t-gale'].ot, status:LL.tById('t-gale').status, note:[...document.querySelectorAll('.alert')].some(a=>/Glass Gale<\\/b> forecasts/.test(a.innerHTML))})")
+    print(r6); check(not r6["late"] and r6["ot"] == 0 and r6["status"] == "active" and not r6["note"], "delivered after its due date and waiting on pickups: still active, but no late or overtime notice")
     print("ERRORS:", errs); check(not errs, "no page errors"); await br.close()
 asyncio.run(main()); srv.terminate()

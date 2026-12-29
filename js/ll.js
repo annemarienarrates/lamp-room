@@ -247,9 +247,10 @@ function simulate(extra,opts={}){
     const finish=t.kind==='author'?maxDate(sts.filter(o=>o.s.type!=='market').map(o=>o.finish||'9999-12-31')):(del?.finish||null);
     const target=targetOf(t);
     const hoursAfter=lim=>{let h=0;if(!lim)return 0;for(const [day,list] of Object.entries(alloc))if(day>lim)for(const a of list)if(a.tid===t.id&&a.type!=='pickups'&&a.type!=='market')h+=a.h;return h;};
-    const late=!!(hardDue(t)&&finish&&finish>t.due), amber=!!(hardDue(t)&&finish&&!late&&finish>target);
+    const delivered=t.kind!=='author'&&!!del?.s.done;   // delivered: past forecasting, so no late or overtime notices (it can still wait on pickups)
+    const late=!delivered&&!!(hardDue(t)&&finish&&finish>t.due), amber=!delivered&&!!(hardDue(t)&&finish&&!late&&finish>target);
     const invoice=t.invoiceDate||(del?.s.done?del.s.doneDate:null)||del?.finish||null;
-    out[t.id]={finish,target,late,amber,recDone:t.kind==='author'?null:lastRec(t),ot:hoursAfter(t.due),otTarget:hoursAfter(target),check:t.kind==='author'?null:(t.checkDate||(invoice?addBD(invoice,clearDaysFor(t.client)):null)),checkActual:!!t.checkDate,started:started[t.id]};
+    out[t.id]={finish,target,late,amber,recDone:t.kind==='author'?null:lastRec(t),ot:delivered?0:hoursAfter(t.due),otTarget:delivered?0:hoursAfter(target),check:t.kind==='author'?null:(t.checkDate||(invoice?addBD(invoice,clearDaysFor(t.client)):null)),checkActual:!!t.checkDate,started:started[t.id]};
   }
   return {alloc,byKey,out,st,star};
 }
