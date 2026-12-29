@@ -116,11 +116,15 @@
     await ws.close();
   }
 
-  // file name from the pattern: {book} {chapter} {title} {n} {nn} {nnn}
-  function fileName(pattern, book, chapter, index) {
-    const n = index + 1, title = chapter.title || "Chapter " + n, seq = window.LRCredits ? LRCredits.seqOf(book, chapter) : n;
+  // file name from the pattern: {book} {chapter} {title} {n} {nn} {nnn} {seq} {name}, and {ch} (the chapter's own number),
+  // {series}, {si} (series initials), {bn} (book number in the series), {part} and {me} (yours, set per series)
+  function fileName(pattern, book, chapter, index, who) {
+    const n = index + 1, title = chapter.title || "Chapter " + n, C = window.LRCredits, seq = C ? C.seqOf(book, chapter) : n, me = who || Store.me() || "";
+    const chn = /(\d+)/.exec(title), sname = C ? C.seriesName(book) : book.series || "";
     const map = { book: book.title, chapter: /^chapter\s*\d+/i.test(title) ? title.replace(/:.*$/, "") : title, title, n: String(n), nn: String(n).padStart(2, "0"), nnn: String(n).padStart(3, "0"),
-      seq: String(seq).padStart(3, "0"), name: window.LRCredits ? LRCredits.cleanName(title) : title };
+      seq: String(seq).padStart(3, "0"), name: C ? C.cleanName(title) : title,
+      ch: chn ? String(+chn[1]) : (C ? C.cleanName(title) : title), series: sname, si: C ? C.initials(sname) : "", bn: C ? C.bookNo(book) : "",
+      part: C ? C.filePart(book, me) : "", me: C ? C.fileMe(book, me) : me };
     const out = String(pattern || "{book} - {nn} - {chapter}").replace(/\{(\w+)\}/g, (m, k) => (k.toLowerCase() in map ? map[k.toLowerCase()] : m))
       .replace(/[\\/:*?"<>|]+/g, "").replace(/\s+/g, " ").trim();
     return out || "Untitled";

@@ -72,7 +72,7 @@
         ["Scrolling the waveform", "Scroll while stopped and the waveform stays where you put it, to look around. It comes back to the playhead when you click the waveform or a word, or press Play or Record."],
         ["Fades", "Drag the small white dots at a take's bottom corners, or type fade lengths in Tools ▸ Levels, fades & spacing. Every cut already gets a tiny fade so it never clicks."],
         ["Add space", "G adds half a second at the playhead."],
-        ["Export", "Export chapter: WAV, MP3, or raw for Auphonic. Files are named by your delivery rule (003_Chapter_01), or the client's own pattern."],
+        ["Export", "Export chapter: WAV, MP3, or raw for Auphonic. Files are named by your delivery rule (003_Chapter_01), the client's own pattern, or the series' own (tick it in the export box: it wins, and it's shared). Extra pieces: {ch} the chapter's own number, {series} {si} its initials, {bn} the book's number in the series, {part} and {me} yours, kept per series (CH{ch}_{si}_B{bn}_{part}_{me} → CH1_SA_B2_Females_AnneMarie)."],
       ] },
     { id: "tools", icon: "🎛", title: "Tools panel", lead: "Open it with the Tools tab on the right (or Shift+P). Pick a page from the menu at the top.",
       items: [

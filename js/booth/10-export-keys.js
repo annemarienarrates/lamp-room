@@ -30,12 +30,14 @@
   // auto: export at once with the settings you used last (Send and save), unless it's an Auphonic send; onDone runs after
   function exportDialog(afterComplete, auto, onDone) {
     if (B.rec) return;
-    const S = Store.settings, pat = (window.LRCredits && LRCredits.pattern(B.book)) || (S.namePattern && S.namePattern !== "{book} - {nn} - {chapter}" ? S.namePattern : "{seq}_{name}");
+    const S = Store.settings, pat0 = () => (window.LRCredits && LRCredits.pattern(B.book)) || (S.namePattern && S.namePattern !== "{book} - {nn} - {chapter}" ? S.namePattern : "{seq}_{name}");
+    let pat = pat0(); const sname = LRCredits.seriesName(B.book), me = B.readingAs || Store.me() || "";
     const toShared = !!B.expShared; B.expShared = false;
     const st = B.exp = B.exp || { fmt: localStorage.getItem("lr-xfmt") || "wav", dest: "folder" };
+    if (st.patBook !== B.book.id) { st.pat = ""; st.patBook = B.book.id; }   // a pattern typed for one book's export doesn't follow you to another
     const ov = document.createElement("div"); ov.className = "overlay";
     const draw = () => {
-      const base = LRExport.fileName(st.pat || pat, B.book, B.chap, B.ci), ext = st.fmt === "mp3" ? ".mp3" : ".wav", aup = st.fmt === "auphonic";
+      pat = pat0(); const base = LRExport.fileName(st.pat || pat, B.book, B.chap, B.ci, me), ext = st.fmt === "mp3" ? ".mp3" : ".wav", aup = st.fmt === "auphonic";
       const spc = amLead() ? spliceCheck() : { total: 0 }, spBad = spc.total && (spc.warns.length || spc.missing || spc.waiting);
       ov.innerHTML = `<div class="card reader" style="max-width:600px"><h2>⤓ Export ${esc(B.chap.title)}</h2>
         ${spc.total ? `<p class="small ${spBad ? "warn-t" : "muted"}" style="margin:0 0 8px">${spBad ? "⚠" : "✓"} ${esc(spliceSummary(spc))}${spBad ? " · see 🤝 Collaborate for which ones" : ""}</p>` : ""}
@@ -43,14 +45,25 @@
           .map(([k, l, s]) => `<button class="xopt ${st.fmt === k ? "on" : ""}" data-f="${k}"><b>${l}</b><span>${s}</span></button>`).join("")}</div>
         <label style="display:flex;margin-top:12px">File name<input id="xname" value="${esc(base)}"></label>
         <label style="display:flex;margin-top:8px">Naming pattern<input id="xpat" value="${esc(st.pat || pat)}"></label>
-        <p class="small muted">{book} {chapter} {title} {n} {nn} {nnn}. ${B.audio.tracks.length > 1 && !(aup && st.multi) ? "All audible tracks are mixed down at their volumes. " : ""}${!aup && st.fmt !== "mp3" && B.audio.markers.some(m => m.note) ? "Named markers are written into the WAV." : ""}</p>
+        ${sname ? `<label class="check small" style="margin-top:4px"><input type="checkbox" id="xser" ${LRCredits.seriesNaming(B.book) && LRCredits.seriesNaming(B.book).pattern ? "checked" : ""}> The pattern for every book in <b>${esc(sname)}</b> (for both of you). Unticked: its client's or the Library's, and a pattern you type is for this export only.</label>` : ""}
+        ${sname && /\{(part|me)\}/i.test(st.pat || pat) ? `<div class="row" style="margin-top:6px"><label style="flex:1">Your part, for {part}<input data-xwho="part" value="${esc(LRCredits.filePart(B.book, me))}" placeholder="e.g. Females"></label><label style="flex:1">Your name, for {me}<input data-xwho="me" value="${esc(LRCredits.fileMe(B.book, me))}"></label></div>` : ""}
+        <p class="small muted">{seq} {name} {book} {chapter} {title} {n} {nn} {nnn} · {ch} the chapter's own number · {series} {si} its initials · {bn} the book's number · {part} {me} yours, kept per series. ${B.audio.tracks.length > 1 && !(aup && st.multi) ? "All audible tracks are mixed down at their volumes. " : ""}${!aup && st.fmt !== "mp3" && B.audio.markers.some(m => m.note) ? "Named markers are written into the WAV." : ""}</p>
         ${aup ? aupPanel(st) : ""}
         <div id="xmsg"></div>
         <div class="row ${aup ? "hidden" : ""}" style="margin-top:6px"><label class="check"><input type="radio" name="xd" value="folder" ${st.dest === "folder" ? "checked" : ""}> Your exports folder for this book (Studio ▸ book ▸ exports ▸ ${esc(safeName(B.readingAs || Store.me() || "Me"))})</label><label class="check"><input type="radio" name="xd" value="choose" ${st.dest === "choose" ? "checked" : ""}> Choose where to save…</label></div>
         <div id="xprog" class="bar hidden" style="margin-top:12px"><i style="width:0;background:var(--accent)"></i></div>
         <div class="row" style="margin-top:12px"><div class="spacer"></div><button class="btn quiet" data-x>Cancel</button><button class="btn primary" id="xgo" ${aup && !LRAuphonic.key() ? "disabled" : ""}>${aup ? "Send to Auphonic" : "Export " + esc(ext.slice(1).toUpperCase())}</button></div></div>`;
       $$("[data-f]", ov).forEach(b => b.onclick = () => { st.fmt = b.dataset.f; localStorage.setItem("lr-xfmt", st.fmt); draw(); });
-      $("#xpat", ov).onchange = e => { st.pat = e.target.value; Store.settings.namePattern = e.target.value; Store.saveSettings(); draw(); };
+      $("#xpat", ov).onchange = e => {
+        st.pat = e.target.value.trim();
+        const xs0 = $("#xser", ov);
+        if (sname && xs0 && xs0.checked) { const sn = LRCredits.seriesNaming(B.book, true); sn.pattern = st.pat; st.pat = ""; Store.saveSettings(); }   // this series' own pattern
+        else if (!sname) { Store.settings.namePattern = st.pat; Store.saveSettings(); }                                                                  // no series: the Library's, as before
+        // (a series book, unticked: this export only)
+        draw();
+      };
+      const xs = $("#xser", ov); if (xs) xs.onchange = () => { const sn = LRCredits.seriesNaming(B.book, true); sn.pattern = xs.checked ? (st.pat || pat) : ""; if (!xs.checked) st.pat = ""; Store.saveSettings(); draw(); };
+      $$("[data-xwho]", ov).forEach(i => i.onchange = () => { const sn = LRCredits.seriesNaming(B.book, true), w = sn.who[me] = sn.who[me] || {}; w[i.dataset.xwho] = i.value.trim(); Store.saveSettings(); draw(); });
       $$("[name=xd]", ov).forEach(r => r.onchange = () => { st.dest = r.value; });
       $("[data-x]", ov).onclick = () => ov.remove();
       $("#xgo", ov).onclick = () => { const name = $("#xname", ov).value.trim() || base; return st.fmt === "auphonic" ? goAuphonic(name) : go(name, ext); };

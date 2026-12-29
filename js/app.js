@@ -1325,7 +1325,8 @@
       </div><p class="small muted">Workdays are Monday–Friday, skipping US federal holidays. In a full-cast book, the book page and dashboard count only the lines read by the narrators on this computer (the whole book is shown beside them).</p></div>
       <div class="card"><h3>Export file names</h3><div class="row">
         <label style="flex:1">Pattern<input id="np" value="${esc(S.namePattern && S.namePattern !== "{book} - {nn} - {chapter}" ? S.namePattern : "{seq}_{name}")}"></label></div>
-        <p class="small muted">The default is your delivery rule: <b>{seq}_{name}</b> gives 001_Opening_Credits, 002_Previously, 003_Chapter_01 (a running number across everything included, chapters padded to two digits). Also: {book} {chapter} {n} {nn} {nnn}. A client profile can set its own.</p></div>
+        <p class="small muted">The default is your delivery rule: <b>{seq}_{name}</b> gives 001_Opening_Credits, 002_Previously, 003_Chapter_01 (a running number across everything included, chapters padded to two digits). Also: {book} {chapter} {n} {nn} {nnn}, {ch} (the chapter's own number), {series} {si} (its initials) {bn} (the book's number), {part} {me} (yours, per series). A client profile can set its own, and a series its own (from the export box), which wins.</p>
+        ${Object.entries(S.seriesNaming || {}).filter(([, v]) => v && v.pattern).map(([k, v]) => `<div class="row" style="margin-top:6px"><label style="flex:1">${esc(v.name)}<input data-snp="${esc(k)}" value="${esc(v.pattern)}"></label><button class="btn quiet small" data-snx="${esc(k)}" title="Stop using a pattern of its own: back to its client's">×</button></div>`).join("")}</div>
       <div class="card"><h3>Clients & credits</h3><p class="small muted">Each client's credit wording, filled in from the book: {Publisher} {PublisherLegal} {Website} {Title} {Author} {PerformedBy} {AuthorYear} {Year}. {Year} is the delivery year (the due date's year, or this year). A blank line starts a new paragraph.</p>
         ${LRCredits.clients().map((c, i) => `<details class="cl-card" ${B_openClient === c.id ? "open" : ""} data-cid="${esc(c.id)}"><summary><b>${esc(c.name || "New client")}</b></summary>
           <div class="row"><label style="flex:1">Client name (as on the book)<input data-cl="${i}" data-k="name" value="${esc(c.name || "")}"></label><label style="flex:1">Publisher, as said in credits<input data-cl="${i}" data-k="publisher" value="${esc(c.publisher || "")}"></label></div>
@@ -1429,6 +1430,8 @@
     $("#wp").onchange = async e => { const v = Number(e.target.value) || 9300; S.wpfh = v; save(); if (window.LL && LL.saveCfg) await LL.saveCfg({ wordsPerFH: v }); viewSettings(); };
     $("#platSel").onchange = e => LRPlat.set(e.target.value);
     $("#np").onchange = e => { S.namePattern = e.target.value; save(); viewSettings(); };
+    $$("[data-snp]").forEach(i => i.onchange = () => { const v = S.seriesNaming[i.dataset.snp]; if (v) { v.pattern = i.value.trim(); save(); viewSettings(); } });
+    $$("[data-snx]").forEach(b => b.onclick = () => { const v = S.seriesNaming[b.dataset.snx]; if (v) { v.pattern = ""; save(); viewSettings(); } });
     $$(".cl-card").forEach(d => d.addEventListener("toggle", () => { if (d.open) B_openClient = d.dataset.cid; else if (B_openClient === d.dataset.cid) B_openClient = null; }));
     $$("[data-cl]").forEach(el => el.onchange = () => { const c = S.clients[+el.dataset.cl]; c[el.dataset.k] = el.value; B_openClient = c.id; save(); if (el.dataset.k === "name") viewSettings(); });
     $$("[data-cldel]").forEach(b => b.onclick = () => { const c = S.clients[+b.dataset.cldel]; if (!confirm("Remove " + (c.name || "this client") + "?")) return; S.clients.splice(+b.dataset.cldel, 1); save(); viewSettings(); });

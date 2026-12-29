@@ -73,6 +73,28 @@
     if (m) return "Chapter_" + m[1].padStart(2, "0");
     return t.replace(/<3/g, "").replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_+|_+$/g, "") || "Untitled";
   }
-  function pattern(book) { const c = clientOf(book); return (c && c.naming) || null; }
-  window.LRCredits = { ROYAL_GUARD, DEFAULT_NAMING, clients, clientOf, values, build, apply, seqOf, cleanName, pattern, performers, fill };
+  // ---------- a series' own naming (shared Library settings): its pattern, and each reader's {part} and {me} ----------
+  function seriesName(book) { return (book.series || "").trim() || (window.LL && LL.S && book.titleId && ((LL.S.titles || []).find(t => t.id === book.titleId) || {}).series) || ""; }
+  function seriesNaming(book, create) {
+    const n = seriesName(book); if (!n) return null; const S = Store.settings, k = norm(n);
+    if (create) { S.seriesNaming = S.seriesNaming || {}; S.seriesNaming[k] = S.seriesNaming[k] || { name: n, pattern: "", who: {} }; }
+    return (S.seriesNaming || {})[k] || null;
+  }
+  // the book's number in its series: the planner's "Book # in series", else the number at the end of its title
+  function bookNo(book) {
+    const t = window.LL && LL.S && book.titleId && (LL.S.titles || []).find(x => x.id === book.titleId); if (t && t.seriesNo != null && t.seriesNo !== "") return String(t.seriesNo);
+    const m = /(?:book|bk|#|vol\.?|volume)\s*(\d+)/i.exec(book.title || "") || /(\d+)\s*$/.exec(book.title || ""); return m ? String(+m[1]) : "";
+  }
+  const initials = s => String(s || "").split(/[^\p{L}\p{N}]+/u).filter(w => w && !/^(the|of|a|an|and)$/i.test(w)).map(w => /^\d+$/.test(w) ? w : w[0].toUpperCase()).join("");
+  // your name in file names, unless the series says otherwise: your credit's first names, run together (Anne Marie Lebeaur → AnneMarie)
+  function fileMe(book, who) {
+    const sn = seriesNaming(book), w = sn && sn.who && (sn.who[who] || Object.entries(sn.who).find(([k]) => Store.samePerson && Store.samePerson(k, who))?.[1]);
+    if (w && w.me) return w.me;
+    const cr = (window.LRPeople ? LRPeople.creditOf(who) : who) || who || "", ws = cr.split(/\s+/).filter(Boolean);
+    return (ws.length > 1 ? ws.slice(0, -1) : ws).join("");
+  }
+  function filePart(book, who) { const sn = seriesNaming(book), w = sn && sn.who && sn.who[who]; return (w && w.part) || ""; }
+  // the pattern a book exports with: its series' own, else its client's, else the Library's
+  function pattern(book) { const sn = seriesNaming(book); if (sn && sn.pattern) return sn.pattern; const c = clientOf(book); return (c && c.naming) || null; }
+  window.LRCredits = { ROYAL_GUARD, DEFAULT_NAMING, clients, clientOf, values, build, apply, seqOf, cleanName, pattern, performers, fill, seriesName, seriesNaming, bookNo, initials, fileMe, filePart };
 })();
