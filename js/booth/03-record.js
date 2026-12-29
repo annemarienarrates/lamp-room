@@ -77,14 +77,16 @@
     r.onresult = ev => {
       B.lastAct = Date.now();
       for (let k = ev.resultIndex; k < ev.results.length; k++) {
+        // every word Chrome gives, as it gives it; a phrase's count is forgotten once Chrome settles it, since after a
+        // restart Chrome numbers its phrases from the start again (kept, those first words were being thrown away)
         const res = ev.results[k], words = res[0].transcript.trim().split(/\s+/).filter(Boolean);
-        const upto = res.isFinal ? words.length : Math.max(0, words.length - 1);
         const from = used[k] || 0;
-        if (upto > from) { heard(words.slice(from, upto)); used[k] = upto; }
+        if (words.length > from) { heard(words.slice(from)); used[k] = words.length; }
+        if (res.isFinal) delete used[k];
       }
     };
     r.onerror = e => { if (e.error === "not-allowed" || e.error === "service-not-allowed") { B.follow = false; const cb = $('[data-b="link"]'); if (cb) cb.checked = false; toast("Chrome blocked speech recognition here, so follow-along is off. Click words to move your place."); } };
-    r.onend = () => { if (B && B.listening) setTimeout(() => { try { B.listening && r.start(); } catch (e) {} }, 250); };
+    r.onend = () => { for (const k in used) delete used[k]; if (B && B.listening) setTimeout(() => { try { B.listening && r.start(); } catch (e) {} }, 250); };
     try { r.start(); B.recog = r; B.listening = true; } catch (e) { console.warn(e); }
   }
   function heard(words) {
@@ -105,6 +107,7 @@
     const now = Date.now();
     if (B.mic && B.mic.isOpen && B.mic.level > -45) B.voiceT = now;
     if (now - (B.voiceT || 0) > 400 || now - (B.moveT || 0) < 1000 / (B.wps || 2.6)) return;
+    if (now - (B.heardT || 0) > 1500) return;                 // Chrome has fallen behind: wait for it rather than run on
     const old = B.f.pos;
     if (B.f.glide()) { B.moveT = now; advanced(old, B.f.pos); markPos(true); }
   }

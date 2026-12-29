@@ -373,10 +373,18 @@
     if (B && B.holdScroll) scroll = false;
     renderPacer(); renderCueWin(); if (!B.rec) applyProofMarks();
     const ms = $("#ms"); if (!ms || B.edit) return;
+    // only the words that changed: your reader's words are kept in a list (made again when the page is drawn again)
+    let M = B.msEls; if (!M || M.root !== ms || !M.list.length || !M.list[0].isConnected) { const list = []; $$(".w.mine", ms).forEach(e => { list.push(e); }); M = B.msEls = { root: ms, list, at: -1, cur: null }; }
+    const pos = B.f.pos;
+    if (M.at < 0) M.list.forEach(e => e.classList.toggle("read", +e.dataset.i < pos));
+    else { const lo = Math.min(M.at, pos), hi = Math.max(M.at, pos); for (const e of M.list) { const i = +e.dataset.i; if (i >= hi) break; if (i >= lo) e.classList.toggle("read", i < pos); } }
+    M.at = pos;
     $$(".w.cur", ms).forEach(e => e.classList.remove("cur"));
-    $$(".w.mine", ms).forEach(e => e.classList.toggle("read", +e.dataset.i < B.f.pos));
-    const cur = ms.querySelector(`.w[data-i="${B.f.pos}"]`);
-    if (cur) { cur.classList.add("cur"); if (scroll) { const wrap = $("#ms-wrap"), r = cur.getBoundingClientRect(), wr = wrap.getBoundingClientRect(); if (r.top < wr.top + wr.height * 0.15 || r.top > wr.top + wr.height * 0.6) wrap.scrollTo({ top: wrap.scrollTop + r.top - wr.top - wr.height * 0.33, behavior: "smooth" }); } }
+    const cur = ms.querySelector(`.w[data-i="${pos}"]`); M.cur = cur;
+    if (cur) { cur.classList.add("cur"); if (scroll) { const wrap = $("#ms-wrap"), r = cur.getBoundingClientRect(), wr = wrap.getBoundingClientRect(), now = Date.now();
+      // one smooth scroll at a time: a new one only once the last has had time to finish, unless the word is off the page
+      const out = r.top < wr.top || r.bottom > wr.bottom;
+      if ((r.top < wr.top + wr.height * 0.15 || r.top > wr.top + wr.height * 0.6) && (out || now - (B.scrollT || 0) > 450)) { B.scrollT = now; wrap.scrollTo({ top: wrap.scrollTop + r.top - wr.top - wr.height * 0.33, behavior: "smooth" }); } } }
   }
 
   // ---------------- dock: transport, clocks, level, flags; track heads & lanes ----------------

@@ -43,7 +43,9 @@ async def main():
     p0 = await pg.evaluate("Booth.state.f.pos")
     await pg.evaluate("window._lvl=-90; Object.defineProperty(Booth.state.mic,'level',{get:()=>window._lvl,set:()=>{},configurable:true}); Booth.state.voiceT=0; Booth.state.moveT=0"); await pg.wait_for_timeout(1200)
     check(await pg.evaluate("Booth.state.f.pos") == p0, "no glide while the mic is quiet")
-    await pg.evaluate("Booth.state.wps=10; window._lvl=-20"); await pg.wait_for_timeout(2500)
+    await pg.evaluate("Booth.state.wps=10; window._lvl=-20; Booth.state.heardT=Date.now()-5000"); await pg.wait_for_timeout(1200)
+    check(await pg.evaluate("Booth.state.f.pos") == p0, "no glide while Chrome has fallen behind (nothing heard for a while)")
+    await pg.evaluate("Booth.state.heardT=Date.now()+1e7"); await pg.wait_for_timeout(2500)
     end = await pg.evaluate(f"{W}(Booth.state.f.pos)")
     check(end == "it.", "the glide moves on while speaking and stops on the sentence's last word (at " + end + ")")
     # long quiet: re-read words behind the glide don't pull it back; the next sentence needs heard words

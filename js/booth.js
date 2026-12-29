@@ -797,10 +797,18 @@
     if (B && B.holdScroll) scroll = false;
     renderPacer(); renderCueWin(); if (!B.rec) applyProofMarks();
     const ms = $("#ms"); if (!ms || B.edit) return;
+    // only the words that changed: your reader's words are kept in a list (made again when the page is drawn again)
+    let M = B.msEls; if (!M || M.root !== ms || !M.list.length || !M.list[0].isConnected) { const list = []; $$(".w.mine", ms).forEach(e => { list.push(e); }); M = B.msEls = { root: ms, list, at: -1, cur: null }; }
+    const pos = B.f.pos;
+    if (M.at < 0) M.list.forEach(e => e.classList.toggle("read", +e.dataset.i < pos));
+    else { const lo = Math.min(M.at, pos), hi = Math.max(M.at, pos); for (const e of M.list) { const i = +e.dataset.i; if (i >= hi) break; if (i >= lo) e.classList.toggle("read", i < pos); } }
+    M.at = pos;
     $$(".w.cur", ms).forEach(e => e.classList.remove("cur"));
-    $$(".w.mine", ms).forEach(e => e.classList.toggle("read", +e.dataset.i < B.f.pos));
-    const cur = ms.querySelector(`.w[data-i="${B.f.pos}"]`);
-    if (cur) { cur.classList.add("cur"); if (scroll) { const wrap = $("#ms-wrap"), r = cur.getBoundingClientRect(), wr = wrap.getBoundingClientRect(); if (r.top < wr.top + wr.height * 0.15 || r.top > wr.top + wr.height * 0.6) wrap.scrollTo({ top: wrap.scrollTop + r.top - wr.top - wr.height * 0.33, behavior: "smooth" }); } }
+    const cur = ms.querySelector(`.w[data-i="${pos}"]`); M.cur = cur;
+    if (cur) { cur.classList.add("cur"); if (scroll) { const wrap = $("#ms-wrap"), r = cur.getBoundingClientRect(), wr = wrap.getBoundingClientRect(), now = Date.now();
+      // one smooth scroll at a time: a new one only once the last has had time to finish, unless the word is off the page
+      const out = r.top < wr.top || r.bottom > wr.bottom;
+      if ((r.top < wr.top + wr.height * 0.15 || r.top > wr.top + wr.height * 0.6) && (out || now - (B.scrollT || 0) > 450)) { B.scrollT = now; wrap.scrollTo({ top: wrap.scrollTop + r.top - wr.top - wr.height * 0.33, behavior: "smooth" }); } } }
   }
 
   // ---------------- dock: transport, clocks, level, flags; track heads & lanes ----------------
@@ -1022,14 +1030,16 @@
     r.onresult = ev => {
       B.lastAct = Date.now();
       for (let k = ev.resultIndex; k < ev.results.length; k++) {
+        // every word Chrome gives, as it gives it; a phrase's count is forgotten once Chrome settles it, since after a
+        // restart Chrome numbers its phrases from the start again (kept, those first words were being thrown away)
         const res = ev.results[k], words = res[0].transcript.trim().split(/\s+/).filter(Boolean);
-        const upto = res.isFinal ? words.length : Math.max(0, words.length - 1);
         const from = used[k] || 0;
-        if (upto > from) { heard(words.slice(from, upto)); used[k] = upto; }
+        if (words.length > from) { heard(words.slice(from)); used[k] = words.length; }
+        if (res.isFinal) delete used[k];
       }
     };
     r.onerror = e => { if (e.error === "not-allowed" || e.error === "service-not-allowed") { B.follow = false; const cb = $('[data-b="link"]'); if (cb) cb.checked = false; toast("Chrome blocked speech recognition here, so follow-along is off. Click words to move your place."); } };
-    r.onend = () => { if (B && B.listening) setTimeout(() => { try { B.listening && r.start(); } catch (e) {} }, 250); };
+    r.onend = () => { for (const k in used) delete used[k]; if (B && B.listening) setTimeout(() => { try { B.listening && r.start(); } catch (e) {} }, 250); };
     try { r.start(); B.recog = r; B.listening = true; } catch (e) { console.warn(e); }
   }
   function heard(words) {
@@ -1050,6 +1060,7 @@
     const now = Date.now();
     if (B.mic && B.mic.isOpen && B.mic.level > -45) B.voiceT = now;
     if (now - (B.voiceT || 0) > 400 || now - (B.moveT || 0) < 1000 / (B.wps || 2.6)) return;
+    if (now - (B.heardT || 0) > 1500) return;                 // Chrome has fallen behind: wait for it rather than run on
     const old = B.f.pos;
     if (B.f.glide()) { B.moveT = now; advanced(old, B.f.pos); markPos(true); }
   }
@@ -5038,5 +5049,5 @@
 
   window.Booth = { open, close, get state() { return B; }, ACTIONS, keyLabel: a => kl(a) };
   // Test hooks exist only in ?test mode, so the everyday app carries no back door.
-  if (/[?&]test\b/.test(location.search)) window.Booth._test = { dir: () => dir(), pkFromScript, pkLoadScript, pkDefaultName, pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, addSpace, drawWave,  castDrop, orderFix, orderClear, unitsOf, orderPin, placeHere, placeAt, orderOk, clearFlags, pkClearAll, togglePlay, loadPeaks, allocate, putHere, skipSpot, applyFx, removeFx, twinOut, labelAs, labelTake, lineUpRest, clipOf, alignFrom, driftAt, unusedTakes, useTakes, lineFrom, restByTiming, fixUpTo, placeAtX: x => placeAt(x), cutByHand, cutPicked, cutAim, whichLine, markKey, undoDrop, takeInfo, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, glide, flub, applyPreset, bulkSend, bulkResplice, placedClip, punchAt, insertAt, insertWord, leadStatus, openChapter, spliceCheck, statsNow, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
+  if (/[?&]test\b/.test(location.search)) window.Booth._test = { dir: () => dir(), pkFromScript, pkLoadScript, pkDefaultName, pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, addSpace, drawWave,  castDrop, orderFix, orderClear, unitsOf, orderPin, placeHere, placeAt, orderOk, clearFlags, pkClearAll, togglePlay, loadPeaks, allocate, putHere, skipSpot, applyFx, removeFx, twinOut, startListening, stopListening, markPos, labelAs, labelTake, lineUpRest, clipOf, alignFrom, driftAt, unusedTakes, useTakes, lineFrom, restByTiming, fixUpTo, placeAtX: x => placeAt(x), cutByHand, cutPicked, cutAim, whichLine, markKey, undoDrop, takeInfo, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, glide, flub, applyPreset, bulkSend, bulkResplice, placedClip, punchAt, insertAt, insertWord, leadStatus, openChapter, spliceCheck, statsNow, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
 })();

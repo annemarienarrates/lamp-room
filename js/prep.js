@@ -506,7 +506,7 @@
       const nx = nextMine(F.pos + 1);
       if (nx >= sentEnd(F.pos)) return false;              // never into the next sentence on its own
       let lead = 0; for (let j = F.heardTo; j < nx; j++) if (mineFlags[j]) lead++;
-      if (lead > 6) return false;                           // and never far ahead of what was heard
+      if (lead > 3) return false;                           // and never far ahead of what was heard
       F.pos = nx; return true;
     };
     F.atEnd = () => F.manual && F.pos >= F.lim;
@@ -536,9 +536,10 @@
         }
         if (F.pend != null) { const nx = nextMine(F.pend + 1); const ok = nx < toks.length && m(h, nx) && !(F.manual && nx >= F.lim); const at = F.pend; F.pend = null; if (ok) { accept(nx); moved = true; continue; } if (at != null && m(h, at)) { F.pend = at; continue; } }
         if (recent(h)) continue;
-        // look ahead over the next 14 of the reader's tokens for this word
+        // look ahead over the next 6 of the reader's tokens for this word (further, and it's more often a common word
+        // that happens to come up again than a real skip)
         let i = F.pos, seen = 0, hit = -1;
-        while (i < toks.length && seen < 14) {
+        while (i < toks.length && seen < 6) {
           if (mineFlags[i]) { if (m(h, i)) { hit = i; break; } seen++; }
           i++;
         }
