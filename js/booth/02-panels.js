@@ -101,6 +101,7 @@
       case "resplice": return resplice(x);
       case "bulksend": return bulkSend();
       case "bulkresplice": return bulkResplice();
+      case "castall": return castFilesAll(x);
       case "lplay": { const l = lineFor(theirRuns()[+x]); if (l) toggleAud("l:" + x, () => playLine(l, null, "l:" + x)); return; }
       case "ofix": return orderFix(x, +y, z0);
       case "ofixclear": return orderClear(x);

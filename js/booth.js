@@ -49,7 +49,7 @@
     if (tab) { B.side = "tools"; B.tab = tab; }
     await openChapter(Math.max(0, Math.min(book.chapters.length - 1, ci)));
     // a whole-book run asked for from the book's page
-    try { const bk = JSON.parse(sessionStorage.getItem("lr-bulk") || "null"); if (bk && bk.id === book.id) { sessionStorage.removeItem("lr-bulk"); (async () => { await chapterIdle(); if (B && B.book === book) (bk.what === "send" ? bulkSend : bulkResplice)(); })(); } } catch (e) {}
+    try { const bk = JSON.parse(sessionStorage.getItem("lr-bulk") || "null"); if (bk && bk.id === book.id) { sessionStorage.removeItem("lr-bulk"); (async () => { await chapterIdle(); if (B && B.book === book) (bk.what === "send" ? bulkSend() : bk.what === "castfiles" ? castFilesAll(null, window.__lrCastFiles || []) : bulkResplice()); window.__lrCastFiles = null; })(); } } catch (e) {}
   }
   const markActive = () => { if (B) B.lastAct = Date.now(); };
   function firstUnfinished(book) {
@@ -525,6 +525,7 @@
       case "resplice": return resplice(x);
       case "bulksend": return bulkSend();
       case "bulkresplice": return bulkResplice();
+      case "castall": return castFilesAll(x);
       case "lplay": { const l = lineFor(theirRuns()[+x]); if (l) toggleAud("l:" + x, () => playLine(l, null, "l:" + x)); return; }
       case "ofix": return orderFix(x, +y, z0);
       case "ofixclear": return orderClear(x);
@@ -2616,15 +2617,18 @@
       pushUndo(); if (d.next) { duetData()[r] = d.next; if (d.next.fixCleared) { const n = d.next.fixCleared; delete d.next.fixCleared; toast(n === true ? "📌 " + nm(r) + "'s takes changed from the first one (new ✂ marks), so the fixes and pins in " + B.chap.title + " were cleared. Check the order again in Collaborate." : "📌 " + nm(r) + "'s takes changed from take " + (n + 1) + " on: the fixes before it still hold; check the order from there in Collaborate."); } }
     }
     // each line's old clip(s), latest line first, so taking one out and putting the new cut in never moves an earlier one
+    // every clip of theirs goes (pickups stay): each new cut goes where its line's first old clip started
     const byLine = new Map(); B.audio.tracks.forEach((t, ti) => t.clips.forEach(c => { if (c.line && c.line.r === r) { const k = c.line.from; if (!byLine.has(k)) byLine.set(k, []); byLine.get(k).push({ ti, c }); } }));
+    const spares = []; B.audio.tracks.forEach((t, ti) => t.clips.forEach(c => { if (!c.line && c.piece === r) spares.push({ ti, c }); }));
     const groups = [...byLine.entries()].sort((a, b) => Math.min(...b[1].map(z => z.c.at)) - Math.min(...a[1].map(z => z.c.at)));
-    const busyIn = (a, b) => B.audio.tracks.some((_, j) => T().extract(B.audio, j, a, b).length);
+    const busyIn = (a, b) => B.audio.tracks.some((_, j) => T().extract(B.audio, j, a, b).length), isPkC = c => !!(c.pk || /^pk-/.test(c.file || ""));
     let n = 0, out = 0, kept = 0, old = 0; B.busy = "splice";
     try {
       for (const [from, list] of groups) {
-        // keep the first clip of the line where it is (with any moves or fixes); extra copies of the same line go
-        list.sort((a, b) => a.c.at - b.c.at);
-        for (const { ti, c } of list.slice(1).reverse()) {
+        // keep the first clip of the line where it is (with any moves or fixes); extra copies of the same line go.
+        // A pickup is never taken out, and it is the line's clip: the old cuts of that line go
+        list.sort((a, b) => (isPkC(b.c) - isPkC(a.c)) || (a.c.at - b.c.at));
+        for (const { ti, c } of list.slice(1).filter(z => !isPkC(z.c)).sort((a, b) => b.c.at - a.c.at)) {
           const k = B.audio.tracks[ti].clips.indexOf(c); if (k < 0) continue; B.audio.tracks[ti].clips.splice(k, 1); out++;
           if (!busyIn(c.at, c.at + c.dur)) T().deleteRange(B.audio, c.at, c.at + c.dur);
         }
@@ -2633,12 +2637,18 @@
         const isPk = keep.c.pk || /^pk-/.test(keep.c.file || "");                 // a pickup stays: it's newer than any cut
         if (isPk) kept++;
         else if (l && ci >= 0) { busyNote("Re-splicing " + nm(r) + "'s lines… " + (++n)); swapClip(keep.ti, ci, l); }
-        else if (!l) old++;                                                   // the new cuts don't have this line: its old clip stays, to be checked
+        else if (ci >= 0) {                                                   // the new cuts don't have this line: its old audio goes, and a slot keeps its place
+          const c = keep.c; B.audio.tracks[keep.ti].clips.splice(ci, 1); old++;
+          if (!busyIn(c.at, c.at + c.dur)) T().deleteRange(B.audio, c.at, c.at + c.dur);
+          if (x && !slotOf(x)) { B.audio.markers.push({ id: Prep.uid(), t: c.at, w: x.from, ctx: short(x.text, 8), note: x.r + "'s line goes here (not in the new cuts)", slot: { r: x.r, from: x.from, to: x.to }, done: false }); B.audio.markers.sort((a, b) => a.t - b.t); }
+        }
       }
+      // their loose takes from before (not labelled as any line) go too
+      for (const { ti, c } of spares.sort((a, b) => b.c.at - a.c.at)) { const k = B.audio.tracks[ti].clips.indexOf(c); if (k < 0) continue; B.audio.tracks[ti].clips.splice(k, 1); out++; if (!busyIn(c.at, c.at + c.dur)) T().deleteRange(B.audio, c.at, c.at + c.dur); }
     } finally { B.busy = null; busyNote(""); }
     await spliceAll(true);                       // one Undo step for the whole re-splice
     if (bulk) return { n, kept, out, old };
-    notice("🔁 Re-spliced " + nm(r) + "'s lines with " + (fromFile ? "their file" : "the new cuts") + ": " + n + " swapped in where the old ones sat" + (kept ? ", " + kept + " pickup" + (kept === 1 ? "" : "s") + " kept" : "") + (out ? ", " + out + " extra cop" + (out === 1 ? "y" : "ies") + " taken out" : "") + ". Undo puts it back as it was.");
+    notice("🔁 Re-spliced " + nm(r) + "'s lines with " + (fromFile ? "their file" : "the new cuts") + ": " + n + " swapped in where the old ones sat" + (kept ? ", " + kept + " pickup" + (kept === 1 ? "" : "s") + " kept" : "") + (out ? ", " + out + " extra or loose cop" + (out === 1 ? "y" : "ies") + " taken out" : "") + (old ? ", " + old + " not in the new cuts: taken out, with a slot where each was" : "") + ". Undo puts it back as it was.");
   }
   // ---- the whole book in one go: Send every chapter (a co-narrator) / Re-splice every chapter (the lead) ----
   // Each chapter is opened in turn and handled exactly as its own button would, with its own Undo; a report shows at the end.
@@ -2700,6 +2710,7 @@
         if (placedNow) parts.push(placedNow + " spliced in");
         if (!parts.length) parts.push("already up to date");
         if (res && res.kept) parts.push(res.kept + " pickup" + (res.kept === 1 ? "" : "s") + " kept");
+        if (res && res.old) parts.push(`<b class="warn-t">${res.old} not in the new send</b>: their old clips taken out, a slot left where each was`);
         if (oldKept.length) parts.push(`<b class="warn-t">${oldKept.length} kept the old cut</b> (not in the new send; listen): ${oldKept.map(x => esc(qt(short(x.text, 6)))).join(", ")}`);
         if (miss.length) parts.push(`<b class="warn-t">${miss.length} missing:</b> ${miss.map(x => esc(qt(short(x.text, 8)))).join(", ")}`);
         const stuck = runs.filter(x => lineFor(x) && !placedClip(x)); if (stuck.length) parts.push(`<b class="warn-t">${stuck.length} arrived but couldn't be placed</b> (no word timing there): in the chapter, put the playhead where each goes and press ${esc(kl("click"))}`);
@@ -2745,7 +2756,7 @@
         ${[...new Set(runs.map(x => x.r))].filter(r => B.audio.tracks.some(t => t.clips.some(c => c.line && c.line.r === r)) && lineFor(runs.find(x => x.r === r) || {})).map(r => `<div class="fx-chips" style="margin-top:4px"><button class="stu-btn" data-p="resplice:${esc(r)}" ${dis} title="Take all of ${esc(nm(r))}'s clips out of this chapter and splice the latest cuts in afresh">🔁 Re-splice ${esc(nm(r))}'s lines</button></div>`).join("")}
       </div>
       <div class="bd-sec"><b>🎧 A cast member's file</b><div class="stu-note">One file per chapter from someone who records outside the Lamp Room. Ask for a marker or a clap between takes: the file is cut there (or at the pauses, if it has neither) and the takes go in in order, the same as a send. WAV, MP3, M4A, AIFF or FLAC.</div>
-        <div class="fx-chips">${[...new Set(runs.map(x => x.r))].map(r => `<button class="stu-btn" data-p="castdrop:${esc(r)}" ${dis}>🎧 ${esc(nm(r))}'s file…</button>`).join("")}</div>
+        <div class="fx-chips">${[...new Set(runs.map(x => x.r))].map(r => `<button class="stu-btn" data-p="castdrop:${esc(r)}" ${dis}>🎧 ${esc(nm(r))}'s file…</button><button class="stu-btn" data-p="castall:${esc(r)}" ${dis} title="All their files at once: each matched to its chapter, cut, kept, and spliced in if you like">🎧 ${esc(nm(r))}'s files, every chapter…</button>`).join("")}</div>
         <label class="check"><input type="checkbox" data-duet="spill" ${spillOn() ? "checked" : ""}> The file runs on into the next chapters</label></div>
       <div class="bd-sec"><details class="co-list" data-colist ${coListOpen() ? "open" : ""}><summary><b>All ${runs.length} line${runs.length === 1 ? "" : "s"}</b> <span class="muted">· ${placed} in${arrived < runs.length ? " · " + (runs.length - arrived) + " not arrived" : ""}</span></summary>${runs.map((x, i) => { const l = lineFor(x), p = placedClip(x), sl = !p && slotOf(x), ti = takeInfo(x, l), pc = p && B.audio.tracks[p.ti].clips[p.ci], old = pc && l && pc.file !== l.file && !pc.pk && !/^pk-/.test(pc.file || "");
         return `<div class="co-line ${p ? "placed" : sl ? "slot" : ""}"><span class="n">${i + 1}</span><span>${esc(qt(short(x.text, 16)))}<br><i>${esc(nm(x.r))} · ${!l && !p && ((duetData()[x.r] || {}).missing || []).includes(x.from) ? '<b class="warn-t">missing from their file</b> · ' : ""}${p ? "in · " + clock(B.audio.tracks[p.ti].clips[p.ci].at) : sl ? "slot at " + clock(sl.t) : ""}${l ? (p || sl ? " · " : "") + l.dur.toFixed(1) + " s" + (ti.label ? " · " + ti.label : "") + (l.check ? ' · <b class="warn-t">check</b>' : "") + (ti.other ? ' · <b class="warn-t">may be “' + esc(short(ti.other.text, 6)) + '”</b>' : "") + (ti.dup ? ' · <b class="warn-t">same take as “' + esc(short(ti.dup.text, 6)) + '”</b>' : "") + (old ? ' · <b class="warn-t">old cut</b>' : "") + (isOk(duetData()[x.r], l) ? " · ✓ checked" : "") + (l.pk ? " · pickup" : "") : (p || sl ? "" : "") + (l ? "" : " not arrived")}</i></span>
@@ -4692,14 +4703,14 @@
   }
   const spillOn = () => (Store.settings.duet || {}).spill === true;
   // a recording from outside the Lamp Room → that reader's lines, in this chapter (and on into the next ones if it runs on)
-  async function castDrop(r, file, spill) {
+  async function castDrop(r, file, spill, o) {
     if (B.rec || B.busy || !file) return;
     if (!(await ensureStudio())) return;
-    if (spill == null) spill = spillOn();
+    o = o || {}; if (spill == null) spill = o.quiet ? false : spillOn();
     // they've sent their takes from the Lamp Room (cut at their ✂ marks): a file can't see those marks, so ask first
-    try { const dd = await Store.duetDir(B.book, B.chap, r, false), pk = dd && await readPack(dd); if (pk && !confirm(nm(r) + " sent their takes from the Lamp Room, cut at their ✂ marks. A file can't see those marks: its cuts are guessed from claps and pauses.\n\nUse the file anyway?")) return; } catch (e) {}
+    try { const dd = await Store.duetDir(B.book, B.chap, r, false), pk = dd && await readPack(dd); if (pk && !o.quiet && !confirm(nm(r) + " sent their takes from the Lamp Room, cut at their ✂ marks. A file can't see those marks: its cuts are guessed from claps and pauses.\n\nUse the file anyway?")) return; } catch (e) {}
     // their lines already in the chapter: this file can replace all of them in one go (one Undo puts it back)
-    const replaceAll = B.audio.tracks.some(t => t.clips.some(c => c.line && c.line.r === r)) && confirm("Replace all of " + nm(r) + "'s lines in this chapter with this file?\n\nEach of their clips is swapped for the file's cut where it sits; a line the file doesn't have keeps what's there, and pickups stay. Undo puts it all back.\n\nCancel: just bring the file's lines in (the chapter stays as it is).");
+    const replaceAll = B.audio.tracks.some(t => t.clips.some(c => c.line && c.line.r === r)) && (o.quiet ? !!o.splice : confirm("Replace all of " + nm(r) + "'s lines in this chapter with this file?\n\nEach of their clips is swapped for the file's cut where it sits; a line the file doesn't have keeps what's there, and pickups stay. Undo puts it all back.\n\nCancel: just bring the file's lines in (the chapter stays as it is)."));
     if (replaceAll) pushUndo();
     B.busy = "cast"; renderSide(); busyNote("Reading " + file.name + "…");
     try {
@@ -4811,6 +4822,63 @@
     finally { B.busy = null; busyNote(""); renderSide(); renderTransport(); }
   }
   async function castDropPick(r) { const f = await pickAudioFile(); if (f) return castDrop(r, f); }
+  // ---- 🎧 a cast member's files for every chapter: each file matched to its chapter (by the number in its name, which
+  // you can change), cut as the single-chapter 🎧 does, kept with its chapter, and spliced in if you like ----
+  function fileChapter(name, chs) {
+    const base = name.replace(/\.[^.]+$/, ""), num = c => { const m = /(\d+)/.exec(c.title || ""); return m ? +m[1] : null; };
+    const m = /(?:\bch(?:apter)?|\bep(?:isode)?)[\s._-]*0*(\d+)/i.exec(base);
+    if (m) { const c = chs.find(z => num(z.c) === +m[1]); if (c) return c.ci; }
+    const word = chs.find(z => num(z.c) == null && (z.c.title || "").length > 3 && base.toLowerCase().includes(z.c.title.toLowerCase().replace(/[^a-z ]/g, "").trim()));
+    if (word) return word.ci;
+    const ns = (base.match(/\d+/g) || []).map(Number).reverse();   // the last number that is a chapter's
+    for (const n of ns) { const hit = chs.filter(z => num(z.c) === n); if (hit.length === 1) return hit[0].ci; }
+    return null;
+  }
+  async function castFilesAll(r, files0) {
+    if (B.rec || B.busy) { toast("Wait for the chapter to finish what it's doing, then try again."); return; }
+    if (!(await ensureStudio())) return;
+    const all = [...new Set(B.book.chapters.filter(c => c.included).flatMap(c => runsIn(c).map(x => x.r)))];
+    if (!r) { if (!all.length) { toast("No chapter has lines for someone else."); return; } r = all.length === 1 ? all[0] : null; }
+    const files = (files0 || await pickAudioFiles()).slice().sort((a, b) => natural(a.name, b.name)); if (!files.length) return;
+    const ov = document.createElement("div"); ov.className = "overlay";
+    const draw = () => {
+      const chs = B.book.chapters.map((c, ci) => ({ c, ci })).filter(z => z.c.included && (!r || runsIn(z.c).some(x => x.r === r)));
+      const pick = new Map(); files.forEach((f, k) => { const ci = fileChapter(f.name, chs); if (ci != null && !pick.has(ci)) pick.set(ci, k); });
+      ov.innerHTML = `<div class="card reader" style="max-width:720px"><h2>🎧 Files for every chapter</h2>
+        <label style="display:flex;gap:8px;align-items:center">Whose lines<select id="cfwho">${r ? "" : `<option value="">Pick…</option>`}${all.map(n => `<option value="${esc(n)}" ${n === r ? "selected" : ""}>${esc(nm(n))}</option>`).join("")}</select></label>
+        <p class="small muted">Each file is matched by the chapter number in its name: change any that's wrong. Each is cut at its markers (or claps, or pauses) and kept with its chapter, ready to drop in.</p>
+        <div class="bulk-rows" style="max-height:52vh;overflow:auto">${r ? chs.map(z => `<div class="co-line"><span class="n">${esc(z.c.title.replace(/^Chapter\s+/i, "Ch "))}</span><span><select data-cf="${z.ci}" class="stu-sel"><option value="">— none —</option>${files.map((f, k) => `<option value="${k}" ${pick.get(z.ci) === k ? "selected" : ""}>${esc(f.name)}</option>`).join("")}</select></span><span></span></div>`).join("") : ""}</div>
+        <label class="check" style="margin-top:8px"><input type="checkbox" id="cfsplice" checked> Splice them in too (their old clips are replaced; pickups stay)</label>
+        <div class="row" style="margin-top:10px"><span class="small muted">${files.length} file${files.length === 1 ? "" : "s"}</span><div class="spacer"></div><button class="btn quiet" data-x>Cancel</button><button class="btn primary" id="cfgo" ${r ? "" : "disabled"}>Bring them in</button></div></div>`;
+      $("#cfwho", ov).onchange = e => { r = e.target.value || null; draw(); };
+      $("[data-x]", ov).onclick = () => ov.remove();
+      const go = $("#cfgo", ov); if (go) go.onclick = () => { const pairs = $$("[data-cf]", ov).filter(sel => sel.value !== "").map(sel => [+sel.dataset.cf, files[+sel.value]]); const sp = $("#cfsplice", ov).checked; ov.remove(); run(pairs, sp); };
+    };
+    const run = async (pairs, splice) => {
+      if (!pairs.length) { toast("No files matched to chapters."); return; }
+      const back = B.ci, rows = []; let i = 0;
+      for (const [ci, f] of pairs.sort((a, b) => a[0] - b[0])) {
+        if (!B) return;
+        if (ci !== B.ci) await openChapter(ci); await chapterIdle(); if (!B) return;
+        busyNote("Files for every chapter… " + (++i) + " / " + pairs.length + " · " + B.chap.title);
+        const had = B.audio.tracks.some(t => t.clips.some(c => c.line && c.line.r === r));
+        const res = await castDrop(r, f, false, { quiet: true, splice });
+        if (!B) return;
+        if (!res) { rows.push({ ch: B.chap.title, html: `<b class="warn-t">Couldn't read</b> ${esc(f.name)}` }); continue; }
+        let placed = 0;
+        if (splice && !had) { const before = theirRuns().filter(x => x.r === r && placedClip(x)).length; pushUndo(); await spliceAll(true); placed = theirRuns().filter(x => x.r === r && placedClip(x)).length - before; }
+        const d = duetData()[r], bad = d ? (d.lines || []).filter(l => l.check).length : 0, miss = d ? (d.missing || []).length : 0;
+        rows.push({ ch: B.chap.title, html: `${res.segs === res.want && !bad ? "✓" : "⚠"} ${res.segs} take${res.segs === 1 ? "" : "s"} for ${res.want} place${res.want === 1 ? "" : "s"} (${res.mode === "markers" ? "at markers" : res.mode === "clicks" ? "at claps" : "at pauses"}) · ${esc(f.name)}` +
+          (splice ? (had ? " · re-spliced" : placed ? " · " + placed + " spliced in" : " · <b class=\"warn-t\">none placed</b> (no word timing or slots: place them in the chapter)") : " · kept, ready to drop") +
+          (bad ? ` · <b class="warn-t">${bad} to look at</b>` : "") + (miss ? ` · <b class="warn-t">${miss} without a take</b>` : "") });
+        Store.saveBook(B.book);
+      }
+      busyNote("");
+      if (B && back !== B.ci) await openChapter(back);
+      bulkReport("🎧 " + nm(r) + "'s files, every chapter", pairs.length + " chapter" + (pairs.length === 1 ? "" : "s") + ". Each chapter has its own Undo. Open one to check it; Collaborate has its lines and 🧩 any takes not in.", rows);
+    };
+    document.body.appendChild(ov); draw();
+  }
 
   // ---- pickups: the lead asks, the reader re-records and sends, it replaces the old line in the timeline ----
   const isNarrator = name => Store.settings.narrators.some(n => n.name === name);
@@ -5049,5 +5117,5 @@
 
   window.Booth = { open, close, get state() { return B; }, ACTIONS, keyLabel: a => kl(a) };
   // Test hooks exist only in ?test mode, so the everyday app carries no back door.
-  if (/[?&]test\b/.test(location.search)) window.Booth._test = { dir: () => dir(), pkFromScript, pkLoadScript, pkDefaultName, pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, addSpace, drawWave,  castDrop, orderFix, orderClear, unitsOf, orderPin, placeHere, placeAt, orderOk, clearFlags, pkClearAll, togglePlay, loadPeaks, allocate, putHere, skipSpot, applyFx, removeFx, twinOut, startListening, stopListening, markPos, labelAs, labelTake, lineUpRest, clipOf, alignFrom, driftAt, unusedTakes, useTakes, lineFrom, restByTiming, fixUpTo, placeAtX: x => placeAt(x), cutByHand, cutPicked, cutAim, whichLine, markKey, undoDrop, takeInfo, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, glide, flub, applyPreset, bulkSend, bulkResplice, placedClip, punchAt, insertAt, insertWord, leadStatus, openChapter, spliceCheck, statsNow, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
+  if (/[?&]test\b/.test(location.search)) window.Booth._test = { dir: () => dir(), pkFromScript, pkLoadScript, pkDefaultName, pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, addSpace, drawWave,  castDrop, orderFix, orderClear, unitsOf, orderPin, placeHere, placeAt, orderOk, clearFlags, pkClearAll, togglePlay, loadPeaks, allocate, putHere, skipSpot, applyFx, removeFx, twinOut, castFilesAll, fileChapter, startListening, stopListening, markPos, labelAs, labelTake, lineUpRest, clipOf, alignFrom, driftAt, unusedTakes, useTakes, lineFrom, restByTiming, fixUpTo, placeAtX: x => placeAt(x), cutByHand, cutPicked, cutAim, whichLine, markKey, undoDrop, takeInfo, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, glide, flub, applyPreset, bulkSend, bulkResplice, placedClip, punchAt, insertAt, insertWord, leadStatus, openChapter, spliceCheck, statsNow, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
 })();

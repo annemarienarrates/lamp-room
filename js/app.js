@@ -595,8 +595,14 @@
       ${new Set(Object.values(book.parts || {}).filter(Boolean)).size > 1 ? `<div class="card"><details><summary><b>Whole book</b> <span class="small muted">· co-narrated lines, every chapter at once</span></summary>
         <p class="small muted">Rarely needed: after changing how lines are cut, say. Each opens the Booth and works through the chapters, with a report at the end.</p>
         <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" data-bulk="send" title="For the co-narrator: cut and send your takes from every chapter you've recorded">📤 Send every chapter…</button>
-        <button class="btn" data-bulk="resplice" title="For the lead: bring in the newest sends and re-splice every chapter">🔁 Re-splice every chapter…</button></div></details></div>` : ""}`;
-    $$("[data-bulk]").forEach(b => b.onclick = () => { sessionStorage.setItem("lr-bulk", JSON.stringify({ id: book.id, what: b.dataset.bulk })); location.hash = "#/booth/" + book.id + "/0"; });
+        <button class="btn" data-bulk="resplice" title="For the lead: bring in the newest sends and re-splice every chapter">🔁 Re-splice every chapter…</button>
+        <button class="btn" data-bulk="castfiles" title="Someone who records outside the Lamp Room: pick all their chapter files at once; each is matched to its chapter, cut, kept, and spliced in if you like">🎧 A cast member's files, every chapter…</button></div></details></div>` : ""}`;
+    $$("[data-bulk]").forEach(b => b.onclick = () => {
+      const go = () => { sessionStorage.setItem("lr-bulk", JSON.stringify({ id: book.id, what: b.dataset.bulk })); location.hash = "#/booth/" + book.id + "/0"; };
+      if (b.dataset.bulk !== "castfiles") return go();
+      const inp = document.createElement("input"); inp.type = "file"; inp.multiple = true; inp.accept = "audio/*,.wav,.mp3,.m4a,.aif,.aiff,.flac,.ogg";   // picked here, while it's your click
+      inp.onchange = () => { window.__lrCastFiles = [...inp.files]; if (window.__lrCastFiles.length) go(); }; inp.click();
+    });
 
     $("#details").ontoggle = e => { detailsOpen[book.id] = e.target.open; };
     const save = (rerender) => { Store.saveBook(book); if (rerender) viewBook(); };
