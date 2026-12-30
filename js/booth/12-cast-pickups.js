@@ -48,7 +48,7 @@
       if (loud) { if (a < 0) a = k; else if (k - lastLoud > 35) { st.push([a, lastLoud + 1]); a = k; } lastLoud = k; }
     }
     if (a >= 0) st.push([a, lastLoud + 1]);
-    const speech = st.filter(([s, e]) => e - s >= 15);                    // ignore anything under 0.15 s
+    const speech = st;                                                    // every sound is kept, however short (a stray blip joins its neighbours)
     let groups, mode;
     if (clicks.length) {
       mode = "clicks"; groups = [];
@@ -65,9 +65,9 @@
     }
     const segs = groups.map(g => {
       let parts = g, check = "";
-      if (mode === "clicks") {                          // a re-read inside one click-section: keep the last read
+      if (mode === "clicks") {                          // a re-read inside one click-section: all of it stays in the take, flagged to trim
         const reads = [[g[0]]]; for (let i = 1; i < g.length; i++) { if (g[i][0] - g[i - 1][1] >= 150) reads.push([]); reads[reads.length - 1].push(g[i]); }
-        if (reads.length > 1) { parts = reads[reads.length - 1]; check = "kept the last of " + reads.length + " reads"; }
+        if (reads.length > 1) check = reads.length + " reads in this take: listen and trim";
       }
       return { a: parts[0][0] * 0.01, b: parts[parts.length - 1][1] * 0.01, check };
     });
@@ -224,6 +224,27 @@
     const ns = (base.match(/\d+/g) || []).map(Number).reverse();   // the last number that is a chapter's
     for (const n of ns) { const hit = chs.filter(z => num(z.c) === n); if (hit.length === 1) return hit[0].ci; }
     return null;
+  }
+  // ✂ every chapter whose takes from someone are fewer than its places: re-cut at the pauses, then a report
+  async function recutAll() {
+    if (B.rec || B.busy) { toast("Wait for the chapter to finish what it's doing, then try again."); return; }
+    const back = B.ci, rows = []; let i = 0, done = 0;
+    const list = B.book.chapters.map((c, ci) => ({ c, ci })).filter(z => z.c.included);
+    for (const { ci } of list) {
+      if (!B) return;
+      if (ci !== B.ci) await openChapter(ci); await chapterIdle(); if (!B) return;
+      busyNote("Re-cutting short sends… " + (++i) + " / " + list.length);
+      for (const [r, rec] of Object.entries(duetData())) {
+        if (!rec || !rec.pieces) continue;
+        const places = rec.places != null ? rec.places : 0; if (rec.pieces.length >= places) continue;
+        const was = rec.pieces.length, res = await recutSend(r, { quiet: true }); if (!B) return;
+        if (!res) continue; done++;
+        rows.push({ ch: B.chap.title, html: `${res.takes >= res.places ? "✓" : "⚠"} ${esc(nm(r))}: ${was} → ${res.takes || was} takes for ${res.places || places} places${res.had ? " · re-spliced" : ""}${res.takes < res.places ? ` · <b class="warn-t">${res.places - res.takes} short</b> (no more clear pauses: ✂ by hand)` : ""}` });
+      }
+    }
+    busyNote("");
+    if (B && back !== B.ci) await openChapter(back);
+    bulkReport("✂ Re-cut at pauses, every chapter", done ? done + " send" + (done === 1 ? "" : "s") + " re-cut. Every cut they made was kept, and nothing was thrown away. Each chapter has its own Undo." : "Every send already has a take for each place.", rows);
   }
   async function castFilesAll(r, files0) {
     if (B.rec || B.busy) { toast("Wait for the chapter to finish what it's doing, then try again."); return; }
@@ -508,5 +529,5 @@
 
   window.Booth = { open, close, get state() { return B; }, ACTIONS, keyLabel: a => kl(a) };
   // Test hooks exist only in ?test mode, so the everyday app carries no back door.
-  if (/[?&]test\b/.test(location.search)) window.Booth._test = { dir: () => dir(), pkFromScript, pkLoadScript, pkDefaultName, pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, addSpace, drawWave,  castDrop, orderFix, orderClear, unitsOf, orderPin, placeHere, placeAt, orderOk, clearFlags, pkClearAll, togglePlay, loadPeaks, allocate, putHere, skipSpot, applyFx, removeFx, twinOut, castFilesAll, fileChapter, startListening, stopListening, markPos, labelAs, labelTake, lineUpRest, clipOf, alignFrom, driftAt, unusedTakes, useTakes, lineFrom, restByTiming, fixUpTo, placeAtX: x => placeAt(x), cutByHand, cutPicked, cutAim, whichLine, markKey, undoDrop, takeInfo, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, glide, flub, applyPreset, bulkSend, bulkResplice, placedClip, punchAt, insertAt, insertWord, leadStatus, openChapter, spliceCheck, statsNow, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
+  if (/[?&]test\b/.test(location.search)) window.Booth._test = { dir: () => dir(), pkFromScript, pkLoadScript, pkDefaultName, pkCharFor, pkScene, myPkGoTo, pkRange, pkRangeFromText, pkRangeFromSel, pkWords, pkReadList, parsePkLine, myPk, recordMyPk, saveMyPkFile, copyMyPkList, buildMyPkFile, undo, voiceFromText, voicePlace, voiceChapter, voiceRuns, V, markPos, everyoneRuns, duetData, view, RULER, drawWave, resplice, takeNewList, keepRecut, renderCueWin, importMine, wavMarkers, sendToShared, bringInSends, trackSet, pkZone, heard, nextSentence, chapterComplete, mapChapter, findInBook, goHit, replaceSel, unpackOrig, skipLine, recutOf, swapRecut, selLine, renderLineEd, liveDrop, selectTake: (a,b) => selectTake(a,b), act, cutTakes, findPauses, evenPauses, addSpace, drawWave,  castDrop, orderFix, orderClear, unitsOf, orderPin, placeHere, placeAt, orderOk, clearFlags, pkClearAll, togglePlay, loadPeaks, allocate, putHere, skipSpot, applyFx, removeFx, twinOut, castFilesAll, fileChapter, recutSend, recutAll, writePieces, buildLines, startListening, stopListening, markPos, labelAs, labelTake, lineUpRest, clipOf, alignFrom, driftAt, unusedTakes, useTakes, lineFrom, restByTiming, fixUpTo, placeAtX: x => placeAt(x), cutByHand, cutPicked, cutAim, whichLine, markKey, undoDrop, takeInfo, castPickupDrop, askPickup, applyPickups, pickupRecorder, pkForMe, pkMine, copyCastList, castPickupList, runsIn, decodeFile, theirRuns, myRuns, sendLines, bringLines, spliceAll, duetClick, checkGoals, chapterComplete, amLead, applyFx, armFx, previewFx, deleteTake, selectTake, setReader, fxLast, act, keys, swapAlt, nextRecStart0, undo, redo, heard, glide, flub, applyPreset, bulkSend, bulkResplice, placedClip, punchAt, insertAt, insertWord, leadStatus, openChapter, spliceCheck, statsNow, stopRecording, startRecording, recordToggle, addMarker, clickWord, switchTrackLive, cut, copy, paste, deleteSel, splitHere, selectAll, addTrack, exportDialog, mix, len, seek, clockState, renderSide: () => renderSide(), edited: () => edited(), pkClipOf };
 })();

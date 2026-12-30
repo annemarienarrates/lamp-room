@@ -127,6 +127,50 @@
     }
     return out;
   }
+  // ---- ✂ Re-cut at pauses: a send with fewer takes than places (✂ marks missing). Every cut they made stays a cut; inside
+  // their takes, the clearest pauses become cuts until there's a take for each place. Cuts fall inside pauses, so every bit
+  // of their audio stays in a take. Their clips in the chapter are then re-spliced (one Undo puts it all back). ----
+  async function recutSend(r, o) {
+    o = o || {};
+    if (B.rec || B.busy) return null;
+    const rec = duetData()[r]; if (!rec || !rec.pieces) return null;
+    const places = rec.places != null ? rec.places : orderRuns(B.chap, r).reduce((s, x) => s + x.units, 0), P = rec.pieces, need = places - P.length;
+    if (need <= 0) { if (!o.quiet) toast(nm(r) + " already has a take for each place."); return null; }
+    B.busy = "splice"; busyNote("Re-cutting " + nm(r) + "'s takes at the pauses…");
+    try {
+      const d = await dir(), R = LRAudio.RATE, cands = [], auds = [];
+      for (let k = 0; k < P.length; k++) {
+        const p = P[k], ab = await d.getFileHandle(p.file).then(h => h.getFile()).then(async f => { const h = await LRAudio.wavInfo(f); return LRAudio.readPCM(f, 0, h.dataLen / (h.bits / 8 * h.ch) / h.rate); }).catch(() => null); auds.push(ab);
+        if (!ab) continue;
+        const x = ab, E = envOf(x), lo = Math.round((p.hin + 0.3) * 100), hi = Math.round((p.hin + p.dur - 0.3) * 100);
+        let s = -1;                                     // pauses of 0.35 s or more inside the speech
+        for (let f = lo; f <= hi; f++) { const quiet = f < E.n && E.env[f] < E.thr; if (quiet && s < 0) s = f; else if (!quiet && s >= 0) { if (f - s >= 35) cands.push({ k, a: s / 100, b: f / 100, len: f - s }); s = -1; } }
+      }
+      const pick = cands.sort((a, b) => b.len - a.len).slice(0, need);
+      if (!pick.length) { if (!o.quiet) toast("No clear pauses in " + nm(r) + "'s takes to cut at."); return { added: 0, need }; }
+      const stamp = Date.now().toString(36), out = [];
+      for (let k = 0; k < P.length; k++) {
+        const cuts = pick.filter(c => c.k === k).sort((a, b) => a.a - b.a), p = P[k], ab = auds[k];
+        if (!cuts.length || !ab) { out.push(p); continue; }
+        const x = ab, spans = []; let a = p.hin;
+        for (const c of cuts) { spans.push({ a, b: c.a + 0.05 }); a = c.b - 0.05; }   // each span keeps a breath of its pause
+        spans.push({ a, b: p.hin + p.dur });
+        const ps = await writePieces(d, "co-" + r.replace(/[^\w-]+/g, "") + "-" + stamp + "-r" + (k + 1), new Float32Array(x), spans);
+        ps[0].heard = p.heard; ps[ps.length - 1].tail = p.tail || 0;
+        out.push(...ps);
+      }
+      const had = B.audio.tracks.some(t => t.clips.some(c => c.line && c.line.r === r));
+      if (!o.noUndo) pushUndo();
+      rec.pieces = out; rec.fix = undefined; rec.lf = undefined; rec.recut = (rec.recut || 0) + pick.length;
+      await buildLines(r, B.chap, rec);
+      B.busy = null;
+      if (had) await resplice(r, true);
+      Store.saveBook(B.book); B.peaks = B.peaks || {}; loadPeaks(); edited(); renderSide();
+      if (!o.quiet) notice("✂ " + nm(r) + ": " + pick.length + " cut" + (pick.length === 1 ? "" : "s") + " added at pauses, keeping every cut of theirs: " + out.length + " takes for " + places + " places" + (out.length < places ? " (no more clear pauses: the rest by ✂ by hand)" : "") + (had ? ", re-spliced" : "") + ". Nothing was thrown away. ⌘Z undoes it.");
+      return { added: pick.length, need, takes: out.length, places, had };
+    } catch (e) { console.error(e); toast("Couldn't re-cut: " + e.message); return null; }
+    finally { B.busy = null; busyNote(""); }
+  }
   // ---- fixing a slip: the line's pieces change, everything after re-flows, and the chapter is re-spliced for that reader ----
   // a fix on a line changes that line and the ones after it, and nothing before it: the lines before keep the takes they
   // have (fix.keep), and only clips from the line on are swapped, where they sit. Lines with no clip aren't put in.
@@ -485,6 +529,7 @@
     const pins = Object.keys(fix.pin || {}).length, fixes = Object.keys(fix.u || {}).length + skipped + pins;
     return `<div class="bd-sec ${ok ? "" : "recut"}"><details class="fold" data-fold="order" ${foldOpen("order") ? "open" : ""}><summary><b>${ok ? "✓" : "⚠"} ${esc(nm(r))}: ${have} take${have === 1 ? "" : "s"} for ${places} place${places === 1 ? "" : "s"}</b> <span class="muted">· in order${bad.length ? " · " + bad.length + " to look at" : ""}</span></summary>
       <div class="stu-note">Their takes go in one after another, as their ✂ marks cut them.${rec.held ? " " + rec.held + " line" + (rec.held === 1 ? " has" : "s have") + " a pickup already, so take" + (rec.held === 1 ? "s" : "") + " skip " + (rec.held === 1 ? "it" : "them") + "." : ""} ${have > places ? (have - places) + " more than the lines: an extra ✂ or a flub left in." : have < places ? (places - have) + " fewer than the lines: a missed ✂ or a line not recorded." : ""} ${first ? "The first line to look at is below: fix it there (or say which line its take is) and everything after re-flows." : ""}${rec.left ? " Not used: take" + (rec.left.length === 1 ? " " : "s ") + rec.left.join(", ") + "." : ""}</div>
+      ${have < places ? `<div class="stu-note warn-note">⚠ ${places - have} fewer takes than places: some takes hold several lines (✂ marks missing).</div><div class="fx-chips"><button class="stu-btn" data-p="recut:${esc(r)}" ${dis} title="Keeps every cut they made, and cuts their long takes at the clearest pauses until there's a take for each place. Nothing is thrown away">✂ Re-cut at pauses</button></div>` : ""}
       ${whichHtml(r, dis)}
       ${(() => { const d = driftAt(r); return d ? `<div class="stu-note warn-note">⚠ From “${esc(short(d.text, 8))}” on, several takes in a row sound like other lines (more takes than lines there: retakes or extra ✂).</div><div class="fx-chips"><button class="stu-btn" data-p="oalign:${esc(r)}:${d.from}" ${dis} title="From that line on, each take goes to the line their word timing heard it on. Nothing before it moves">🎯 Line up by word timing from there</button></div>` : ""; })()}
       ${(() => { const n = unusedTakes(r).length; return n ? `<div class="stu-note">🧩 ${n} take${n === 1 ? "" : "s"} not in the chapter: listed below${rec.missing ? "" : ", though every line has a take (some may have the wrong one: 🎯 helps)"}.</div>` : ""; })()}

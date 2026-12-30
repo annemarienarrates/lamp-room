@@ -596,6 +596,7 @@
         <p class="small muted">Rarely needed: after changing how lines are cut, say. Each opens the Booth and works through the chapters, with a report at the end.</p>
         <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" data-bulk="send" title="For the co-narrator: cut and send your takes from every chapter you've recorded">📤 Send every chapter…</button>
         <button class="btn" data-bulk="resplice" title="For the lead: bring in the newest sends and re-splice every chapter">🔁 Re-splice every chapter…</button>
+        <button class="btn" data-bulk="recut" title="Where someone's send has fewer takes than places (✂ marks missing): keep their cuts and cut their long takes at the pauses too, every chapter">✂ Re-cut short sends at pauses…</button>
         <button class="btn" data-bulk="castfiles" title="Someone who records outside the Lamp Room: pick all their chapter files at once; each is matched to its chapter, cut, kept, and spliced in if you like">🎧 A cast member's files, every chapter…</button></div></details></div>` : ""}`;
     $$("[data-bulk]").forEach(b => b.onclick = () => {
       const go = () => { sessionStorage.setItem("lr-bulk", JSON.stringify({ id: book.id, what: b.dataset.bulk })); location.hash = "#/booth/" + book.id + "/0"; };
