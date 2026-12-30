@@ -6,6 +6,7 @@
 (function () {
   "use strict";
   const NEWS = [
+    { id: "2026-12-30a", roles: ["all"], title: "C always answers", body: "C never does nothing now. A line of theirs that isn't in gets a slot (also when you're stopped: at the playhead). A line that already has a slot somewhere else gets it moved to where you pressed C. Every C shows which line it acted on." },
     { id: "2026-12-29b", roles: ["all"], title: "✂ Re-cut a send at pauses", body: "A send with fewer takes than places (✂ marks missing) can now be re-cut at its pauses: in Collaborate, or for every chapter from the book page. Their own cuts always stay, and nothing is thrown away. A file you bring in also keeps everything now: two reads between claps stay together (flagged to trim) and short sounds aren't dropped." },
     { id: "2026-12-29a", roles: ["all"], title: "Delivered means no more late notices", body: "Once a title's Delivered stage is ticked, the planner stops warning that it forecasts late or needs overtime. It stays on the active list while it waits on pickups." },
     { id: "2026-12-28c", roles: ["all"], title: "🎧 All their files at once, and clean re-splices", body: "Book page ▸ Whole book ▸ 🎧 A cast member's files, every chapter: pick all their files, check the chapter each matched, and they're cut, kept and (if you tick it) spliced in. Re-splicing now takes every clip of theirs out except pickups and puts each new cut where that line was, leaving a slot for any line the new cuts don't have, so no duplicates or old clips are left behind." },

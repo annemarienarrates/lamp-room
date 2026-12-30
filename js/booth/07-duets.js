@@ -288,13 +288,18 @@
     duetBanner("MISSING → PICKUP", qt(short(x.text, 8)) + " · the next takes move up", 1.8, true);
     Store.saveBook(B.book);
   }
-  function liveSlot(x, t) {
-    const r = B.rec; r.handled.add(runKey(x));
-    if (slotOf(x)) return;
+  // move: you pressed C here, so a slot this line already has elsewhere moves to here (the auto-drop leaves it be)
+  function liveSlot(x, t, move) {
+    const r = B.rec; if (r) r.handled.add(runKey(x));
+    const sl = slotOf(x);
+    if (sl && !move) return;
+    if (sl) { const was = sl.t; sl.t = t; B.audio.markers.sort((a, b) => a.t - b.t); say("SLOT FOR " + x.r.toUpperCase(), qt(short(x.text, 10)) + (Math.abs(was - t) > 0.5 ? " · its slot moved here from " + clock(was) : " · its slot is here") + "; it splices in here later", 2.2); return; }
     B.audio.markers.push({ id: Prep.uid(), t, w: x.from, ctx: short(x.text, 8), note: x.r + "'s line goes here", slot: { r: x.r, from: x.from, to: x.to }, done: false });
     B.audio.markers.sort((a, b) => a.t - b.t);
-    duetBanner("SLOT FOR " + x.r.toUpperCase(), qt(short(x.text, 10)) + " · their audio isn't in yet; it splices in here later", 2.2);
+    say("SLOT FOR " + x.r.toUpperCase(), qt(short(x.text, 10)) + " · their audio isn't in yet; it splices in here later", 2.2);
   }
+  // a banner, or a toast when banners are off: C always answers
+  function say(title, text, secs) { if (!duetBanner(title, text, secs)) toast(title.charAt(0) + title.slice(1).toLowerCase() + ": " + text); }
   // C: their next line, now (or a slot if it hasn't arrived); not recording: at the playhead
   async function duetClick() {
     if (!amLead() && myRuns().length) {            // reading your own lines: C marks "that line ends here" for the cutter
@@ -305,13 +310,16 @@
     }
     const runs = theirRuns().filter(x => !placedClip(x));
     if (!runs.length) { toast(theirRuns().length ? "Every co-narrator line in this chapter is already in." : "This chapter has no co-narrator lines."); return; }
-    const pos = B.f.pos, ahead = runs.filter(x => x.to >= pos - 1 && !(B.rec && B.rec.handled.has(runKey(x)))), x = ahead.find(x => x.from - pos <= 40) || ahead[0] || runs[0];
+    // the next of their lines from where you are; if every one ahead is dealt with, the one nearest to where you are
+    const pos = B.f.pos, ahead = runs.filter(x => x.to >= pos - 1 && !(B.rec ? B.rec.handled.has(runKey(x)) : slotOf(x)));   // stopped: the next one without a slot
+    const x = ahead.find(x => x.from - pos <= 40) || ahead[0] || runs.slice().sort((a, b) => Math.abs(a.from - pos) - Math.abs(b.from - pos))[0];
     if (B.rec) {
       const r = B.rec, now = r.clip.at + r.clip.dur, l = lineFor(x);
-      if (l) liveDrop(x, l, now); else liveSlot(x, now);
+      if (l) liveDrop(x, l, now); else liveSlot(x, now, true);
       return;
     }
-    const l = lineFor(x); if (!l) { toast(x.r + "'s line “" + short(x.text, 8) + "” hasn't arrived yet."); return; }
+    const l = lineFor(x);
+    if (!l) { const t = B.playhead != null ? B.playhead : len(); pushUndo(); liveSlot(x, t, true); edited(); renderSide(); return; }   // not in yet: a slot at the playhead
     pushUndo();
     const t = await spliceAt(x, l, B.playhead != null ? B.playhead : len(), true);
     B.playhead = t + l.dur + 0.3; edited(); renderSide();
